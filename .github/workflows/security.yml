@@ -125,7 +125,7 @@ jobs:
         if: steps.guard.outputs.run == 'true'
       - name: Set up Docker Buildx
         if: steps.guard.outputs.run == 'true'
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
       - name: Build production image
         id: build-image
         if: steps.guard.outputs.run == 'true'
