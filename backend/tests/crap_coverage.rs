@@ -26,6 +26,7 @@ use std::sync::Arc;
 use totp_rs::Secret;
 use tower::ServiceExt;
 use uuid::Uuid;
+use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential};
 
 fn test_auth_config() -> Arc<AuthSessionConfig> {
     Arc::new(AuthSessionConfig {
@@ -45,15 +46,16 @@ fn test_auth_config() -> Arc<AuthSessionConfig> {
 }
 
 fn test_mfa_config() -> Arc<MfaConfig> {
+    let mut key = [0_u8; 32];
+    getrandom::fill(&mut key).expect("generate random test MFA key");
     Arc::new(
-        MfaConfig::new(
-            &[7_u8; 32],
-            "localhost",
-            "http://localhost:4200",
-            "Arc Admin Test",
-        )
-        .expect("valid test MFA config"),
+        MfaConfig::new(&key, "localhost", "http://localhost:4200", "Arc Admin Test")
+            .expect("valid test MFA config"),
     )
+}
+
+fn runtime_test_password() -> String {
+    format!("TestPass-{}!", Uuid::new_v4().simple())
 }
 
 async fn send_json(
@@ -198,8 +200,8 @@ async fn batch_user_endpoints_and_role_permissions_delete_lifecycle() {
     };
     let app = build_router(state);
 
-    let password = "OperatorStrongPassword123!";
-    let operator_id = create_active_user(pool, "batch_operator", password, "批量操作员").await;
+    let password = runtime_test_password();
+    let operator_id = create_active_user(pool, "batch_operator", &password, "批量操作员").await;
 
     let all_permission_ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM permissions ORDER BY id")
         .fetch_all(pool)
@@ -313,8 +315,8 @@ async fn batch_user_endpoints_and_role_permissions_delete_lifecycle() {
     assert_eq!(updated_perms.permission_ids, vec![user_read_id]);
 
     // Create two target users for batch role assignment and batch deletion
-    let target_a = create_active_user(pool, "batch_target_a", password, "目标A").await;
-    let target_b = create_active_user(pool, "batch_target_b", password, "目标B").await;
+    let target_a = create_active_user(pool, "batch_target_a", &password, "目标A").await;
+    let target_b = create_active_user(pool, "batch_target_b", &password, "目标B").await;
 
     // Step-up & call PUT /api/v1/users/batch-roles
     let (status, _, step_up_body) = send_json(
@@ -517,7 +519,10 @@ fn build_cose_p256_public_key() -> Vec<u8> {
     key
 }
 
-fn build_registration_credential(challenge_b64: &str, cred_id: &[u8]) -> Value {
+fn build_registration_credential(
+    challenge_b64: &str,
+    cred_id: &[u8],
+) -> RegisterPublicKeyCredential {
     let client_data = json!({
         "type": "webauthn.create",
         "challenge": challenge_b64,
@@ -554,7 +559,7 @@ fn build_registration_credential(challenge_b64: &str, cred_id: &[u8]) -> Value {
     attestation.extend_from_slice(&auth_data);
 
     let cred_id_b64 = URL_SAFE_NO_PAD.encode(cred_id);
-    json!({
+    serde_json::from_value(json!({
         "id": cred_id_b64,
         "rawId": cred_id_b64,
         "type": "public-key",
@@ -562,10 +567,11 @@ fn build_registration_credential(challenge_b64: &str, cred_id: &[u8]) -> Value {
             "attestationObject": URL_SAFE_NO_PAD.encode(attestation),
             "clientDataJSON": URL_SAFE_NO_PAD.encode(client_data.as_bytes())
         }
-    })
+    }))
+    .expect("valid RegisterPublicKeyCredential")
 }
 
-fn build_authentication_credential(challenge_b64: &str, cred_id: &[u8]) -> Value {
+fn build_authentication_credential(challenge_b64: &str, cred_id: &[u8]) -> PublicKeyCredential {
     let client_data = json!({
         "type": "webauthn.get",
         "challenge": challenge_b64,
@@ -587,7 +593,7 @@ fn build_authentication_credential(challenge_b64: &str, cred_id: &[u8]) -> Value
     let signature = sign_p256_d1_k1_der(&signed_payload);
 
     let cred_id_b64 = URL_SAFE_NO_PAD.encode(cred_id);
-    json!({
+    serde_json::from_value(json!({
         "id": cred_id_b64,
         "rawId": cred_id_b64,
         "type": "public-key",
@@ -596,7 +602,8 @@ fn build_authentication_credential(challenge_b64: &str, cred_id: &[u8]) -> Value
             "clientDataJSON": URL_SAFE_NO_PAD.encode(client_data.as_bytes()),
             "signature": URL_SAFE_NO_PAD.encode(signature)
         }
-    })
+    }))
+    .expect("valid PublicKeyCredential")
 }
 
 #[tokio::test]
@@ -605,10 +612,10 @@ async fn mfa_recovery_regeneration_and_full_passkey_lifecycle() {
     let pool = db.pool();
     let auth_cfg = test_auth_config();
     let mfa_cfg = test_mfa_config();
-    let password = "MfaStrongPassword123!";
+    let password = runtime_test_password();
 
     // 1) User 1: regenerate recovery codes
-    let user1_id = create_active_user(pool, "mfa_recovery_user", password, "恢复码用户").await;
+    let user1_id = create_active_user(pool, "mfa_recovery_user", &password, "恢复码用户").await;
     let secret1 = enroll_totp_for_user(pool, &mfa_cfg, user1_id, "mfa_recovery_user").await;
     let regenerated = services::mfa::regenerate_recovery_codes(
         pool,
@@ -624,7 +631,7 @@ async fn mfa_recovery_regeneration_and_full_passkey_lifecycle() {
     assert_eq!(regenerated.codes.len(), 10);
 
     // 2) User 2: full passkey registration + passkey login (failure + success)
-    let user2_id = create_active_user(pool, "mfa_passkey_user", password, "通行密钥用户").await;
+    let user2_id = create_active_user(pool, "mfa_passkey_user", &password, "通行密钥用户").await;
     let secret2 = enroll_totp_for_user(pool, &mfa_cfg, user2_id, "mfa_passkey_user").await;
     let user2_row = repositories::users::find_by_id(pool, user2_id)
         .await
@@ -704,7 +711,7 @@ async fn mfa_recovery_regeneration_and_full_passkey_lifecycle() {
         &auth_cfg,
         &mfa_cfg,
         &auth_start.challenge_token,
-        json!({"invalid": true}),
+        build_authentication_credential("invalid-challenge", cred_id),
     )
     .await;
     assert!(bad_auth.is_err());
@@ -726,7 +733,7 @@ async fn mfa_recovery_regeneration_and_full_passkey_lifecycle() {
     ));
 
     // 3) User 3: revoke passkey (copy registered passkey to user3 so no TOTP counter wait is needed)
-    let user3_id = create_active_user(pool, "mfa_revoke_user", password, "吊销密钥用户").await;
+    let user3_id = create_active_user(pool, "mfa_revoke_user", &password, "吊销密钥用户").await;
     let secret3 = enroll_totp_for_user(pool, &mfa_cfg, user3_id, "mfa_revoke_user").await;
     let user2_passkeys = repositories::mfa::list_passkeys(pool, user2_id)
         .await

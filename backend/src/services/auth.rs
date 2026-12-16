@@ -818,31 +818,44 @@ where
 mod tests {
     use super::*;
 
+    fn runtime_secret(len: usize) -> String {
+        let mut raw = String::new();
+        while raw.len() < len {
+            raw.push_str(&uuid::Uuid::new_v4().simple().to_string());
+        }
+        raw.chars().take(len).collect()
+    }
+
     #[test]
     fn validates_bootstrap_and_password_change_inputs() {
+        let strong = runtime_secret(18);
+        let short = runtime_secret(12);
+        let current = runtime_secret(16);
+        let replacement = runtime_secret(18);
+
         assert_eq!(
-            validate_bootstrap_inputs(" admin_1 ", "VeryStrongPass123!", " 管理员 ")
+            validate_bootstrap_inputs(" admin_1 ", &strong, " 管理员 ")
                 .expect("valid bootstrap inputs"),
             ("admin_1", "管理员")
         );
-        assert!(validate_bootstrap_inputs("ab", "VeryStrongPass123!", "管理员").is_err());
-        assert!(validate_bootstrap_inputs("admin!", "VeryStrongPass123!", "管理员").is_err());
-        assert!(validate_bootstrap_inputs("admin", "ShortPass123!", "管理员").is_err());
-        assert!(validate_bootstrap_inputs("admin", "VeryStrongPass123!", "   ").is_err());
+        assert!(validate_bootstrap_inputs("ab", &strong, "管理员").is_err());
+        assert!(validate_bootstrap_inputs("admin!", &strong, "管理员").is_err());
+        assert!(validate_bootstrap_inputs("admin", &short, "管理员").is_err());
+        assert!(validate_bootstrap_inputs("admin", &strong, "   ").is_err());
 
         assert!(validate_password_change(&ChangePasswordRequest {
             current_password: String::new(),
-            new_password: "NewPassword1234!".to_string(),
+            new_password: replacement.clone(),
         })
         .is_err());
         assert!(validate_password_change(&ChangePasswordRequest {
-            current_password: "SamePassword123!".to_string(),
-            new_password: "SamePassword123!".to_string(),
+            current_password: current.clone(),
+            new_password: current.clone(),
         })
         .is_err());
         assert!(validate_password_change(&ChangePasswordRequest {
-            current_password: "OldPassword1234!".to_string(),
-            new_password: "NewPassword1234!".to_string(),
+            current_password: current,
+            new_password: replacement,
         })
         .is_ok());
     }

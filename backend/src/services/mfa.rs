@@ -557,7 +557,7 @@ pub async fn finish_passkey_authentication(
     config: &AuthSessionConfig,
     mfa: &MfaConfig,
     challenge_token: &str,
-    credential: Value,
+    credential: PublicKeyCredential,
 ) -> Result<LoginSessionOutcome, ApiError> {
     let mut transaction = pool.begin().await.map_err(db_error)?;
     let (challenge, state, passkeys) =
@@ -594,15 +594,11 @@ async fn load_passkey_auth_context(
 fn verify_passkey_assertion(
     mfa: &MfaConfig,
     authentication: &PasskeyAuthentication,
-    credential: Value,
+    credential: PublicKeyCredential,
 ) -> Option<AuthenticationResult> {
-    serde_json::from_value::<PublicKeyCredential>(credential)
+    mfa.webauthn()
+        .finish_passkey_authentication(&credential, authentication)
         .ok()
-        .and_then(|credential| {
-            mfa.webauthn()
-                .finish_passkey_authentication(&credential, authentication)
-                .ok()
-        })
 }
 
 async fn complete_passkey_authentication_tx(
@@ -749,7 +745,7 @@ pub async fn finish_passkey_registration(
     mfa: &MfaConfig,
     user_id: i64,
     challenge_token: &str,
-    credential: Value,
+    credential: RegisterPublicKeyCredential,
 ) -> Result<MfaStatusResponse, ApiError> {
     let mut transaction = pool.begin().await.map_err(db_error)?;
     let challenge =
@@ -787,10 +783,8 @@ async fn load_user_registration_challenge(
 fn verify_passkey_registration(
     mfa: &MfaConfig,
     registration: &PasskeyRegistration,
-    credential: Value,
+    credential: RegisterPublicKeyCredential,
 ) -> Result<Passkey, ApiError> {
-    let credential: RegisterPublicKeyCredential =
-        serde_json::from_value(credential).map_err(ApiError::internal)?;
     mfa.webauthn()
         .finish_passkey_registration(&credential, registration)
         .map_err(|_| ApiError::validation("通行密钥注册失败，请重试"))
