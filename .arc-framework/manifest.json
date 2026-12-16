@@ -2,14 +2,12 @@
   "schemaVersion": 1,
   "framework": "arc-admin",
   "managedRoots": [
-    ".arc-flow",
     ".arc-framework",
-    ".cargo",
     ".github",
+    ".harness-gate",
     "backend/migrations",
     "backend/src",
     "backend/tests",
-    "codex-audit-pipeline",
     "deployment",
     "docs",
     "frontend/.vscode",
@@ -17,7 +15,8 @@
     "frontend/public",
     "frontend/src",
     "observability",
-    "scripts"
+    "scripts",
+    "templates"
   ],
   "managedFiles": [
     ".gitignore",

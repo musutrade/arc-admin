@@ -128,4 +128,4 @@ VISUAL_REVIEW=1 npm run e2e -- --project=chromium --project=mobile-chromium
 - 表格 caption、landmark、按钮名称和状态反馈是否符合语义；
 - 新样式是否只使用语义 token，且没有复制已有共享类。
 
-PR 前从仓库根执行 `cargo flow verify --all`，以相同门禁覆盖前端、后端、工作流、E2E 与生产构建。
+PR 前从仓库根执行 `harness-gate verify --all`，以相同门禁覆盖前端、后端、工作流、E2E 与生产构建。

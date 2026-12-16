@@ -14,7 +14,7 @@ npm run e2e            # Desktop Chrome + Pixel 7
 npm run build          # dist/arc-admin
 ```
 
-开发服务器通过 `proxy.conf.json` 把 `/api/v1` 转发到 `http://127.0.0.1:8080`。完整全栈流程使用仓库根的 `cargo flow verify --all`；它会准备隔离的 PostgreSQL，并额外运行真实 Angular/Axum 跨端冒烟测试。
+开发服务器通过 `proxy.conf.json` 把 `/api/v1` 转发到 `http://127.0.0.1:8080`。完整全栈流程使用仓库根的 `harness-gate verify --all`；后端与全栈测试基于隔离的 `TEST_DATABASE_URL` 自动创建并清理临时逻辑库，并额外运行真实 Angular/Axum 跨端冒烟测试。
 
 需要保存视觉审计截图时执行：
 
@@ -83,7 +83,7 @@ src/app/
 npm run generate:api:all
 ```
 
-该命令重新生成 `../docs/openapi.json` 与 `src/app/generated/api/`。生成文件漂移会被 `cargo flow verify` 阻断。
+该命令重新生成 `../docs/openapi.json` 与 `src/app/generated/api/`。生成文件漂移会被 `harness-gate verify` 阻断。
 
 ## 运行时配置
 

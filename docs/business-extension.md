@@ -93,4 +93,4 @@ CRUD 模板要求 `ActorContext` 从 Handler 传到 Repository，并在查询、
 2. 从业务权限模板创建权限 migration、Rust 标记和 Angular 常量，并用后端提取器保护接口。
 3. 新增 `features/<domain>` 页面、资源服务、模型与测试。
 4. 在共享权限表、导航和路由中注册入口。
-5. 执行 `cargo flow scope`、`cargo flow verify` 和交付前的 `cargo flow verify --all`。
+5. 执行 `harness-gate scope`、`harness-gate verify` 和交付前的 `harness-gate verify --all`。

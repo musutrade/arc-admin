@@ -6,21 +6,17 @@ default_profile = "full"
 hook_profile = "hook"
 
 [paths]
-reports = "codex-audit-pipeline/.codex/reports"
-audit_config = "codex-audit-pipeline/.codex/audit.toml"
-secrets_config = "codex-audit-pipeline/.codex/secrets.toml"
+reports = ".harness-gate/reports"
+audit_config = ".harness-gate/audit.toml"
+secrets_config = ".harness-gate/secrets.toml"
 
 [paths.aliases.backend]
 path = "backend"
-env = "ARC_FLOW_BACKEND"
+env = "HARNESS_GATE_BACKEND"
 
 [paths.aliases.frontend]
 path = "frontend"
-env = "ARC_FLOW_FRONTEND"
-
-[paths.aliases.tool_manifest]
-path = "codex-audit-pipeline/tools/arc-flow/Cargo.toml"
-env = "ARC_FLOW_TOOL_MANIFEST"
+env = "HARNESS_GATE_FRONTEND"
 
 [policy]
 required_steps = [
@@ -34,12 +30,10 @@ required_steps = [
   "frontend.build",
   "fullstack.api-generation",
   "fullstack.smoke",
+  "workflow.gate-config",
   "workflow.hook-syntax",
   "workflow.repo-config",
   "workflow.scripts-tests",
-  "workflow.format",
-  "workflow.clippy",
-  "workflow.tests",
 ]
 
 [[doctor.checks]]
@@ -107,8 +101,8 @@ label = "Git hooks"
 required = false
 kind = "git-config"
 key = "core.hooksPath"
-expected = "codex-audit-pipeline/hooks"
-help = "run `git config core.hooksPath codex-audit-pipeline/hooks`"
+expected = ".harness-gate/hooks"
+help = "run `git config core.hooksPath .harness-gate/hooks`"
 
 [[doctor.checks]]
 id = "node.version"
@@ -130,21 +124,17 @@ label = "test database"
 required = false
 kind = "service"
 service = "test-postgres"
-help = "set TEST_DATABASE_URL (e.g. `./scripts/test-db.sh up`) or start Docker"
+help = "set TEST_DATABASE_URL (e.g. `export TEST_DATABASE_URL=\"$(./scripts/test-db.sh up)\"`)"
 
 [services.test-postgres]
-kind = "docker"
-image = "postgres:16-alpine"
-image_env = "ARC_FLOW_POSTGRES_IMAGE"
-external_env = "TEST_DATABASE_URL"
+kind = "environment"
+source_env = "TEST_DATABASE_URL"
 inject_env = "TEST_DATABASE_URL"
-external_value_policy = "isolated-postgres"
-startup_timeout_secs = 30
-timeout_env = "ARC_FLOW_DATABASE_TIMEOUT_SECS"
-container_port = 5432
-environment = { POSTGRES_USER = "arc_admin_test", POSTGRES_PASSWORD = "arc_admin_test", POSTGRES_DB = "arc_admin_test" }
-healthcheck = ["pg_isready", "-h", "127.0.0.1", "-U", "arc_admin_test", "-d", "arc_admin_test"]
-connection = "postgres://arc_admin_test:arc_admin_test@127.0.0.1:{host_port}/arc_admin_test"
+
+[services.fullstack-postgres]
+kind = "environment"
+source_env = "TEST_DATABASE_URL"
+inject_env = "FULLSTACK_TEST_DATABASE_URL"
 
 [parsers.rust]
 kind = "regex"
@@ -172,18 +162,18 @@ patterns = [
   "start.sh",
   "deny.toml",
   "scripts/**",
+  "templates/**",
   "observability/**",
   "deployment/**",
   "compose.production.yaml",
   "FRAMEWORK_VERSION",
   ".arc-framework/**",
   ".arc-project.json",
+  ".arc-flow/**",
+  ".cargo/**",
+  "codex-audit-pipeline/**",
   "docs/**",
   "extracted/**",
-  "codex-audit-pipeline/README.md",
-  "codex-audit-pipeline/docs/**",
-  ".harness-gate/**",
-  "rust-toolchain*",
   ".github/**",
 ]
 components = ["workflow"]
@@ -193,42 +183,67 @@ patterns = ["backend/**"]
 components = ["backend"]
 
 [[scope.rules]]
+patterns = [
+  "backend/src/handlers/**",
+  "backend/src/models.rs",
+  "backend/src/openapi.rs",
+  "backend/src/bin/export_openapi.rs",
+  "backend/src/bin/migrate.rs",
+  "backend/src/bin/bootstrap_admin.rs",
+  "backend/src/lib.rs",
+  "backend/src/auth.rs",
+  "backend/src/mfa.rs",
+  "backend/migrations/**",
+  "backend/Cargo.toml",
+  "backend/Cargo.lock",
+]
+components = ["backend", "fullstack"]
+
+[[scope.rules]]
 patterns = ["frontend/**", ".node-version"]
 components = ["frontend"]
 
 [[scope.rules]]
 patterns = [
-  ".arc-flow/**",
-  "codex-audit-pipeline/tools/arc-flow/**",
-  "codex-audit-pipeline/hooks/**",
-  ".cargo/config.toml",
-  ".github/workflows/ci.yml",
-]
-components = ["backend", "frontend", "workflow"]
-
-[[scope.rules]]
-patterns = [
-  "backend/src/openapi.rs",
-  "backend/src/bin/export_openapi.rs",
-  "docs/openapi.json",
+  "frontend/e2e/fullstack-smoke.spec.ts",
+  "frontend/playwright.fullstack.config.ts",
+  "frontend/proxy.fullstack.conf.json",
   "frontend/ng-openapi-gen.json",
   "frontend/src/app/generated/api/**",
+  "frontend/src/app/core/api/**",
+  "frontend/src/app/core/auth*.ts",
+  "frontend/package.json",
+  "frontend/package-lock.json",
+  ".node-version",
 ]
-components = ["backend", "frontend", "workflow"]
+components = ["frontend", "fullstack"]
 
 [[scope.rules]]
 patterns = [
-  "codex-audit-pipeline/.codex/audit.toml",
-  "codex-audit-pipeline/.codex/secrets.toml",
-  "codex-audit-pipeline/.codex/templates/**",
+  "scripts/start-fullstack-smoke.sh",
+  "scripts/check-api-generation.mjs",
+  "scripts/test-db.sh",
 ]
-components = ["workflow"]
+components = ["workflow", "fullstack"]
+
+[[scope.rules]]
+patterns = ["docs/openapi.json"]
+components = ["backend", "frontend", "fullstack"]
+
+[[scope.rules]]
+patterns = [
+  ".harness-gate/**",
+  "scripts/install-gatehouse.sh",
+  ".github/workflows/ci.yml",
+]
+components = ["backend", "frontend", "fullstack", "workflow"]
 
 [[steps]]
 id = "backend.format"
 label = "backend format"
 component = "backend"
 profiles = ["full", "hook"]
+input = "repository"
 program = "cargo"
 args = ["fmt", "--manifest-path", "{backend}/Cargo.toml", "--", "--check"]
 cwd = "{root}"
@@ -240,6 +255,7 @@ id = "backend.clippy"
 label = "backend Clippy"
 component = "backend"
 profiles = ["full", "hook"]
+input = "repository"
 program = "cargo"
 args = ["clippy", "--manifest-path", "{backend}/Cargo.toml", "--locked", "--all-targets", "--all-features", "--", "-D", "warnings", "-D", "clippy::allow_attributes_without_reason"]
 cwd = "{root}"
@@ -251,6 +267,7 @@ id = "backend.tests"
 label = "backend tests"
 component = "backend"
 profiles = ["full"]
+input = "repository"
 program = "cargo"
 args = ["test", "--manifest-path", "{backend}/Cargo.toml", "--locked", "--", "--nocapture"]
 cwd = "{root}"
@@ -265,7 +282,8 @@ remove_env = ["DATABASE_URL"]
 id = "frontend.lint"
 label = "frontend lint"
 component = "frontend"
-profiles = ["full", "frontend-unit", "hook"]
+profiles = ["full", "hook"]
+input = "repository"
 program = "npm"
 args = ["exec", "--offline", "eslint", "--", "src", "--max-warnings=0"]
 cwd = "{frontend}"
@@ -276,7 +294,8 @@ timeout_secs = 180
 id = "frontend.format"
 label = "frontend format"
 component = "frontend"
-profiles = ["full", "frontend-unit", "hook"]
+profiles = ["full", "hook"]
+input = "repository"
 program = "npm"
 args = ["run", "format:check"]
 cwd = "{frontend}"
@@ -287,7 +306,8 @@ timeout_secs = 180
 id = "frontend.tests"
 label = "frontend tests"
 component = "frontend"
-profiles = ["full", "frontend-unit"]
+profiles = ["full"]
+input = "repository"
 program = "npm"
 args = ["test", "--", "--watch=false", "--runner=vitest"]
 cwd = "{frontend}"
@@ -300,7 +320,8 @@ parser = "angular"
 id = "frontend.e2e"
 label = "frontend end-to-end tests"
 component = "frontend"
-profiles = ["full", "frontend-unit"]
+profiles = ["full"]
+input = "repository"
 program = "npm"
 args = ["run", "e2e"]
 cwd = "{frontend}"
@@ -311,7 +332,8 @@ timeout_secs = 240
 id = "frontend.build"
 label = "frontend production build"
 component = "frontend"
-profiles = ["full", "frontend-unit"]
+profiles = ["full"]
+input = "repository"
 program = "npm"
 args = ["run", "build"]
 cwd = "{frontend}"
@@ -322,8 +344,9 @@ timeout_env = "ANGULAR_BUILD_TIMEOUT"
 [[steps]]
 id = "fullstack.api-generation"
 label = "Rust OpenAPI and Angular client generation gate"
-component = "workflow"
-profiles = ["full", "fullstack"]
+component = "fullstack"
+profiles = ["full"]
+input = "repository"
 program = "node"
 args = ["{root}/scripts/check-api-generation.mjs"]
 cwd = "{root}"
@@ -333,23 +356,35 @@ timeout_secs = 180
 [[steps]]
 id = "fullstack.smoke"
 label = "real full-stack smoke test"
-component = "frontend"
-profiles = ["full", "fullstack"]
+component = "fullstack"
+profiles = ["full"]
+input = "repository"
 program = "npm"
 args = ["run", "e2e:fullstack"]
 cwd = "{frontend}"
 log = "fullstack_smoke.log"
 timeout_secs = 420
-services = ["test-postgres"]
+services = ["fullstack-postgres"]
 remove_env = ["DATABASE_URL"]
+
+[[steps]]
+id = "workflow.gate-config"
+label = "GateHouse configuration validation"
+component = "workflow"
+profiles = ["full", "hook"]
+program = "harness-gate"
+args = ["config", "check"]
+cwd = "{root}"
+log = "gate_config.log"
+timeout_secs = 60
 
 [[steps]]
 id = "workflow.hook-syntax"
 label = "Git hook syntax"
 component = "workflow"
-profiles = ["full", "workflow-fast", "hook"]
+profiles = ["full", "hook"]
 program = "sh"
-args = ["-n", "{root}/codex-audit-pipeline/hooks/pre-commit"]
+args = ["-n", "{root}/.harness-gate/hooks/pre-commit"]
 cwd = "{root}"
 log = "git_hook_syntax.log"
 timeout_secs = 60
@@ -358,7 +393,8 @@ timeout_secs = 60
 id = "workflow.repo-config"
 label = "repository static configuration gates"
 component = "workflow"
-profiles = ["full", "workflow-fast", "hook"]
+profiles = ["full", "hook"]
+input = "repository"
 program = "node"
 args = ["{root}/scripts/check-repo-config.mjs"]
 cwd = "{root}"
@@ -369,7 +405,8 @@ timeout_secs = 120
 id = "workflow.scripts-tests"
 label = "framework and template script tests"
 component = "workflow"
-profiles = ["full", "workflow-fast", "hook"]
+profiles = ["full", "hook"]
+input = "repository"
 program = "node"
 args = [
   "--test",
@@ -380,40 +417,4 @@ args = [
 cwd = "{root}"
 log = "scripts_tests.log"
 timeout_secs = 120
-remove_env = ["GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR"]
-
-[[steps]]
-id = "workflow.format"
-label = "arc-flow format"
-component = "workflow"
-profiles = ["full", "workflow-fast", "hook"]
-program = "cargo"
-args = ["fmt", "--manifest-path", "{tool_manifest}", "--", "--check"]
-cwd = "{root}"
-log = "arc_flow_fmt.log"
-timeout_secs = 180
-
-[[steps]]
-id = "workflow.clippy"
-label = "arc-flow Clippy"
-component = "workflow"
-profiles = ["full", "workflow-fast"]
-program = "cargo"
-args = ["clippy", "--manifest-path", "{tool_manifest}", "--locked", "--all-targets", "--all-features", "--", "-D", "warnings", "-D", "clippy::allow_attributes_without_reason"]
-cwd = "{root}"
-log = "arc_flow_clippy.log"
-timeout_secs = 180
-
-[[steps]]
-id = "workflow.tests"
-label = "arc-flow tests"
-component = "workflow"
-profiles = ["full", "workflow-fast", "hook"]
-program = "cargo"
-args = ["test", "--manifest-path", "{tool_manifest}", "--locked", "--", "--nocapture"]
-cwd = "{root}"
-log = "arc_flow_tests.log"
-timeout_secs = 120
-timeout_env = "RUST_TEST_TIMEOUT"
-parser = "rust"
 remove_env = ["GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR"]

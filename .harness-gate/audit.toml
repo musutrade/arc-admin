@@ -187,7 +187,7 @@ exclude_patterns = []
 [[hard_rules]]
 name = "代码模板不得引用过时框架"
 severity = "error"
-paths = ["codex-audit-pipeline/.codex/templates"]
+paths = ["templates"]
 extensions = ["tmpl"]
 patterns = ['actix_web', 'actix-web', 'HttpResponse']
 allowlist = []

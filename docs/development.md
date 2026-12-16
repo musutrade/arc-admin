@@ -7,9 +7,10 @@ Node 版本读取 `.node-version`，Rust 默认使用最新 `stable` 工具链�
 ```bash
 cd frontend && npm ci && cd ..
 [[ -f backend/.env ]] || cp backend/.env.example backend/.env
+./scripts/install-gatehouse.sh
 export TEST_DATABASE_URL="$(./scripts/test-db.sh up)"
-git config core.hooksPath codex-audit-pipeline/hooks
-cargo flow doctor
+git config core.hooksPath .harness-gate/hooks
+harness-gate doctor
 ```
 
 从模板创建的业务项目应先运行 `scripts/init-project.sh`，它会生成 `backend/.env`、`observability/.env` 和 `deployment/.env.production`，并同步项目标识。直接开发框架源仓库时，上述命令仅在文件不存在时复制开发环境示例配置。运行后端前确认 `DATABASE_URL` 指向本地开发库；生产部署文件仍须填写域名、数据库密码、完整连接串和 MFA 密钥。`APP_ENV=production` 时会强制认证 Cookie 使用 `Secure` 与 `__Host-` 前缀，并要求设置明确的 `CORS_ALLOWED_ORIGINS`。前后端应部署在同一站点下，跨 origin 部署还必须使用 HTTPS 并允许凭据请求。
@@ -46,16 +47,16 @@ API 基址和主题存储键，无需重新构建前端。后端端口以 `backe
 
 ```bash
 # 查看并按未提交变更自动选择检查范围
-cargo flow scope
-cargo flow verify
+harness-gate scope
+harness-gate verify
 
 # 合并或交付前必须全量执行
-cargo flow verify --all
+harness-gate verify --all
 ```
 
 执行顺序固定为 secret scan、架构审计、格式/lint、编译、单元/集成测试、Playwright
 桌面与移动端 E2E，以及前端生产构建。Rust CLI 为每一步记录耗时和独立日志；报告位于
-`codex-audit-pipeline/.codex/reports/`，同时提供 JSON 和末行带 `TEST_SUMMARY` 的 Markdown。
+`.harness-gate/reports/`，同时提供 JSON 和末行带 `TEST_SUMMARY` 的 Markdown。
 
 涉及页面、样式或交互的变更还必须按 [UI 与 CSS 规范](ui-design-system.md) 在 Desktop Chrome
 和 Pixel 7 视口复核。需要保存本地审计截图时执行：
@@ -69,14 +70,14 @@ VISUAL_REVIEW=1 npm run e2e -- --project=chromium --project=mobile-chromium
 
 ```bash
 export TEST_DATABASE_URL="$(./scripts/test-db.sh up)"
-cargo flow verify --components backend
-cargo flow verify --components fullstack
+harness-gate verify --components backend
+harness-gate verify --components fullstack
 ```
 
 `TEST_DATABASE_URL` 数据库名必须以 `_test` 或 `-test` 结尾，且不得与 `DATABASE_URL` 指向同一数据库。
 默认只接受本机回环地址；使用已确认隔离的远程测试库时，还需显式设置
-`ARC_FLOW_ALLOW_REMOTE_TEST_DATABASE=1`。
-本地也可以随时执行 `./scripts/test-db.sh status` 或 `./scripts/test-db.sh down` 管理常驻测试库；若未设置 `TEST_DATABASE_URL`，`cargo flow` 仍支持回退到一次性容器。
+`HARNESS_GATE_ALLOW_REMOTE_TEST_DATABASE=1`。
+本地也可以随时执行 `./scripts/test-db.sh status`、`./scripts/test-db.sh clean` 或 `./scripts/test-db.sh down` 管理常驻测试库。
 
 前端依赖的 CI 门禁只阻断生产依赖的 high/critical 漏洞：
 
@@ -93,10 +94,10 @@ npm audit --omit=dev --audit-level=high
 - 启用 secret scanning、push protection 和 Dependabot alerts。公共仓库会额外运行 `Dependency review`；私有仓库是否可用取决于 GitHub 计划。
 - 禁止 force push 和直接删除受保护分支。
 
-CI 使用与本地相同的 `cargo flow` 命令，按组件拆分为 `Quality gate`（纯配置/脚本检查）、`Backend verification`、`Frontend verification`（纯前端，不依赖 Rust 后端与数据库）和 `Fullstack verification`（OpenAPI 契约与真实全栈冒烟）。后端与全栈 job 直接复用 `ubuntu-24.04` Runner 预装的本地 PostgreSQL，不再在测试阶段拉取数据库镜像；`Fullstack verification` 会在干净 checkout 中执行 `cargo flow doctor --strict --json`，任何 warning 都会阻断该 job。
+CI 使用与本地相同的 `harness-gate`（固定版本 `v0.14.1` 预编译签名二进制）命令，按组件拆分为 `Quality gate`（纯配置/脚本检查，无需 Rust）、`Backend verification`、`Frontend verification`（纯前端，不依赖 Rust 与数据库）和 `Fullstack verification`（OpenAPI 契约与真实全栈冒烟）。后端与全栈 job 直接复用 `ubuntu-24.04` Runner 预装的本地 PostgreSQL，不再在测试阶段拉取数据库镜像；`Fullstack verification` 会在干净 checkout 中执行 `harness-gate doctor --strict --json`，任何 warning 都会阻断该 job。
 
 ## 框架升级
 
-派生项目使用 `.arc-project.json` 记录框架版本。升级必须从检出目标正式标签的模板仓库执行，先运行 `--check`，再执行升级；命令会三方合并框架文件，并在成功写入后运行 `cargo flow doctor` 和 `cargo flow verify --all`。
+派生项目使用 `.arc-project.json` 记录框架版本。升级必须从检出目标正式标签的模板仓库执行，先运行 `--check`，再执行升级；命令会三方合并框架文件，并在成功写入后运行 `harness-gate doctor` 和 `harness-gate verify --all`。
 
 详细的发布、升级和冲突处理流程见[框架版本与派生项目升级](framework-upgrades.md)。

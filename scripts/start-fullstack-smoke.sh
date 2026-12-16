@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${TEST_DATABASE_URL:?必须提供隔离的 TEST_DATABASE_URL}"
+TEST_DB_URL="${FULLSTACK_TEST_DATABASE_URL:-${TEST_DATABASE_URL:-}}"
+: "${TEST_DB_URL:?必须提供隔离的 TEST_DATABASE_URL}"
+export TEST_DATABASE_URL="${TEST_DB_URL}"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPOSITORY_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"

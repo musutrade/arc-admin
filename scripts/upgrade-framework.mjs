@@ -431,19 +431,19 @@ function applyPlan(targetRoot, plan, metadata, toVersion, now) {
 }
 
 function runVerification(targetRoot) {
-  const doctor = spawnSync("cargo", ["flow", "doctor"], {
+  const doctor = spawnSync("harness-gate", ["doctor"], {
     cwd: targetRoot,
     stdio: "inherit",
   });
   if (doctor.status !== 0) {
-    fail("升级内容已写入，但 cargo flow doctor 未通过");
+    fail("升级内容已写入，但 harness-gate doctor 未通过");
   }
-  const verify = spawnSync("cargo", ["flow", "verify", "--all"], {
+  const verify = spawnSync("harness-gate", ["verify", "--all"], {
     cwd: targetRoot,
     stdio: "inherit",
   });
   if (verify.status !== 0) {
-    fail("升级内容已写入，但 cargo flow verify --all 未通过");
+    fail("升级内容已写入，但 harness-gate verify --all 未通过");
   }
 }
 
@@ -550,7 +550,7 @@ function printResult(result, options) {
     console.log("当前为 --check 模式，尚未写入任何文件。");
   } else if (options.skipVerify) {
     console.warn(
-      "已跳过完整验证；提交前必须手工执行 cargo flow verify --all。",
+      "已跳过完整验证；提交前必须手工执行 harness-gate verify --all。",
     );
   } else {
     console.log("环境体检和全量验证已通过，请检查 git diff 后提交升级结果。");

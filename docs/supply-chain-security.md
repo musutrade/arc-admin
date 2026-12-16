@@ -20,4 +20,4 @@ cargo deny --manifest-path backend/Cargo.toml check advisories bans licenses sou
 node scripts/check-supply-chain.mjs
 ```
 
-`cargo flow verify --components workflow` 会执行最后一项静态配置门禁。漏洞库依赖网络且会随时间变化，因此在线漏洞结果由定时 Actions 负责，提交前全量门禁不伪造离线安全结论。
+`harness-gate verify --components workflow` 会执行最后一项静态配置门禁。漏洞库依赖网络且会随时间变化，因此在线漏洞结果由定时 Actions 负责，提交前全量门禁不伪造离线安全结论。
