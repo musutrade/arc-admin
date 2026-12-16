@@ -1,0 +1,31 @@
+-- 放置于 backend/migrations/<UTC_TIMESTAMP>_create_{{TABLE_NAME}}.sql
+-- 替换: {{TABLE_NAME}}, {{ENTITY_LABEL}}
+-- 多租户与数据范围基线表：包含组织归属、部门归属（同组织复合外键）、所有者、时间戳及软删除部分索引。
+
+CREATE TABLE {{TABLE_NAME}} (
+    id              BIGSERIAL    PRIMARY KEY,
+    organization_id BIGINT       NOT NULL REFERENCES organizations (id),
+    department_id   BIGINT,
+    owner_user_id   BIGINT       NOT NULL REFERENCES users (id),
+    name            VARCHAR(128) NOT NULL,
+    description     TEXT,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    deleted_at      TIMESTAMPTZ,
+    FOREIGN KEY (department_id, organization_id)
+        REFERENCES departments (id, organization_id)
+);
+
+COMMENT ON TABLE {{TABLE_NAME}} IS '{{ENTITY_LABEL}}业务表';
+
+CREATE INDEX idx_{{TABLE_NAME}}_org_active
+    ON {{TABLE_NAME}} (organization_id, id DESC)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_{{TABLE_NAME}}_dept_active
+    ON {{TABLE_NAME}} (organization_id, department_id, id DESC)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_{{TABLE_NAME}}_owner_active
+    ON {{TABLE_NAME}} (organization_id, owner_user_id, id DESC)
+    WHERE deleted_at IS NULL;

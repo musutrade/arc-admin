@@ -3,17 +3,22 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
+  constants as fsConstants,
   existsSync,
-  lstatSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
+  readdirSync,
   readFileSync,
+  rmdirSync,
   rmSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, posix, resolve } from "node:path";
+import { dirname, join, posix, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -260,15 +265,32 @@ function fileMode(entry) {
   return 0o644;
 }
 
+function sameExecutableMode(localMode, targetMode) {
+  return Boolean(localMode & 0o111) === Boolean(targetMode & 0o111);
+}
+
 function localFile(path) {
-  if (!existsSync(path)) {
-    return null;
+  let fd;
+  try {
+    fd = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      return null;
+    }
+    if (error?.code === "ELOOP" || error?.code === "EISDIR") {
+      return { unsupported: true };
+    }
+    throw error;
   }
-  const stat = lstatSync(path);
-  if (!stat.isFile()) {
-    return { unsupported: true };
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) {
+      return { unsupported: true };
+    }
+    return { content: readFileSync(fd), mode: stat.mode, unsupported: false };
+  } finally {
+    closeSync(fd);
   }
-  return { content: readFileSync(path), unsupported: false };
 }
 
 function planUpgrade({ sourceRoot, targetRoot, fromRef, toRef, acceptPaths }) {
@@ -305,6 +327,7 @@ function planUpgrade({ sourceRoot, targetRoot, fromRef, toRef, acceptPaths }) {
   }
 
   const writes = [];
+  const mergedPaths = [];
   const deletes = [];
   const conflicts = [];
   let merged = 0;
@@ -323,11 +346,14 @@ function planUpgrade({ sourceRoot, targetRoot, fromRef, toRef, acceptPaths }) {
     }
 
     if (!oldEntry && newEntry) {
+      const targetMode = fileMode(newEntry);
       const incoming = showFile(sourceRoot, toRef, path);
       if (!local) {
-        writes.push({ path, content: incoming, mode: fileMode(newEntry) });
+        writes.push({ path, content: incoming, mode: targetMode });
       } else if (buffersEqual(local.content, incoming)) {
-        writes.push({ path, content: local.content, mode: fileMode(newEntry) });
+        if (!sameExecutableMode(local.mode, targetMode)) {
+          writes.push({ path, content: local.content, mode: targetMode });
+        }
       } else {
         conflicts.push(`${path}（业务仓库已存在同名文件）`);
       }
@@ -347,6 +373,7 @@ function planUpgrade({ sourceRoot, targetRoot, fromRef, toRef, acceptPaths }) {
       continue;
     }
 
+    const targetMode = fileMode(newEntry);
     const base = showFile(sourceRoot, fromRef, path);
     const incoming = showFile(sourceRoot, toRef, path);
     if (!local) {
@@ -354,29 +381,46 @@ function planUpgrade({ sourceRoot, targetRoot, fromRef, toRef, acceptPaths }) {
       continue;
     }
     if (buffersEqual(local.content, incoming)) {
-      writes.push({ path, content: local.content, mode: fileMode(newEntry) });
+      if (!sameExecutableMode(local.mode, targetMode)) {
+        writes.push({ path, content: local.content, mode: targetMode });
+      }
       continue;
     }
     if (buffersEqual(local.content, base)) {
-      writes.push({ path, content: incoming, mode: fileMode(newEntry) });
+      writes.push({ path, content: incoming, mode: targetMode });
       continue;
     }
     if (buffersEqual(base, incoming)) {
-      writes.push({ path, content: local.content, mode: fileMode(newEntry) });
+      if (!sameExecutableMode(local.mode, targetMode)) {
+        writes.push({ path, content: local.content, mode: targetMode });
+      }
       continue;
     }
     if (isText(local.content) && isText(base) && isText(incoming)) {
       const content = mergeText(path, local.content, base, incoming);
       if (content) {
-        writes.push({ path, content, mode: fileMode(newEntry) });
-        merged += 1;
+        if (
+          !buffersEqual(local.content, content) ||
+          !sameExecutableMode(local.mode, targetMode)
+        ) {
+          writes.push({ path, content, mode: targetMode });
+          mergedPaths.push(path);
+          merged += 1;
+        }
         continue;
       }
     }
     conflicts.push(`${path}（框架与业务修改冲突）`);
   }
 
-  return { writes, deletes, conflicts, accepted: [...accepted], merged };
+  return {
+    writes,
+    mergedPaths,
+    deletes,
+    conflicts,
+    accepted: [...accepted],
+    merged,
+  };
 }
 
 function assertCleanTarget(targetRoot) {
@@ -409,9 +453,29 @@ function resolveReleaseRef(sourceRoot, version, requireReleaseTag) {
   return ref;
 }
 
+function pruneEmptyParentDirs(targetRoot, relativePath) {
+  const normalizedRoot = resolve(targetRoot);
+  let currentDir = dirname(resolve(normalizedRoot, relativePath));
+  while (
+    currentDir !== normalizedRoot &&
+    currentDir.startsWith(`${normalizedRoot}${sep}`)
+  ) {
+    if (!existsSync(currentDir)) {
+      currentDir = dirname(currentDir);
+      continue;
+    }
+    if (readdirSync(currentDir).length > 0) {
+      break;
+    }
+    rmdirSync(currentDir);
+    currentDir = dirname(currentDir);
+  }
+}
+
 function applyPlan(targetRoot, plan, metadata, toVersion, now) {
   for (const path of plan.deletes) {
     unlinkSync(join(targetRoot, path));
+    pruneEmptyParentDirs(targetRoot, path);
   }
   for (const file of plan.writes) {
     const targetPath = join(targetRoot, file.path);
@@ -430,21 +494,56 @@ function applyPlan(targetRoot, plan, metadata, toVersion, now) {
   );
 }
 
-function runVerification(targetRoot) {
-  const doctor = spawnSync("harness-gate", ["doctor"], {
+function runVerification(targetRoot, commandRunner = spawnSync) {
+  const doctor = commandRunner("harness-gate", ["doctor"], {
     cwd: targetRoot,
     stdio: "inherit",
   });
-  if (doctor.status !== 0) {
+  if (doctor?.error?.code === "ENOENT") {
+    fail(
+      "升级内容已写入，但未检测到 harness-gate 命令；请先执行 ./scripts/install-gatehouse.sh 安装门禁工具，再运行 harness-gate doctor 与 harness-gate verify --all",
+    );
+  }
+  if (doctor?.error) {
+    fail(
+      `升级内容已写入，但执行 harness-gate doctor 失败: ${doctor.error.message}`,
+    );
+  }
+  if (doctor?.status !== 0) {
     fail("升级内容已写入，但 harness-gate doctor 未通过");
   }
-  const verify = spawnSync("harness-gate", ["verify", "--all"], {
+  const verify = commandRunner("harness-gate", ["verify", "--all"], {
     cwd: targetRoot,
     stdio: "inherit",
   });
-  if (verify.status !== 0) {
+  if (verify?.error?.code === "ENOENT") {
+    fail(
+      "升级内容已写入，但未检测到 harness-gate 命令；请先执行 ./scripts/install-gatehouse.sh 安装门禁工具，再运行 harness-gate verify --all",
+    );
+  }
+  if (verify?.error) {
+    fail(
+      `升级内容已写入，但执行 harness-gate verify --all 失败: ${verify.error.message}`,
+    );
+  }
+  if (verify?.status !== 0) {
     fail("升级内容已写入，但 harness-gate verify --all 未通过");
   }
+}
+
+function buildReminders(touchedPaths) {
+  const reminders = [];
+  if (touchedPaths.has("frontend/package-lock.json")) {
+    reminders.push(
+      "本次升级变更了 frontend/package-lock.json，请同步前端依赖: cd frontend && npm ci",
+    );
+  }
+  if (touchedPaths.has("scripts/install-gatehouse.sh")) {
+    reminders.push(
+      "本次升级变更了 scripts/install-gatehouse.sh，请重新安装门禁工具: ./scripts/install-gatehouse.sh",
+    );
+  }
+  return reminders;
 }
 
 export function upgradeProject({
@@ -454,6 +553,7 @@ export function upgradeProject({
   skipVerify = false,
   acceptPaths = [],
   requireReleaseTag = true,
+  commandRunner = spawnSync,
   now = () => new Date(),
 }) {
   sourceRoot = resolve(sourceRoot);
@@ -491,6 +591,12 @@ export function upgradeProject({
       writes: 0,
       deletes: 0,
       merged: 0,
+      accepted: [],
+      writePaths: [],
+      mergedPaths: [],
+      deletePaths: [],
+      conflicts: [],
+      reminders: [],
     };
   }
 
@@ -510,12 +616,35 @@ export function upgradeProject({
     toRef,
     acceptPaths,
   });
+  const writePaths = plan.writes.map((file) => file.path);
+  const mergedSet = new Set(plan.mergedPaths);
+  const plainWritePaths = writePaths.filter((path) => !mergedSet.has(path));
+
   if (plan.conflicts.length > 0) {
-    fail(
-      `检测到 ${plan.conflicts.length} 个升级冲突，未写入任何文件:\n- ${plan.conflicts.join("\n- ")}\n人工合并并提交后，可用 --accept <相对路径> 显式保留该文件。`,
-    );
+    const details = [
+      `检测到 ${plan.conflicts.length} 个升级冲突，未写入任何文件:`,
+      "冲突文件:",
+      ...plan.conflicts.map((conflict) => `- ${conflict}`),
+    ];
+    if (checkOnly) {
+      if (plainWritePaths.length > 0) {
+        details.push("待写入文件:", ...plainWritePaths.map((p) => `- ${p}`));
+      }
+      if (plan.mergedPaths.length > 0) {
+        details.push(
+          "待自动合并文件:",
+          ...plan.mergedPaths.map((p) => `- ${p}`),
+        );
+      }
+      if (plan.deletes.length > 0) {
+        details.push("待删除文件:", ...plan.deletes.map((p) => `- ${p}`));
+      }
+    }
+    details.push("人工合并并提交后，可用 --accept <相对路径> 显式保留该文件。");
+    fail(details.join("\n"));
   }
 
+  const reminders = buildReminders(new Set([...writePaths, ...plan.deletes]));
   const result = {
     fromVersion,
     toVersion,
@@ -524,6 +653,11 @@ export function upgradeProject({
     deletes: plan.deletes.length,
     merged: plan.merged,
     accepted: plan.accepted,
+    writePaths,
+    mergedPaths: plan.mergedPaths,
+    deletePaths: plan.deletes,
+    conflicts: plan.conflicts,
+    reminders,
   };
   if (checkOnly) {
     return result;
@@ -531,29 +665,85 @@ export function upgradeProject({
 
   applyPlan(targetRoot, plan, metadata, toVersion, now);
   if (!skipVerify) {
-    runVerification(targetRoot);
+    runVerification(targetRoot, commandRunner);
   }
   return result;
 }
 
-function printResult(result, options) {
+export function formatResult(result, options) {
   if (result.current) {
-    console.log(`业务仓库已经是最新框架版本 ${result.toVersion}`);
-    return;
+    return [`业务仓库已经是最新框架版本 ${result.toVersion}`];
   }
+  const lines = [];
   const action = options.checkOnly ? "升级预检通过" : "框架升级完成";
-  console.log(`${action}: ${result.fromVersion} -> ${result.toVersion}`);
-  console.log(
+  lines.push(`${action}: ${result.fromVersion} -> ${result.toVersion}`);
+  lines.push(
     `写入 ${result.writes} 个文件，删除 ${result.deletes} 个文件，自动合并 ${result.merged} 个文件，人工保留 ${result.accepted.length} 个文件。`,
   );
+
   if (options.checkOnly) {
-    console.log("当前为 --check 模式，尚未写入任何文件。");
+    const mergedSet = new Set(result.mergedPaths ?? []);
+    const plainWritePaths = (result.writePaths ?? []).filter(
+      (path) => !mergedSet.has(path),
+    );
+    if (plainWritePaths.length > 0) {
+      lines.push("待写入文件:");
+      for (const path of plainWritePaths) {
+        lines.push(`  - ${path}`);
+      }
+    }
+    if ((result.mergedPaths ?? []).length > 0) {
+      lines.push("待自动合并文件:");
+      for (const path of result.mergedPaths) {
+        lines.push(`  - ${path}`);
+      }
+    }
+    if ((result.deletePaths ?? []).length > 0) {
+      lines.push("待删除文件:");
+      for (const path of result.deletePaths) {
+        lines.push(`  - ${path}`);
+      }
+    }
+    if ((result.accepted ?? []).length > 0) {
+      lines.push("人工保留文件:");
+      for (const path of result.accepted) {
+        lines.push(`  - ${path}`);
+      }
+    }
+    if ((result.conflicts ?? []).length > 0) {
+      lines.push("冲突文件:");
+      for (const conflict of result.conflicts) {
+        lines.push(`  - ${conflict}`);
+      }
+    }
+  }
+
+  if ((result.reminders ?? []).length > 0) {
+    lines.push("同步提醒:");
+    for (const reminder of result.reminders) {
+      lines.push(`  - ${reminder}`);
+    }
+  }
+
+  if (options.checkOnly) {
+    lines.push("当前为 --check 模式，尚未写入任何文件。");
   } else if (options.skipVerify) {
-    console.warn(
+    lines.push(
       "已跳过完整验证；提交前必须手工执行 harness-gate verify --all。",
     );
   } else {
-    console.log("环境体检和全量验证已通过，请检查 git diff 后提交升级结果。");
+    lines.push("环境体检和全量验证已通过，请检查 git diff 后提交升级结果。");
+  }
+  return lines;
+}
+
+function printResult(result, options) {
+  for (const line of formatResult(result, options)) {
+    if (line.startsWith("已跳过完整验证")) {
+      console.warn(line);
+    } else {
+      console.log(line);
+    }
   }
 }
 

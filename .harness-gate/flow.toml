@@ -157,6 +157,7 @@ unmatched = "fail"
 patterns = [
   "README.md",
   "CHANGELOG.md",
+  "SECURITY.md",
   ".gitignore",
   ".gitattributes",
   ".dockerignore",
@@ -171,9 +172,6 @@ patterns = [
   "FRAMEWORK_VERSION",
   ".arc-framework/**",
   ".arc-project.json",
-  ".arc-flow/**",
-  ".cargo/**",
-  "codex-audit-pipeline/**",
   "docs/**",
   "extracted/**",
   ".github/**",
@@ -439,8 +437,10 @@ program = "node"
 args = [
   "--test",
   "{root}/scripts/init-project.test.mjs",
+  "{root}/scripts/adopt-project.test.mjs",
   "{root}/scripts/upgrade-framework.test.mjs",
   "{root}/scripts/check-templates.test.mjs",
+  "{root}/scripts/scaffold-feature.test.mjs",
   "{root}/scripts/check-crap.test.mjs",
 ]
 cwd = "{root}"

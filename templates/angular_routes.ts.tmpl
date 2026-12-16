@@ -1,0 +1,19 @@
+// 放置于 frontend/src/app/features/<domain>/{{FILE_NAME}}.routes.ts
+// 使用前替换: {{ENTITY_NAME}}, {{ENTITY_LABEL}}, {{FILE_NAME}}, {{ROUTE_ACCESS_CONST}}, {{ROUTES_CONST}}
+// 挂载方式: 在 frontend/src/app/app.routes.ts 的 LayoutComponent children 下通过 loadChildren 引入，
+// 并在 frontend/src/app/app.navigation.ts 登记 ROUTE_ACCESS 与 APP_NAVIGATION 菜单项。
+
+import { Routes } from '@angular/router';
+import { permissionGuard } from '../../app.routes';
+import { {{ROUTE_ACCESS_CONST}} } from './{{FILE_NAME}}.permissions';
+
+export const {{ROUTES_CONST}}: Routes = [
+  {
+    path: '',
+    title: '{{ENTITY_LABEL}}管理',
+    canActivate: [permissionGuard],
+    data: { permissions: {{ROUTE_ACCESS_CONST}} },
+    loadComponent: () =>
+      import('./pages/{{FILE_NAME}}-list.page').then((m) => m.{{ENTITY_NAME}}ListPage),
+  },
+];

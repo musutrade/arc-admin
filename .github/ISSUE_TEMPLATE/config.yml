@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞私密反馈
+    url: https://github.com/musutrade/arc-admin/security/advisories/new
+    about: 如涉及认证绕过、权限提升或密钥泄露等安全问题，请通过 GitHub Security Advisory 私密上报

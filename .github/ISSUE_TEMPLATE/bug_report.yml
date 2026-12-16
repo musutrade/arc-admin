@@ -1,0 +1,41 @@
+name: 缺陷报告
+description: 报告功能异常、安全隐患、UI/无障碍问题或模板脚本缺陷
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述实际行为与预期行为的差异
+      placeholder: 请说明触发条件、现象与影响范围...
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 复现步骤
+      description: 提供最小可复现步骤或命令
+      placeholder: |
+        1. 执行 ...
+        2. 访问 ...
+        3. 观察到 ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 受影响模块
+      options:
+        - 前端（Angular 22 / UI）
+        - 后端（Rust / Axum / SQLx）
+        - 模板与脚手架（templates / scripts）
+        - 部署与可观测性（Docker / Nginx / Observability）
+        - 门禁与 CI（GateHouse / GitHub Actions）
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 日志、报错或截图
+      description: 请勿粘贴任何真实密码、令牌或生产连接串

@@ -2,7 +2,7 @@
 
 # arc-admin
 
-面向生产环境的 RBAC 管理后台与全栈工程基线。前端使用 Angular 22 + Angular Material，后端使用 Rust（Axum + SQLX），数据存储为 PostgreSQL 16。
+面向生产环境的 RBAC 管理后台与全栈工程基线。前端使用 Angular 22 + Angular Material，后端使用 Rust（Axum + SQLX），数据存储为 PostgreSQL（生产基线 17.10，兼容 16+）。
 <!-- ARC_PROJECT_HEADER_END -->
 
 当前框架版本为 `v2.3.0`。仓库内置身份认证、组织与部门、用户、角色、权限目录、权限分配、审计日志、`super_admin` MFA，以及开发、测试、部署和可观测性工具链。
@@ -15,8 +15,8 @@
 | 多因素认证 | `super_admin` 强制 TOTP，支持通行密钥、一次性恢复码和敏感操作二次认证               |
 | 权限模型   | 用户、层级部门、角色、权限目录、角色授权、组织/部门/本人数据范围                    |
 | 安全审计   | 登录与权限变更审计、追踪号检索、数据库只追加保护、归档与校验清单                    |
-| 前端体验   | Angular 22 standalone、signals、zoneless、OnPush、亮/暗主题、响应式布局与键盘无障碍 |
-| 工程质量   | OpenAPI 生成客户端、Vitest、Playwright 桌面/移动端 E2E、Rust 集成测试、统一质量门禁 |
+| 前端体验   | Angular 22 standalone、signals、zoneless、共享 UI 组件库、亮/暗主题、响应式与键盘无障碍 |
+| 工程质量   | OpenAPI 生成客户端、Vitest、Playwright E2E、Rust 集成测试、`CRAP <= 10` 门禁与模板脚手架 |
 | 生产运维   | 非 root 容器、TLS/Nginx、独立迁移任务、Prometheus/Loki/Grafana、备份与 PITR 指南    |
 
 ## 页面与访问控制
@@ -37,11 +37,11 @@
 
 ## 技术栈
 
-- Angular `22.1`、Angular Material `22.1`、TypeScript、SCSS；
+- Angular `22.3`、Angular Material `22.1`、TypeScript `6.0`、SCSS；
 - Rust（最新 `stable`）、Axum、SQLX、utoipa；
-- PostgreSQL `16`；
+- PostgreSQL（生产基线 `17.10`，本地开发/测试兼容 `16+`）；
 - Node.js `24.18.0`；
-- Vitest、Playwright、Clippy、ESLint、Prettier；
+- Vitest、Playwright、Clippy、`cargo-llvm-cov`、ESLint、Prettier；
 - Docker Compose、Nginx、Prometheus、Loki、Alloy、Grafana，可选 OpenTelemetry/Tempo。
 
 Node 版本由 `.node-version` 固定，Rust 默认跟随最新 `stable` 工具链。升级依赖前先阅读 [开发指南](docs/development.md) 和 [框架升级说明](docs/framework-upgrades.md)。
@@ -51,7 +51,7 @@ Node 版本由 `.node-version` 固定，Rust 默认跟随最新 `stable` 工具�
 ```text
 .
 ├── frontend/                  # Angular 22 管理端
-│   └── src/app/{core,features,layout,pages}
+│   └── src/app/{core,features,generated,layout,pages,shared/ui}
 ├── backend/                   # Axum API、领域分层和 SQLX 迁移
 │   ├── src/{handlers,services,repositories}
 │   └── migrations/            # 只增不改的数据库迁移
@@ -59,8 +59,8 @@ Node 版本由 `.node-version` 固定，Rust 默认跟随最新 `stable` 工具�
 ├── deployment/                # 生产环境示例配置和 TLS 挂载目录
 ├── observability/             # Prometheus、Blackbox、Loki、Alloy、Grafana、Tempo
 ├── .harness-gate/             # GateHouse (harness-gate) 工作流与架构审计配置
-├── templates/                 # 项目业务代码模板
-├── scripts/                   # 项目初始化、框架升级和质量检查脚本
+├── templates/                 # 项目业务代码模板（由 scripts/scaffold-feature.sh 一键生成）
+├── scripts/                   # 项目初始化、登记、脚手架、框架升级和质量检查脚本
 ├── compose.production.yaml    # 最小生产部署
 ├── FRAMEWORK_VERSION          # 当前框架版本
 └── .github/workflows/         # CI、CodeQL 与供应链安全工作流
@@ -76,6 +76,8 @@ cd frontend && npm ci && cd ..
 [[ -f backend/.env ]] || cp backend/.env.example backend/.env
 docker pull postgres:16-alpine
 ./scripts/install-gatehouse.sh
+rustup component add llvm-tools-preview
+cargo install cargo-llvm-cov --locked
 export TEST_DATABASE_URL="$(./scripts/test-db.sh up)"
 git config core.hooksPath .harness-gate/hooks
 harness-gate doctor
@@ -125,7 +127,7 @@ npm run e2e
 npm run build
 ```
 
-`harness-gate verify --all` 固定先执行凭据扫描和架构审计，再运行格式、lint、编译、单元/集成测试、桌面与移动端 E2E、真实全栈 smoke 和生产构建。后端与全栈测试统一使用显式隔离的 `TEST_DATABASE_URL`（本地可用 `./scripts/test-db.sh up` 启动常驻测试库，测试按次自动创建并销毁临时逻辑库），数据库名必须以 `_test` 或 `-test` 结尾且不得与 `DATABASE_URL` 相同。
+`harness-gate verify --all` 固定先执行凭据扫描和架构审计，再运行格式、lint、编译、单元/集成测试与覆盖率、前后端 `CRAP <= 10` 门禁、桌面与移动端 E2E、真实全栈 smoke、模板校验和生产构建。后端与全栈测试统一使用显式隔离的 `TEST_DATABASE_URL`（本地可用 `./scripts/test-db.sh up` 启动常驻测试库，测试按次自动创建并销毁临时逻辑库），数据库名必须以 `_test` 或 `-test` 结尾且不得与 `DATABASE_URL` 相同。
 
 ## API 契约
 
@@ -200,7 +202,18 @@ window.__ARC_ADMIN_CONFIG__ = {
 
 初始化要求 Git 工作区干净，并会拒绝在框架源仓库或已初始化项目中执行。它会同步运行时产品配置、数据库、服务、镜像、监控网络和 WebAuthn 标识，生成受 `.gitignore` 保护的本地环境文件，并写入 `.arc-project.json`。
 
-生成的 `deployment/.env.production` 仍包含空白密钥和示例域名。部署前必须按 [最小生产部署](docs/production-deployment.md) 补齐并校验。使用 `./scripts/init-project.sh --help` 查看所有参数。
+生成的 `deployment/.env.production` 仍包含空白密钥和示例域名。部署前必须按 [最小生产部署](docs/production-deployment.md) 补齐并校验。使用 `./scripts/init-project.sh --help` 查看所有参数（支持 `--dry-run` 预检）。
+
+在业务项目中新增领域模块时，可使用一键脚手架生成前后端骨架、SQL 迁移与测试文件：
+
+```bash
+./scripts/scaffold-feature.sh \
+  --domain invoices \
+  --entity Invoice \
+  --label 发票 \
+  --permission-prefix billing \
+  --dry-run
+```
 
 <!-- ARC_TEMPLATE_USAGE_END -->
 

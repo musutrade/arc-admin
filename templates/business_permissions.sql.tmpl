@@ -2,6 +2,8 @@
 -- 替换: {{PERMISSION_PREFIX}}, {{GROUP_NAME}}, {{GROUP_ICON}},
 --       {{RESOURCE_NAME}}, {{RESOURCE_LABEL}}
 -- 权限码固定使用 <业务前缀>:<资源>:<动作>，禁止通配符权限。
+-- 排序提示: 同一 {{PERMISSION_PREFIX}} 分组下新增第二个及后续资源时，请递增 sort_order（如 30/40），
+--           避免与同组已有权限的默认 sort_order（10/20）产生排序冲突。
 
 INSERT INTO permission_groups (code, name, icon, sort_order)
 VALUES ('{{PERMISSION_PREFIX}}', '{{GROUP_NAME}}', '{{GROUP_ICON}}', 100)

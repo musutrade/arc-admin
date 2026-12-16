@@ -19,6 +19,7 @@
     "templates"
   ],
   "managedFiles": [
+    ".gitattributes",
     ".gitignore",
     ".dockerignore",
     ".node-version",
@@ -27,6 +28,8 @@
     "deny.toml",
     "FRAMEWORK_VERSION",
     "README.md",
+    "SECURITY.md",
+    "start.sh",
     "backend/.env.example",
     "backend/Dockerfile",
     "backend/.gitignore",

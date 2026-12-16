@@ -2,31 +2,25 @@
 
 本项目遵循语义化版本。每个发布版本必须对应一个不可移动的同名 Git 标签，派生项目升级时使用标签内容作为三方合并基线。
 
-## [未发布] - arc-flow 3.0.0
+## [未发布]
 
 ### 破坏性变更
 
-- audit 配置升级到 schema v2，必须显式声明 `version = 2` 和 `[engine]`；缺失或未知版本不再使用隐式默认值；
-- audit allowlist 不再接受含义不明确的字符串，必须逐项声明 `path-prefix` 或 `regex`；
-- 每条 audit 规则使用的扩展名必须配置 `engine.comment_syntax`，否则门禁 fail closed。
+- 工作流与审计门禁全面迁移至 GateHouse (`harness-gate`) schema v2（`.harness-gate/{flow,audit,secrets}.toml`），替代历史自研 `cargo flow` / `codex-audit-pipeline`；
+- audit 配置要求显式声明 `version = 2`、`[engine]`、`comment_syntax` 及结构化 allowlist（`path-prefix` 或 `regex`）；
+- 前后端新增 `CRAP <= 10` 生产函数门禁（`scripts/check-crap.mjs`、`backend.crap` / `frontend.crap`）。
 
-### 工作流
+### 新增与改进
 
-- Secret Scan 配置升级为独立 schema v2，规则、占位符、本地测试数据库放行条件和报告策略均由受版本控制的配置声明；
-- audit engine 的忽略文件名、报告文件名、Markdown 限制、注释和字符串定界符全部配置化；
-- 新项目 audit preset 预置 Rust、TypeScript、JavaScript、SQL、TOML 和 YAML 的词法配置，并验证初始化后添加第一条规则的完整流程。
-
-### 改进
-
-- 项目初始化同步开发、可观测性与生产部署的数据库、服务、镜像、监控网络和 WebAuthn 标识，并加强 API 基址与框架源仓库保护；
-- 前端补齐键盘跳转、移动导航焦点、加载状态、表格与筛选控件的无障碍语义，统一焦点样式并优化移动端交互。
-- 用户、权限、部门、角色、权限分配、审计、安全与错误页统一页面结构、筛选、表格、状态和统计卡样式；审计日志增加移动端卡片视图；
-- README 改为 arc-admin 项目入口文档，新增 UI/CSS 规范，并同步认证、页面、测试、部署与安全状态说明。
+- **模板与脚手架体系升级**：新增一键业务域脚手架 `scripts/scaffold-feature.{mjs,sh}`；补齐业务表迁移、Angular 22 特性页/路由/单测、Rust 集成测试等 5 个模板并全面升级既有 8 个模板；修复 `init-project`、`adopt-project`、`upgrade-framework` 缺陷并新增 `--dry-run` 与空目录清理；补齐 `.github/PULL_REQUEST_TEMPLATE.md`、`.github/ISSUE_TEMPLATE/` 与 `SECURITY.md`，移除 4.1MB 追踪冗余 `extracted/`；
+- **共享 UI 组件库与视觉升级**：建设 `frontend/src/app/shared/ui/`（12 个共享组件），统一全站 9 个弹窗与 9 个页面的视觉、交互、暗黑模式与键盘无障碍体验；
+- **全栈安全与性能加固**：补齐用户/角色支配关系校验、数据范围子集校验、TOTP 防重放与挂起 MFA 挑战吊销、事务内连接复用与分页上限保护；升级 Angular 至 `22.3.x`，`npm audit` 漏洞清零；
+- **CI 缓存优化**：启用 `Swatinem/rust-cache@v2`、`cargo-audit` 缓存与复用 composite actions。
 
 ### 升级说明
 
-- 从当前 `empty.audit.toml` 复制 `[engine]` 和所需 `comment_syntax`，为旧配置补充 `version = 2`；
-- 将旧字符串 allowlist 按真实意图转换为 `{ kind = "path-prefix", path = "..." }` 或 `{ kind = "regex", pattern = "..." }`；完整示例见 `codex-audit-pipeline/docs/configuration.md` 的 Audit v2 迁移章节。
+- 从旧版迁移到 GateHouse 门禁时，先运行 `./scripts/install-gatehouse.sh`、`git config core.hooksPath .harness-gate/hooks`，并安装 `rustup component add llvm-tools-preview` 与 `cargo install cargo-llvm-cov --locked`；
+- 升级后执行 `cd frontend && npm ci` 同步 Angular `22.3` 依赖，再运行 `harness-gate verify --all` 验收。
 
 ## [v2.3.0] - 2026-08-08
 

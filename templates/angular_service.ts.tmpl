@@ -1,11 +1,22 @@
-// 放置于 frontend/src/app/features/<domain>/data-access/
+// 放置于 frontend/src/app/features/<domain>/data-access/{{FILE_NAME}}-api.service.ts
 // 使用前替换: {{ENTITY_NAME}}, {{FILE_NAME}}, {{ROUTE_PATH}}
-// 只有 Service 允许注入 HttpClient，页面组件不得直接访问 API。
-import { HttpClient, HttpParams } from '@angular/common/http';
+// 规范: 只有 Service 允许访问后端 API，页面组件不得直接注入 HttpClient 或 Api。
+// OpenAPI 对齐指引: 在 backend/src/openapi.rs 登记契约并执行 `cd frontend && npm run generate:api:all` 后，
+// 可参考 frontend/src/app/features/departments/data-access/department-api.service.ts 切换为注入 generated/api/api 的 `Api`。
+
+import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Service, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { {{ENTITY_NAME}}, Page } from '../models/{{FILE_NAME}}.model';
 import { API_BASE_URL } from '../../../core/runtime-config';
+import {
+  Create{{ENTITY_NAME}}Input,
+  Update{{ENTITY_NAME}}Input,
+  {{ENTITY_NAME}},
+  {{ENTITY_NAME}}ListQuery,
+  {{ENTITY_NAME}}Page,
+} from '../models/{{FILE_NAME}}.model';
+
+const STEP_UP_HEADER = 'X-Step-Up-Token';
 
 @Service()
 export class {{ENTITY_NAME}}ApiService {
@@ -13,24 +24,51 @@ export class {{ENTITY_NAME}}ApiService {
   private readonly apiBaseUrl = inject(API_BASE_URL);
   private readonly baseUrl = `${this.apiBaseUrl}/{{ROUTE_PATH}}`;
 
+  list(query: {{ENTITY_NAME}}ListQuery): Promise<{{ENTITY_NAME}}Page> {
+    const params = buildListParams(query);
+    return firstValueFrom(this.http.get<{{ENTITY_NAME}}Page>(this.baseUrl, { params }));
+  }
+
   getById(id: number): Promise<{{ENTITY_NAME}}> {
     return firstValueFrom(this.http.get<{{ENTITY_NAME}}>(`${this.baseUrl}/${id}`));
   }
 
-  list(page = 1, pageSize = 20): Promise<Page<{{ENTITY_NAME}}>> {
-    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
-    return firstValueFrom(this.http.get<Page<{{ENTITY_NAME}}>>(this.baseUrl, { params }));
+  create(input: Create{{ENTITY_NAME}}Input, stepUpToken?: string): Promise<{{ENTITY_NAME}}> {
+    return firstValueFrom(
+      this.http.post<{{ENTITY_NAME}}>(this.baseUrl, input, buildRequestOptions(stepUpToken)),
+    );
   }
 
-  create(data: Partial<{{ENTITY_NAME}}>): Promise<{{ENTITY_NAME}}> {
-    return firstValueFrom(this.http.post<{{ENTITY_NAME}}>(this.baseUrl, data));
+  update(
+    id: number,
+    input: Update{{ENTITY_NAME}}Input,
+    stepUpToken?: string,
+  ): Promise<{{ENTITY_NAME}}> {
+    return firstValueFrom(
+      this.http.put<{{ENTITY_NAME}}>(
+        `${this.baseUrl}/${id}`,
+        input,
+        buildRequestOptions(stepUpToken),
+      ),
+    );
   }
 
-  update(id: number, data: Partial<{{ENTITY_NAME}}>): Promise<{{ENTITY_NAME}}> {
-    return firstValueFrom(this.http.put<{{ENTITY_NAME}}>(`${this.baseUrl}/${id}`, data));
+  async delete(id: number, stepUpToken?: string): Promise<void> {
+    await firstValueFrom(
+      this.http.delete<void>(`${this.baseUrl}/${id}`, buildRequestOptions(stepUpToken)),
+    );
   }
+}
 
-  async delete(id: number): Promise<void> {
-    await firstValueFrom(this.http.delete<void>(`${this.baseUrl}/${id}`));
+function buildListParams(query: {{ENTITY_NAME}}ListQuery): HttpParams {
+  let params = new HttpParams().set('page', query.page).set('pageSize', query.pageSize);
+  const keyword = query.keyword?.trim();
+  if (keyword) {
+    params = params.set('keyword', keyword);
   }
+  return params;
+}
+
+function buildRequestOptions(stepUpToken?: string): { readonly headers?: HttpHeaders } {
+  return stepUpToken ? { headers: new HttpHeaders({ [STEP_UP_HEADER]: stepUpToken }) } : {};
 }

@@ -1,13 +1,22 @@
-// 使用前替换: {{ENTITY_NAME}}, {{entity_name}}, {{PERMISSION_MODULE}},
-//              {{READ_PERMISSION_TYPE}}, {{WRITE_PERMISSION_TYPE}}
-// 注意: Handler 层禁止 SQL（audit 拦截），只允许调用 services
-// 风格与 backend/src/handlers/*.rs 一致：
-//   axum + State<AppState> + RequirePermission（后端授权是最终安全边界）
-// 参考实现: backend/src/handlers/users.rs
+// 放置于 backend/src/handlers/{{MODULE_NAME}}.rs
+// 使用前替换: {{ENTITY_NAME}}, {{MODULE_NAME}}, {{PERMISSION_MODULE}},
+//              {{READ_PERMISSION_TYPE}}, {{WRITE_PERMISSION_TYPE}}, {{ROUTE_PATH}}
+// 注意: Handler 层禁止 SQL（audit 拦截），只允许调用 services。
+// 风格与 backend/src/handlers/departments.rs 一致：
+//   axum + State<AppState> + RequirePermission（后端授权是最终安全边界）。
+// 装配指引:
+//   1. OpenAPI 契约: 在 backend/src/openapi.rs 登记 #[utoipa::path]（/api/v1/{{ROUTE_PATH}} 与
+//      /api/v1/{{ROUTE_PATH}}/{id}）及 DTO Schema，运行 cd frontend && npm run generate:api:all。
+//   2. 路由契约: 在 backend/src/lib.rs 的 API_ROUTE_CONTRACT 与 build_router 注册
+//      "/api/v1/{{ROUTE_PATH}}" (get, post) 与 "/api/v1/{{ROUTE_PATH}}/{id}" (get, put, delete)。
+//   3. 高敏二次验证: 若写操作属于高风险变更，在调用 service 前提取 HeaderMap 并调用
+//      services::step_up::consume(&state.pool, auth.session_id, auth.user_id, &headers, SCOPE).await?;
+
 use crate::auth::RequirePermission;
 use crate::error::ApiError;
 use crate::models::{
-    {{ENTITY_NAME}}CreateRequest, {{ENTITY_NAME}}Response, Page{{ENTITY_NAME}}, PageQuery,
+    Create{{ENTITY_NAME}}Request, {{ENTITY_NAME}}Query, {{ENTITY_NAME}}Response, Page{{ENTITY_NAME}},
+    Update{{ENTITY_NAME}}Request,
 };
 use crate::permissions::{{PERMISSION_MODULE}}::{{{READ_PERMISSION_TYPE}}, {{WRITE_PERMISSION_TYPE}}};
 use crate::services;
@@ -19,9 +28,9 @@ use axum::Json;
 pub async fn list(
     State(state): State<AppState>,
     auth: RequirePermission<{{READ_PERMISSION_TYPE}}>,
-    Query(query): Query<PageQuery>,
+    Query(query): Query<{{ENTITY_NAME}}Query>,
 ) -> Result<Json<Page{{ENTITY_NAME}}>, ApiError> {
-    services::{{entity_name}}::list(&state.pool, &auth, &query)
+    services::{{MODULE_NAME}}::list(&state.pool, &auth, &query)
         .await
         .map(Json)
 }
@@ -31,7 +40,7 @@ pub async fn get(
     auth: RequirePermission<{{READ_PERMISSION_TYPE}}>,
     Path(id): Path<i64>,
 ) -> Result<Json<{{ENTITY_NAME}}Response>, ApiError> {
-    services::{{entity_name}}::get(&state.pool, &auth, id)
+    services::{{MODULE_NAME}}::get(&state.pool, &auth, id)
         .await
         .map(Json)
 }
@@ -39,11 +48,22 @@ pub async fn get(
 pub async fn create(
     State(state): State<AppState>,
     auth: RequirePermission<{{WRITE_PERMISSION_TYPE}}>,
-    Json(req): Json<{{ENTITY_NAME}}CreateRequest>,
+    Json(req): Json<Create{{ENTITY_NAME}}Request>,
 ) -> Result<(StatusCode, Json<{{ENTITY_NAME}}Response>), ApiError> {
-    services::{{entity_name}}::create(&state.pool, &auth, &req)
+    services::{{MODULE_NAME}}::create(&state.pool, &auth, &req)
         .await
         .map(|data| (StatusCode::CREATED, Json(data)))
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    auth: RequirePermission<{{WRITE_PERMISSION_TYPE}}>,
+    Path(id): Path<i64>,
+    Json(req): Json<Update{{ENTITY_NAME}}Request>,
+) -> Result<Json<{{ENTITY_NAME}}Response>, ApiError> {
+    services::{{MODULE_NAME}}::update(&state.pool, &auth, id, &req)
+        .await
+        .map(Json)
 }
 
 pub async fn delete(
@@ -51,6 +71,6 @@ pub async fn delete(
     auth: RequirePermission<{{WRITE_PERMISSION_TYPE}}>,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    services::{{entity_name}}::delete(&state.pool, &auth, id).await?;
+    services::{{MODULE_NAME}}::delete(&state.pool, &auth, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

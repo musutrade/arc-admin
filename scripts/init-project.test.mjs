@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -12,7 +13,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { initializeProject, parseArguments } from "./init-project.mjs";
+import {
+  formatInitializationSummary,
+  initializeProject,
+  parseArguments,
+} from "./init-project.mjs";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const createdRoots = [];
@@ -261,13 +266,122 @@ test("refuses to initialize the canonical framework repository", () => {
     "remote",
     "add",
     "origin",
-    "https://github.com/higoalespn/arc-admin.git",
+    "https://github.com/musutrade/arc-admin.git",
   ]);
 
   assert.throws(
     () => initializeProject(root, projectOptions(), { doctorMode: "never" }),
     /框架源仓库/,
   );
+});
+
+test("supports --dry-run preview without modifying disk files", () => {
+  const root = createFixture();
+  const options = parseArguments([
+    "--dry-run",
+    "--slug",
+    "stock-analysis",
+    "--title",
+    "股票分析系统",
+    "--short-name",
+    "投研平台",
+    "--database",
+    "stock_analysis",
+    "--permission-prefix",
+    "stock",
+  ]);
+  assert.equal(options.dryRun, true);
+
+  let doctorCalled = false;
+  const result = initializeProject(root, options, {
+    doctorMode: "always",
+    doctorRunner: () => {
+      doctorCalled = true;
+      return { status: 0 };
+    },
+  });
+
+  assert.equal(result.dryRun, true);
+  assert.equal(result.frameworkVersion, "v1.1.0");
+  assert.equal(result.doctorStatus, "skipped");
+  assert.equal(doctorCalled, false);
+  assert.deepEqual(result.plannedFiles, [
+    "backend/.env",
+    "observability/.env",
+    "deployment/.env.production",
+    "frontend/public/config.js",
+    "README.md",
+    ".arc-project.json",
+  ]);
+  assert.equal(existsSync(join(root, "backend/.env")), false);
+  assert.equal(existsSync(join(root, "observability/.env")), false);
+  assert.equal(existsSync(join(root, "deployment/.env.production")), false);
+  assert.equal(existsSync(join(root, ".arc-project.json")), false);
+  assert.equal(git(root, ["status", "--porcelain"]), "");
+
+  const summary = formatInitializationSummary(options, result).join("\n");
+  assert.match(summary, /--dry-run/);
+  assert.match(summary, /backend\/\.env/);
+  assert.match(summary, /\.arc-project\.json/);
+});
+
+test("runs harness-gate doctor via doctorRunner for passed, missing (ENOENT), and failed states", () => {
+  const sourceCode = readFileSync(join(SCRIPT_DIR, "init-project.mjs"), "utf8");
+  assert.doesNotMatch(sourceCode, /cargo.*flow.*doctor/);
+  assert.match(sourceCode, /spawnSync\("harness-gate", \["doctor"\]/);
+
+  const options = projectOptions();
+
+  const passedRoot = createFixture();
+  mkdirSync(join(passedRoot, "frontend/node_modules"), { recursive: true });
+  const calledDirs = [];
+  const passedResult = initializeProject(passedRoot, options, {
+    doctorRunner: (cwd) => {
+      calledDirs.push(cwd);
+      return { status: 0 };
+    },
+  });
+  assert.equal(passedResult.doctorStatus, "passed");
+  assert.deepEqual(calledDirs, [passedRoot]);
+  const passedSummary = formatInitializationSummary(options, passedResult).join("\n");
+  assert.match(passedSummary, /APP_HOST/);
+  assert.match(passedSummary, /POSTGRES_PASSWORD/);
+  assert.match(passedSummary, /MFA_ENCRYPTION_KEY/);
+  assert.match(passedSummary, /WEBAUTHN_RP_ID/);
+  assert.match(passedSummary, /WEBAUTHN_RP_ORIGIN/);
+  assert.match(passedSummary, /git config core\.hooksPath \.harness-gate\/hooks/);
+  assert.match(passedSummary, /\.\/scripts\/install-gatehouse\.sh/);
+  assert.match(passedSummary, /TEST_DATABASE_URL/);
+  assert.match(passedSummary, /cargo-llvm-cov/);
+
+  const missingRoot = createFixture();
+  mkdirSync(join(missingRoot, "frontend/node_modules"), { recursive: true });
+  const missingResult = initializeProject(missingRoot, options, {
+    doctorRunner: () => ({
+      status: null,
+      error: Object.assign(new Error("spawn harness-gate ENOENT"), {
+        code: "ENOENT",
+      }),
+    }),
+  });
+  assert.equal(missingResult.doctorStatus, "missing");
+  const missingSummary = formatInitializationSummary(
+    options,
+    missingResult,
+  ).join("\n");
+  assert.match(missingSummary, /未检测到 harness-gate/);
+  assert.match(missingSummary, /\.\/scripts\/install-gatehouse\.sh/);
+
+  const failedRoot = createFixture();
+  mkdirSync(join(failedRoot, "frontend/node_modules"), { recursive: true });
+  const failedResult = initializeProject(failedRoot, options, {
+    doctorRunner: () => ({ status: 1 }),
+  });
+  assert.equal(failedResult.doctorStatus, "failed");
+  const failedSummary = formatInitializationSummary(options, failedResult).join(
+    "\n",
+  );
+  assert.match(failedSummary, /harness-gate doctor 环境体检未通过/);
 });
 
 test("shell entrypoint has valid syntax and exposes Chinese help", () => {
@@ -279,4 +393,5 @@ test("shell entrypoint has valid syntax and exposes Chinese help", () => {
 
   assert.match(help, /项目标识/);
   assert.match(help, /--permission-prefix/);
+  assert.match(help, /--dry-run/);
 });

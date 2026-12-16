@@ -1,6 +1,6 @@
 # arc-admin 前端
 
-Angular 22.1 + Angular Material 22.1 管理端。应用使用 standalone components、signals、zoneless 变更检测和 `OnPush`，通过真实 Axum API 完成认证、RBAC 管理与安全设置。
+Angular 22.3 + Angular Material 22.1 管理端。应用采用 Angular 22 默认 standalone 组件、signals、zoneless 变更检测与共享 UI 组件库（`shared/ui/`），通过真实 Axum API 完成认证、RBAC 管理与安全设置。
 
 ## 启动与验证
 
@@ -10,6 +10,7 @@ npm start              # http://localhost:4200
 npm run lint
 npm run format:check
 npm run test:ci        # Vitest + jsdom
+npm run test:coverage  # Vitest + v8 覆盖率（用于 CRAP <= 10 门禁）
 npm run e2e            # Desktop Chrome + Pixel 7
 npm run build          # dist/arc-admin
 ```
@@ -60,10 +61,11 @@ src/app/
 ├── features/<domain>/        # 新业务域：页面、模型、数据访问、测试
 ├── generated/api/            # OpenAPI 生成产物，禁止手改
 ├── layout/                   # 侧栏、顶栏、移动导航和主题切换
-└── pages/                    # 内置 RBAC、安全和错误页面
+├── pages/                    # 内置 RBAC、安全和错误页面
+└── shared/ui/                # 12 个跨页面可复用基础 UI 组件与单测
 ```
 
-依赖方向固定为 `app 组合根 -> features -> core`。新业务页面不得继续加入 `pages/`；详细规则见 [业务模块扩展指南](../docs/business-extension.md)。
+依赖方向固定为 `app 组合根 -> features -> (shared/ui, core)`。新业务页面不得继续加入 `pages/`；详细规则见 [业务模块扩展指南](../docs/business-extension.md)。
 
 ## 主题与样式
 

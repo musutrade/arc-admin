@@ -1,23 +1,24 @@
 # 项目状态与交接
 
-更新日期：2026-08-21。长期约定以根目录 `AGENTS.md`、[开发指南](development.md)、[架构说明](architecture.md)、[UI 与 CSS 规范](ui-design-system.md) 和生成的 [OpenAPI 契约](openapi.json) 为准。
+更新日期：2026-12-16。长期约定以根目录 `AGENTS.md`、[开发指南](development.md)、[架构说明](architecture.md)、[UI 与 CSS 规范](ui-design-system.md) 和生成的 [OpenAPI 契约](openapi.json) 为准。
 
 ## 当前基线
 
 | 领域     | 当前状态                                                                                               |
 | -------- | ------------------------------------------------------------------------------------------------------ |
-| 版本     | 框架 `v2.3.0`；Node.js `24.18.0`；Rust `stable`；Angular/Material `22.1`；PostgreSQL `16`              |
-| 工作流   | `harness-gate`（GateHouse）统一范围检测、Secret Scan、架构审计、格式、lint、编译、测试、构建和报告     |
+| 版本     | 框架 `v2.3.0`（含后续未发版演进）；Node.js `24.18.0`；Rust `stable`；Angular `22.3` / Material `22.1`；PostgreSQL `17.10`（兼容 `16+`） |
+| 工作流   | `harness-gate`（GateHouse）统一范围检测、Secret Scan、架构审计、格式、lint、编译、测试、`CRAP <= 10` 门禁与报告 |
 | 后端分层 | Handler → Service → Repository → PostgreSQL；SQL 写入位置和反向依赖由 auditor 阻断                     |
 | 认证     | HttpOnly Cookie 服务端会话、CSRF、三维登录限流、会话上限、即时撤销和安全审计                           |
 | MFA      | `super_admin` 强制 TOTP；支持通行密钥、恢复码、敏感操作 step-up 和会话撤销                             |
 | RBAC     | 组织、层级部门、用户、角色、权限目录、角色授权，以及 organization/department/self 数据范围             |
 | 契约     | Rust DTO/utoipa 生成 OpenAPI 3.1，再生成 Angular DTO 与 API Client；漂移由门禁阻断                     |
-| 前端     | Angular standalone、signals、zoneless、OnPush；真实 API、权限守卫、亮暗主题和运行时产品配置            |
-| UI       | 用户、权限、部门、角色、权限分配、审计、安全和错误页使用统一页面、筛选、表格、状态、卡片与反馈规范     |
+| 前端     | Angular 22 standalone、signals、zoneless、Signal Forms、真实 API、权限守卫、亮暗主题和运行时产品配置   |
+| UI       | 12 个 `shared/ui/` 共享组件覆盖全部 9 个页面与 9 个弹窗，统一视觉、加载骨架、暗黑模式与键盘无障碍      |
+| 模板     | `templates/` 13 个全栈业务模板 + `scripts/scaffold-feature.sh` 一键脚手架 + 初始化/登记/升级工具链     |
 | 响应式   | Desktop Chrome 与 Pixel 7 双端覆盖；审计日志在手机切换卡片，权限分配保留可操作的固定末列               |
-| 无障碍   | 跳转链接、唯一 main landmark、表格 caption、焦点可见、菜单焦点返回、状态播报和减少动效                 |
-| 测试     | ESLint、Prettier、84 项 Angular 单测、Playwright 桌面/移动端 E2E、Rust/PostgreSQL 集成测试和全栈 smoke |
+| 无障碍   | 跳转链接、唯一 main landmark、表格 caption、`scope="col"`、`MatTooltip`、焦点管理、状态播报与减少动效 |
+| 测试     | ESLint、Prettier、175 项 Angular 单测、Playwright 桌面/移动端 E2E、Rust/PostgreSQL 集成测试、全栈 smoke 与前后端 `CRAP <= 10` |
 | 运维     | 生产 Compose、独立 migration、JSON 日志、Prometheus/Loki/Grafana、Blackbox、可选 Tempo、备份与审计归档 |
 | 供应链   | Dependabot、RustSec、`cargo deny`、CodeQL、Trivy 镜像扫描和 SPDX SBOM                                  |
 

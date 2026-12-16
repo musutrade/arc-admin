@@ -1,0 +1,221 @@
+// 放置于 frontend/src/app/features/<domain>/pages/{{FILE_NAME}}-list.page.ts
+// 使用前替换: {{ENTITY_NAME}}, {{ENTITY_LABEL}}, {{FILE_NAME}}
+// 遵循 Angular 22 规范：组件默认启用 standalone 与 OnPush，使用 signal / computed / inject，
+// 复用 shared/ui 实现四态（首次加载骨架屏、刷新顶条、错误重试、空态引导、可访问数据表）与分页导航。
+
+import { DatePipe } from '@angular/common';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { MatIconModule } from '@angular/material/icon';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { apiErrorMessage } from '../../../core/api-error';
+import {
+  EmptyStateComponent,
+  PageHeaderComponent,
+  PaginationBarComponent,
+  SearchInputComponent,
+  TableSkeletonComponent,
+} from '../../../shared/ui';
+import { {{ENTITY_NAME}}ApiService } from '../data-access/{{FILE_NAME}}-api.service';
+import { {{ENTITY_NAME}} } from '../models/{{FILE_NAME}}.model';
+
+@Component({
+  selector: 'app-{{FILE_NAME}}-list-page',
+  imports: [
+    DatePipe,
+    MatIconModule,
+    MatTooltipModule,
+    PageHeaderComponent,
+    SearchInputComponent,
+    TableSkeletonComponent,
+    EmptyStateComponent,
+    PaginationBarComponent,
+  ],
+  template: `
+    <div class="page">
+      <app-page-header
+        title="{{ENTITY_LABEL}}管理"
+        description="按组织与部门数据范围查看和维护{{ENTITY_LABEL}}记录。"
+      >
+        <button
+          pageHeaderActions
+          type="button"
+          class="btn-outline"
+          [disabled]="loading()"
+          aria-label="刷新{{ENTITY_LABEL}}列表"
+          matTooltip="刷新{{ENTITY_LABEL}}列表"
+          (click)="reload()"
+        >
+          <mat-icon aria-hidden="true">refresh</mat-icon>
+          <span>刷新</span>
+        </button>
+      </app-page-header>
+
+      <div class="filter-bar">
+        <app-search-input
+          [(value)]="keyword"
+          placeholder="搜索{{ENTITY_LABEL}}名称..."
+          ariaLabel="搜索{{ENTITY_LABEL}}"
+          [debounceMs]="300"
+          (searchChange)="search($event)"
+        />
+        <div class="filter-right">
+          <button
+            type="button"
+            class="reset-filters"
+            [disabled]="!hasActiveFilters()"
+            aria-label="重置{{ENTITY_LABEL}}筛选条件"
+            (click)="resetFilters()"
+          >
+            <mat-icon aria-hidden="true">filter_list_off</mat-icon>
+            <span>重置筛选</span>
+          </button>
+          <span class="filter-count" aria-live="polite">
+            共 <b>{{ total() }}</b> 条
+          </span>
+        </div>
+      </div>
+
+      <div class="table-card">
+        @if (error(); as errorMessage) {
+          <app-empty-state
+            icon="error"
+            tone="error"
+            [message]="errorMessage"
+            actionLabel="重新加载"
+            actionIcon="refresh"
+            (action)="retry()"
+          />
+        } @else if (loading() && !hasLoaded()) {
+          <app-table-skeleton [rows]="6" [columns]="4" ariaLabel="正在加载{{ENTITY_LABEL}}列表" />
+        } @else {
+          @if (loading()) {
+            <div class="table-refresh-bar" role="status" aria-label="正在刷新{{ENTITY_LABEL}}列表"></div>
+          }
+          @if (items().length === 0) {
+            <app-empty-state
+              icon="inbox"
+              [message]="hasActiveFilters() ? '没有匹配的{{ENTITY_LABEL}}' : '暂无{{ENTITY_LABEL}}记录'"
+              [description]="
+                hasActiveFilters() ? '尝试调整搜索关键词后重试。' : '创建首条{{ENTITY_LABEL}}后将在此处展示。'
+              "
+              [actionLabel]="hasActiveFilters() ? '清空筛选' : null"
+              [actionIcon]="hasActiveFilters() ? 'filter_alt_off' : null"
+              (action)="resetFilters()"
+            />
+          } @else {
+            <div class="table-scroll" role="region" tabindex="0" aria-label="{{ENTITY_LABEL}}列表，可横向滚动">
+              <table class="data-table">
+                <caption class="visually-hidden">
+                  {{ENTITY_LABEL}}列表
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">编号</th>
+                    <th scope="col">名称</th>
+                    <th scope="col">说明</th>
+                    <th scope="col">更新时间</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of items(); track item.id) {
+                    <tr>
+                      <td>{{ item.id }}</td>
+                      <td>{{ item.name }}</td>
+                      <td>{{ item.description || '—' }}</td>
+                      <td>{{ item.updatedAt | date: 'yyyy-MM-dd HH:mm' : '+0800' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <app-pagination-bar
+              [page]="page()"
+              [pageSize]="pageSize"
+              [total]="total()"
+              [itemCount]="items().length"
+              [disabled]="loading()"
+              (pageChange)="goToPage($event)"
+            />
+          }
+        }
+      </div>
+    </div>
+  `,
+})
+export class {{ENTITY_NAME}}ListPage implements OnInit {
+  private readonly api = inject({{ENTITY_NAME}}ApiService);
+  private requestSequence = 0;
+
+  readonly items = signal<readonly {{ENTITY_NAME}}[]>([]);
+  readonly loading = signal(true);
+  readonly hasLoaded = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly keyword = signal('');
+  readonly page = signal(1);
+  readonly pageSize = 20;
+  readonly total = signal(0);
+  readonly totalPages = computed(() => Math.max(1, Math.ceil(this.total() / this.pageSize)));
+  readonly hasActiveFilters = computed(() => this.keyword().trim().length > 0);
+
+  ngOnInit(): void {
+    void this.load();
+  }
+
+  search(value: string): void {
+    this.keyword.set(value);
+    this.page.set(1);
+    void this.load();
+  }
+
+  resetFilters(): void {
+    this.keyword.set('');
+    this.page.set(1);
+    void this.load();
+  }
+
+  reload(): void {
+    void this.load();
+  }
+
+  retry(): void {
+    void this.load();
+  }
+
+  goToPage(nextPage: number): void {
+    const bounded = Math.min(Math.max(1, nextPage), this.totalPages());
+    if (bounded === this.page()) {
+      return;
+    }
+    this.page.set(bounded);
+    void this.load();
+  }
+
+  private async load(): Promise<void> {
+    const sequence = ++this.requestSequence;
+    this.loading.set(true);
+    this.error.set(null);
+    try {
+      const response = await this.api.list({
+        page: this.page(),
+        pageSize: this.pageSize,
+        keyword: this.keyword().trim() || undefined,
+      });
+      if (sequence !== this.requestSequence) {
+        return;
+      }
+      this.items.set(response.items);
+      this.total.set(response.total);
+      this.page.set(response.page);
+      this.hasLoaded.set(true);
+    } catch (error: unknown) {
+      if (sequence !== this.requestSequence) {
+        return;
+      }
+      this.error.set(apiErrorMessage(error, '加载{{ENTITY_LABEL}}列表失败'));
+    } finally {
+      if (sequence === this.requestSequence) {
+        this.loading.set(false);
+      }
+    }
+  }
+}
