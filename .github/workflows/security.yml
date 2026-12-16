@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: security-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   # 普通业务/文档 PR 不重复拉取基础镜像与全量重编容器；
@@ -74,6 +74,11 @@ jobs:
       checks: write
     steps:
       - uses: actions/checkout@v7
+      - name: 缓存 cargo-audit 二进制
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ runner.os }}-${{ runner.arch }}-v1
       - name: Audit RustSec advisories
         uses: rustsec/audit-check@v2.0.0
         with:
@@ -129,14 +134,14 @@ jobs:
       - name: Build production image
         id: build-image
         if: steps.guard.outputs.run == 'true'
-        run: |
-          docker buildx build \
-            --load \
-            --file "${{ matrix.dockerfile }}" \
-            --tag "${{ matrix.image }}" \
-            --cache-from "type=gha,scope=image-${{ matrix.scope }}" \
-            --cache-to "type=gha,mode=max,scope=image-${{ matrix.scope }}" \
-            .
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          load: true
+          tags: ${{ matrix.image }}
+          cache-from: type=gha,scope=image-${{ matrix.scope }}
+          cache-to: type=gha,mode=max,scope=image-${{ matrix.scope }}
       - name: Scan high and critical vulnerabilities
         if: steps.guard.outputs.run == 'true'
         uses: aquasecurity/trivy-action@v0.36.0

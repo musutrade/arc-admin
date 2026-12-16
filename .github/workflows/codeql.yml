@@ -18,11 +18,52 @@ permissions:
 
 concurrency:
   group: codeql-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # PR 仅扫描发生变更的语言；合入 main / 定时 / 手动触发时执行全语言扫描。
+  changes:
+    name: Detect CodeQL scope
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      js: ${{ steps.detect.outputs.js }}
+      rust: ${{ steps.detect.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Classify changed paths
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ] || [ -z "${PR_BASE:-}" ]; then
+            echo "js=true" >> "$GITHUB_OUTPUT"
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED="$(git diff --name-only "$PR_BASE...HEAD")"
+          js=false
+          rust=false
+
+          if printf '%s\n' "$CHANGED" | grep -Eq '^(frontend/|\.github/workflows/codeql\.yml$)'; then
+            js=true
+          fi
+          if printf '%s\n' "$CHANGED" | grep -Eq '^(backend/|\.github/workflows/codeql\.yml$)'; then
+            rust=true
+          fi
+
+          echo "js=$js" >> "$GITHUB_OUTPUT"
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+
   analyze:
     name: Analyze ${{ matrix.language }}
+    needs: changes
     if: github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -31,14 +72,27 @@ jobs:
       matrix:
         language: [javascript-typescript, rust]
     steps:
+      - name: Check language trigger
+        id: guard
+        run: |
+          if [ "${{ matrix.language }}" = "javascript-typescript" ] && [ "${{ needs.changes.outputs.js }}" = "true" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ matrix.language }}" = "rust" ] && [ "${{ needs.changes.outputs.rust }}" = "true" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v7
+        if: steps.guard.outputs.run == 'true'
       - name: Initialize CodeQL
+        if: steps.guard.outputs.run == 'true'
         uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
           build-mode: none
           queries: security-extended
       - name: Analyze
+        if: steps.guard.outputs.run == 'true'
         uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}

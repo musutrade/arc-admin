@@ -235,6 +235,7 @@ patterns = [
   ".harness-gate/**",
   "scripts/install-gatehouse.sh",
   ".github/workflows/ci.yml",
+  ".github/actions/**",
 ]
 components = ["backend", "frontend", "fullstack", "workflow"]
 

@@ -1,0 +1,28 @@
+name: Setup Playwright Chromium
+description: 按锁定版本缓存并准备 Playwright Chromium 浏览器及系统依赖
+
+runs:
+  using: composite
+  steps:
+    - name: 解析 Playwright 版本
+      id: playwright-version
+      shell: bash
+      working-directory: frontend
+      run: |
+        VERSION="$(node -p "require('./node_modules/@playwright/test/package.json').version")"
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+    - name: 缓存 Playwright Chromium 浏览器
+      id: playwright-cache
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+    - name: 准备 Playwright Chromium
+      shell: bash
+      working-directory: frontend
+      run: |
+        if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+          npx playwright install-deps chromium
+        else
+          npx playwright install --with-deps chromium
+        fi

@@ -42,3 +42,10 @@ webauthn-rs = { version = "0.5.5", features = ["danger-allow-state-serialisation
 
 [dev-dependencies]
 http-body-util = "0.1"
+
+# 开发与测试模式下优化密码哈希热点 crate，避免 Argon2id 拖慢集成测试与全栈冒烟。
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

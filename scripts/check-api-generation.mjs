@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import {
+  existsSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -57,20 +58,28 @@ const temporary = mkdtempSync(join(tmpdir(), "arc-admin-openapi-"));
 try {
   const generatedOpenApi = join(temporary, "openapi.json");
   const generatedAngular = join(temporary, "api");
-  run(
-    "cargo",
-    [
-      "run",
-      "--quiet",
-      "--manifest-path",
-      "backend/Cargo.toml",
-      "--bin",
-      "export_openapi",
-      "--",
-      generatedOpenApi,
-    ],
-    ROOT,
-  );
+  const prebuiltExporter = process.env.BACKEND_BIN_DIR
+    ? join(process.env.BACKEND_BIN_DIR, "export_openapi")
+    : "";
+  if (prebuiltExporter && existsSync(prebuiltExporter)) {
+    run(prebuiltExporter, [generatedOpenApi], ROOT);
+  } else {
+    run(
+      "cargo",
+      [
+        "run",
+        "--quiet",
+        "--locked",
+        "--manifest-path",
+        "backend/Cargo.toml",
+        "--bin",
+        "export_openapi",
+        "--",
+        generatedOpenApi,
+      ],
+      ROOT,
+    );
+  }
   assertFileEqual(
     join(ROOT, "docs/openapi.json"),
     generatedOpenApi,

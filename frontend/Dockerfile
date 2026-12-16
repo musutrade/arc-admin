@@ -3,7 +3,8 @@
 FROM node:24-alpine AS builder
 WORKDIR /build/frontend
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,id=arc-admin-npm-cache,target=/root/.npm \
+    npm ci --prefer-offline --no-audit --no-fund
 COPY frontend ./
 RUN npm run build
 
