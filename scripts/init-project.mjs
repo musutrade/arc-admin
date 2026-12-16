@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -23,7 +23,8 @@ const HELP = `用法:
     --database stock_analysis \\
     --permission-prefix stock \\
     [--short-name 投研平台] \\
-    [--api-base-url /api/v1]
+    [--api-base-url /api/v1] \\
+    [--dry-run]
 
 必填参数:
   --slug               项目标识，小写字母、数字和连字符
@@ -34,6 +35,7 @@ const HELP = `用法:
 可选参数:
   --short-name         侧栏使用的产品简称，默认与 title 相同
   --api-base-url       前端 API 基址，默认 /api/v1
+  --dry-run            仅校验参数与环境并输出待写入文件清单，不写入磁盘
   -h, --help           显示帮助
 `;
 
@@ -97,8 +99,16 @@ export function parseArguments(argv) {
   }
 
   const values = {};
-  for (let index = 0; index < argv.length; index += 2) {
+  let dryRun = false;
+  for (let index = 0; index < argv.length; index += 1) {
     const option = argv[index];
+    if (option === "--dry-run") {
+      if (dryRun) {
+        fail("--dry-run 不能重复指定");
+      }
+      dryRun = true;
+      continue;
+    }
     const key = OPTION_KEYS.get(option);
     if (!key) {
       fail(`未知参数: ${option ?? "(空)"}`);
@@ -111,6 +121,7 @@ export function parseArguments(argv) {
       fail(`${option} 不能重复指定`);
     }
     values[key] = value;
+    index += 1;
   }
 
   const slug = normalizedText(values.slug, "--slug", 63);
@@ -137,6 +148,7 @@ export function parseArguments(argv) {
   const title = normalizedText(values.title, "--title", 80);
   return {
     help: false,
+    dryRun,
     slug,
     title,
     shortName: normalizedText(values.shortName ?? title, "--short-name", 24),
@@ -338,17 +350,34 @@ function buildProjectMetadata(options, frameworkVersion) {
   )}\n`;
 }
 
-function maybeRunDoctor(root, doctorMode) {
+function defaultDoctorRunner(root) {
+  return spawnSync("harness-gate", ["doctor"], {
+    cwd: root,
+    stdio: "inherit",
+  });
+}
+
+function maybeRunDoctor(root, doctorMode, doctorRunner = defaultDoctorRunner) {
   if (
     doctorMode === "never" ||
-    !existsSync(join(root, "frontend", "node_modules"))
+    (doctorMode !== "always" &&
+      !existsSync(join(root, "frontend", "node_modules")))
   ) {
     return "skipped";
   }
   try {
-    execFileSync("cargo", ["flow", "doctor"], { cwd: root, stdio: "inherit" });
+    const result = doctorRunner(root);
+    if (result?.error?.code === "ENOENT") {
+      return "missing";
+    }
+    if (result?.error || result?.status !== 0) {
+      return "failed";
+    }
     return "passed";
-  } catch {
+  } catch (error) {
+    if (error && typeof error === "object" && error.code === "ENOENT") {
+      return "missing";
+    }
     return "failed";
   }
 }
@@ -358,6 +387,7 @@ export function initializeProject(
   options,
   {
     doctorMode = "auto",
+    doctorRunner = defaultDoctorRunner,
     grafanaSecretFactory = () => randomBytes(24).toString("base64url"),
   } = {},
 ) {
@@ -419,6 +449,24 @@ export function initializeProject(
     frameworkVersion,
   );
 
+  const plannedFiles = [
+    "backend/.env",
+    "observability/.env",
+    "deployment/.env.production",
+    "frontend/public/config.js",
+    "README.md",
+    PROJECT_FILE,
+  ];
+
+  if (options.dryRun) {
+    return {
+      dryRun: true,
+      frameworkVersion,
+      plannedFiles,
+      doctorStatus: "skipped",
+    };
+  }
+
   writeFileSync(environmentPath, environment, {
     encoding: "utf8",
     mode: 0o600,
@@ -441,7 +489,63 @@ export function initializeProject(
     flag: "wx",
   });
 
-  return { frameworkVersion, doctorStatus: maybeRunDoctor(root, doctorMode) };
+  return {
+    dryRun: false,
+    frameworkVersion,
+    plannedFiles,
+    doctorStatus: maybeRunDoctor(root, doctorMode, doctorRunner),
+  };
+}
+
+export function formatInitializationSummary(options, result) {
+  const lines = [];
+  if (result.dryRun) {
+    lines.push(
+      `初始化预检通过（--dry-run，未写入文件）: ${options.title} (${options.slug})`,
+    );
+    lines.push(`框架版本: ${result.frameworkVersion}`);
+    lines.push(`业务权限前缀: ${options.permissionPrefix}:*`);
+    lines.push("待写入文件清单:");
+    for (const file of result.plannedFiles) {
+      lines.push(`  - ${file}`);
+    }
+    return lines;
+  }
+
+  lines.push(`项目初始化完成: ${options.title} (${options.slug})`);
+  lines.push(`框架版本: ${result.frameworkVersion}`);
+  lines.push(`业务权限前缀: ${options.permissionPrefix}:*`);
+  if (result.doctorStatus === "skipped") {
+    lines.push("依赖尚未安装，已跳过环境体检。");
+  } else if (result.doctorStatus === "missing") {
+    lines.push(
+      "未检测到 harness-gate 命令，请先执行 ./scripts/install-gatehouse.sh 安装门禁工具，再运行 harness-gate doctor。",
+    );
+  } else if (result.doctorStatus === "failed") {
+    lines.push(
+      "项目已初始化，但 harness-gate doctor 环境体检未通过，请修复提示的问题。",
+    );
+  } else if (result.doctorStatus === "passed") {
+    lines.push("环境体检（harness-gate doctor）已通过。");
+  }
+
+  lines.push("后续待办清单:");
+  lines.push(
+    "  1. 补齐 deployment/.env.production 中的生产配置: APP_HOST、POSTGRES_PASSWORD、DATABASE_URL、MFA_ENCRYPTION_KEY、WEBAUTHN_RP_ID、WEBAUTHN_RP_ORIGIN",
+  );
+  lines.push(
+    "  2. 配置 Git Hooks: git config core.hooksPath .harness-gate/hooks",
+  );
+  lines.push(
+    "  3. 安装门禁工具与前端依赖: ./scripts/install-gatehouse.sh && (cd frontend && npm ci) && harness-gate doctor",
+  );
+  lines.push(
+    '  4. 启动隔离测试数据库: export TEST_DATABASE_URL="$(./scripts/test-db.sh up)"',
+  );
+  lines.push(
+    "  5. 安装 Rust 覆盖率工具（CRAP 门禁依赖）: rustup component add llvm-tools-preview && cargo install cargo-llvm-cov",
+  );
+  return lines;
 }
 
 function main() {
@@ -453,15 +557,17 @@ function main() {
     }
 
     const result = initializeProject(REPO_ROOT, options);
-    console.log(`项目初始化完成: ${options.title} (${options.slug})`);
-    console.log(`框架版本: ${result.frameworkVersion}`);
-    console.log(`业务权限前缀: ${options.permissionPrefix}:*`);
-    if (result.doctorStatus === "skipped") {
-      console.log("依赖尚未安装，已跳过环境体检。");
-    } else if (result.doctorStatus === "failed") {
-      console.warn("项目已初始化，但环境体检未通过，请修复提示的问题。");
+    const lines = formatInitializationSummary(options, result);
+    for (const line of lines) {
+      if (
+        line.startsWith("未检测到 harness-gate") ||
+        line.startsWith("项目已初始化，但 harness-gate doctor")
+      ) {
+        console.warn(line);
+      } else {
+        console.log(line);
+      }
     }
-    console.log("下一步: cd frontend && npm ci && cd .. && ./scripts/install-gatehouse.sh && harness-gate doctor");
   } catch (error) {
     console.error(
       `初始化失败: ${error instanceof Error ? error.message : String(error)}`,

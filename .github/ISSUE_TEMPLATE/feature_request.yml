@@ -1,0 +1,24 @@
+name: 功能建议 / 模板改进
+description: 提出新能力、业务模板增强或开发体验优化建议
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: background
+    attributes:
+      label: 背景与痛点
+      description: 说明希望解决的实际场景或当前限制
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 描述期望的交互、API、模板结构或脚本行为
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 列出可验证的完成条件（测试、门禁、文档等）

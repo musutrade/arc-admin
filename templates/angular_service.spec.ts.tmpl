@@ -1,0 +1,104 @@
+// 放置于 frontend/src/app/features/<domain>/data-access/{{FILE_NAME}}-api.service.spec.ts
+// 使用前替换: {{ENTITY_NAME}}, {{FILE_NAME}}, {{ROUTE_PATH}}
+// 覆盖全部 CRUD 方法与可选 X-Step-Up-Token 分支，确保默认满足 CRAP <= 10 门禁。
+
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { API_BASE_URL } from '../../../core/runtime-config';
+import { {{ENTITY_NAME}}, {{ENTITY_NAME}}Page } from '../models/{{FILE_NAME}}.model';
+import { {{ENTITY_NAME}}ApiService } from './{{FILE_NAME}}-api.service';
+
+const sampleItem: {{ENTITY_NAME}} = {
+  id: 1,
+  organizationId: 1,
+  departmentId: 1,
+  ownerUserId: 1,
+  name: '示例记录',
+  description: '用于验证 API Service 契约',
+  createdAt: '2026-08-01T00:00:00Z',
+  updatedAt: '2026-08-01T00:00:00Z',
+};
+
+const samplePage: {{ENTITY_NAME}}Page = {
+  items: [sampleItem],
+  total: 1,
+  page: 1,
+  pageSize: 20,
+};
+
+describe('{{ENTITY_NAME}}ApiService', () => {
+  let service: {{ENTITY_NAME}}ApiService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: API_BASE_URL, useValue: '/api/v1' },
+      ],
+    });
+    service = TestBed.inject({{ENTITY_NAME}}ApiService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => http.verify());
+
+  it('loads a paginated list with optional keyword filtering', async () => {
+    const result = service.list({ page: 1, pageSize: 20, keyword: '示例' });
+    const request = http.expectOne(
+      (req) =>
+        req.url === '/api/v1/{{ROUTE_PATH}}' &&
+        req.params.get('page') === '1' &&
+        req.params.get('pageSize') === '20' &&
+        req.params.get('keyword') === '示例',
+    );
+    expect(request.request.method).toBe('GET');
+    request.flush(samplePage);
+    await expect(result).resolves.toEqual(samplePage);
+  });
+
+  it('omits blank keyword parameters when listing', async () => {
+    const result = service.list({ page: 2, pageSize: 10, keyword: '   ' });
+    const request = http.expectOne('/api/v1/{{ROUTE_PATH}}?page=2&pageSize=10');
+    expect(request.request.method).toBe('GET');
+    request.flush(samplePage);
+    await expect(result).resolves.toEqual(samplePage);
+  });
+
+  it('loads a single item by id', async () => {
+    const result = service.getById(1);
+    const request = http.expectOne('/api/v1/{{ROUTE_PATH}}/1');
+    expect(request.request.method).toBe('GET');
+    request.flush(sampleItem);
+    await expect(result).resolves.toEqual(sampleItem);
+  });
+
+  it('creates an item without step-up header by default', async () => {
+    const result = service.create({ name: '示例记录', description: null });
+    const request = http.expectOne('/api/v1/{{ROUTE_PATH}}');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.headers.has('X-Step-Up-Token')).toBe(false);
+    request.flush(sampleItem);
+    await expect(result).resolves.toEqual(sampleItem);
+  });
+
+  it('forwards the step-up token when updating an item', async () => {
+    const result = service.update(1, { name: '已更新' }, 'step-up-token');
+    const request = http.expectOne('/api/v1/{{ROUTE_PATH}}/1');
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.headers.get('X-Step-Up-Token')).toBe('step-up-token');
+    request.flush(sampleItem);
+    await expect(result).resolves.toEqual(sampleItem);
+  });
+
+  it('forwards the step-up token when deleting an item', async () => {
+    const result = service.delete(1, 'step-up-token');
+    const request = http.expectOne('/api/v1/{{ROUTE_PATH}}/1');
+    expect(request.request.method).toBe('DELETE');
+    expect(request.request.headers.get('X-Step-Up-Token')).toBe('step-up-token');
+    request.flush(null);
+    await expect(result).resolves.toBeUndefined();
+  });
+});

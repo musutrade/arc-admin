@@ -61,11 +61,16 @@ export function validateFrameworkRelease(root = ROOT) {
   }
 
   const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf8");
-  const expectedHeading = RELEASE_VERSION.test(version)
-    ? `## [${version}]`
-    : "## [Unreleased]";
-  if (!changelog.includes(expectedHeading)) {
-    fail(`CHANGELOG.md 缺少 ${expectedHeading}`);
+  if (RELEASE_VERSION.test(version)) {
+    const expectedHeading = `## [${version}]`;
+    if (!changelog.includes(expectedHeading)) {
+      fail(`CHANGELOG.md 缺少 ${expectedHeading}`);
+    }
+  } else if (
+    !changelog.includes("## [未发布]") &&
+    !changelog.includes("## [Unreleased]")
+  ) {
+    fail("CHANGELOG.md 缺少 ## [未发布] 或 ## [Unreleased]");
   }
 
   const manifest = JSON.parse(readFileSync(join(root, MANIFEST_PATH), "utf8"));
@@ -93,12 +98,28 @@ export function validateFrameworkRelease(root = ROOT) {
     MANIFEST_PATH,
     "CHANGELOG.md",
     "FRAMEWORK_VERSION",
+    ".gitattributes",
+    "SECURITY.md",
+    "start.sh",
+    ".harness-gate/flow.toml",
+    ".harness-gate/audit.toml",
+    ".harness-gate/secrets.toml",
+    "templates/manifest.json",
     "scripts/init-project.mjs",
     "scripts/init-project.sh",
     "scripts/init-project.test.mjs",
+    "scripts/adopt-project.mjs",
+    "scripts/adopt-project.sh",
+    "scripts/adopt-project.test.mjs",
     "scripts/upgrade-framework.mjs",
     "scripts/upgrade-framework.sh",
     "scripts/upgrade-framework.test.mjs",
+    "scripts/check-crap.mjs",
+    "scripts/check-repo-config.mjs",
+    "scripts/install-gatehouse.sh",
+    "scripts/scaffold-feature.mjs",
+    "scripts/scaffold-feature.sh",
+    "scripts/scaffold-feature.test.mjs",
   ];
   for (const path of required) {
     if (!isManaged(path, roots, files)) {
@@ -106,8 +127,22 @@ export function validateFrameworkRelease(root = ROOT) {
     }
   }
 
-  for (const path of ["scripts/init-project.sh", "scripts/upgrade-framework.sh"]) {
-    const shellMode = statSync(join(root, path)).mode;
+  const executableScripts = [
+    "start.sh",
+    "scripts/init-project.sh",
+    "scripts/adopt-project.sh",
+    "scripts/upgrade-framework.sh",
+    "scripts/install-gatehouse.sh",
+    "scripts/test-db.sh",
+    "scripts/start-fullstack-smoke.sh",
+    "scripts/scaffold-feature.sh",
+  ];
+  for (const path of executableScripts) {
+    const fullPath = join(root, path);
+    if (!existsSync(fullPath)) {
+      fail(`缺少可执行脚本: ${path}`);
+    }
+    const shellMode = statSync(fullPath).mode;
     if ((shellMode & 0o111) === 0) {
       fail(`${path} 必须可执行`);
     }

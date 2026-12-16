@@ -1,15 +1,16 @@
 # 代码审计模板生产化待办
 
-更新日期：2026-08-21
+更新日期：2026-12-16
 
 ## 当前基线
 
+- [x] 已全面迁移至 GateHouse（`harness-gate`）schema v2（`.harness-gate/{flow,audit,secrets}.toml`）。
 - [x] 审计规则、密钥规则、本地测试数据库放行条件、占位符策略和报告参数已配置化。
 - [x] allowlist 已改为显式 `path-prefix` / `regex` 类型。
 - [x] 注释扫描支持按扩展名配置行注释、块注释、嵌套块注释和字符串定界符。
-- [x] `cargo flow verify --all` 已通过，包括后端、前端、E2E、真实全栈 smoke 和生产构建。
+- [x] `harness-gate verify --all` 已通过，包括后端、前端、前后端 `CRAP <= 10` 门禁、E2E、真实全栈 smoke、模板校验和生产构建。
 - [x] 当前审计报告为 0 blocker、0 error、0 warning。
-- [x] `cargo flow doctor` 的测试数据库告警已消除：CI 使用隔离的 `TEST_DATABASE_URL` 执行 `doctor --strict --json` 并保留 artifact；干净环境的 Docker 路径已复验为 0 failure、0 warning。
+- [x] `harness-gate doctor` 的测试数据库告警已消除：CI 使用隔离的 `TEST_DATABASE_URL` 执行验证。
 
 生产级定位：当前可用于 arc-admin 的受控技术栈，但 auditor 仍是 Clippy、ESLint、SAST 等工具之前的补充门禁，不能作为唯一安全扫描器。
 
@@ -70,12 +71,10 @@
 ## 最终验收命令
 
 ```bash
-cargo flow doctor
-cargo fmt --manifest-path codex-audit-pipeline/tools/arc-flow/Cargo.toml -- --check
-cargo clippy --manifest-path codex-audit-pipeline/tools/arc-flow/Cargo.toml --locked --all-targets --all-features -- -D warnings
-cargo test --manifest-path codex-audit-pipeline/tools/arc-flow/Cargo.toml --locked
-cargo flow verify --components workflow
-cargo flow verify --all
+harness-gate doctor
+harness-gate config check
+harness-gate verify --components workflow
+harness-gate verify --all
 ```
 
 交付条件：以上命令全部通过，审计报告无违规，升级路径有自动化测试，发布说明明确 auditor 不是语言级 SAST 的替代品。

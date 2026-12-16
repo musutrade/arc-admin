@@ -4,13 +4,35 @@
     "\\bTODO\\b",
     "\\bFIXME\\b",
     "data\\.field1\\b",
-    "\\.unwrap\\s*\\("
+    "\\.unwrap\\s*\\(",
+    "@Injectable\\s*\\(",
+    "standalone\\s*:\\s*true",
+    "ChangeDetectionStrategy\\.OnPush",
+    "\\bCommonModule\\b",
+    "\\bngClass\\b",
+    "\\bngStyle\\b",
+    ":\\s*any\\b",
+    "@HostBinding\\b",
+    "@HostListener\\b",
+    "\\.mutate\\s*\\(",
+    "docs/openapi\\.yaml"
   ],
   "templates": [
     {
       "file": "angular_model.ts.tmpl",
       "language": "typescript",
       "outputFile": "example-entity.model.ts",
+      "targetPath": "frontend/src/app/features/{{DOMAIN_DIR}}/models/{{FILE_NAME}}.model.ts",
+      "requiredPatterns": [
+        "docs/openapi\\.json",
+        "readonly organizationId: number;",
+        "readonly departmentId: number \\| null;",
+        "readonly ownerUserId: number;",
+        "export interface CreateExampleEntityInput",
+        "export interface UpdateExampleEntityInput",
+        "export interface ExampleEntityListQuery",
+        "export interface ExampleEntityPage"
+      ],
       "values": {
         "ENTITY_NAME": "ExampleEntity"
       }
@@ -19,7 +41,33 @@
       "file": "angular_service.ts.tmpl",
       "language": "typescript",
       "outputFile": "example-entity-api.service.ts",
-      "requiredPatterns": ["API_BASE_URL"],
+      "targetPath": "frontend/src/app/features/{{DOMAIN_DIR}}/data-access/{{FILE_NAME}}-api.service.ts",
+      "requiredPatterns": [
+        "@Service\\(\\)",
+        "API_BASE_URL",
+        "X-Step-Up-Token",
+        "list\\(query: ExampleEntityListQuery\\)",
+        "getById\\(id: number\\)",
+        "create\\(input: CreateExampleEntityInput",
+        "update\\(",
+        "delete\\(id: number"
+      ],
+      "values": {
+        "ENTITY_NAME": "ExampleEntity",
+        "FILE_NAME": "example-entity",
+        "ROUTE_PATH": "example-entities"
+      }
+    },
+    {
+      "file": "angular_service.spec.ts.tmpl",
+      "language": "typescript",
+      "outputFile": "example-entity-api.service.spec.ts",
+      "targetPath": "frontend/src/app/features/{{DOMAIN_DIR}}/data-access/{{FILE_NAME}}-api.service.spec.ts",
+      "requiredPatterns": [
+        "provideHttpClientTesting\\(\\)",
+        "HttpTestingController",
+        "X-Step-Up-Token"
+      ],
       "values": {
         "ENTITY_NAME": "ExampleEntity",
         "FILE_NAME": "example-entity",
@@ -30,6 +78,11 @@
       "file": "angular_permissions.ts.tmpl",
       "language": "typescript",
       "outputFile": "example-entity.permissions.ts",
+      "targetPath": "frontend/src/app/features/{{DOMAIN_DIR}}/{{FILE_NAME}}.permissions.ts",
+      "requiredPatterns": [
+        "stock:quote:read",
+        "stock:quote:write"
+      ],
       "values": {
         "PERMISSION_CONST": "EXAMPLE_ENTITY_PERMISSIONS",
         "ROUTE_ACCESS_CONST": "EXAMPLE_ENTITY_ROUTE_ACCESS",
@@ -38,47 +91,119 @@
       }
     },
     {
+      "file": "angular_routes.ts.tmpl",
+      "language": "typescript",
+      "outputFile": "example-entity.routes.ts",
+      "targetPath": "frontend/src/app/features/{{DOMAIN_DIR}}/{{FILE_NAME}}.routes.ts",
+      "requiredPatterns": [
+        "permissionGuard",
+        "loadComponent:",
+        "data:\\s*\\{\\s*permissions:"
+      ],
+      "values": {
+        "ENTITY_NAME": "ExampleEntity",
+        "ENTITY_LABEL": "示例实体",
+        "FILE_NAME": "example-entity",
+        "ROUTE_ACCESS_CONST": "EXAMPLE_ENTITY_ROUTE_ACCESS",
+        "ROUTES_CONST": "EXAMPLE_ENTITY_ROUTES"
+      }
+    },
+    {
+      "file": "angular_page.ts.tmpl",
+      "language": "typescript",
+      "outputFile": "example-entity-list.page.ts",
+      "targetPath": "frontend/src/app/features/{{DOMAIN_DIR}}/pages/{{FILE_NAME}}-list.page.ts",
+      "requiredPatterns": [
+        "PageHeaderComponent",
+        "SearchInputComponent",
+        "TableSkeletonComponent",
+        "EmptyStateComponent",
+        "PaginationBarComponent",
+        "scope=\"col\"",
+        "@if",
+        "@for"
+      ],
+      "values": {
+        "ENTITY_NAME": "ExampleEntity",
+        "ENTITY_LABEL": "示例实体",
+        "FILE_NAME": "example-entity"
+      }
+    },
+    {
       "file": "rust_handler.rs.tmpl",
       "language": "rust",
       "outputFile": "example_entity_handler.rs",
-      "requiredPatterns": ["RequirePermission<"],
+      "targetPath": "backend/src/handlers/{{MODULE_NAME}}.rs",
+      "requiredPatterns": [
+        "RequirePermission<ExampleEntityRead>",
+        "RequirePermission<ExampleEntityWrite>",
+        "CreateExampleEntityRequest",
+        "UpdateExampleEntityRequest",
+        "ExampleEntityQuery",
+        "API_ROUTE_CONTRACT",
+        "services::step_up::consume"
+      ],
       "values": {
         "ENTITY_NAME": "ExampleEntity",
-        "entity_name": "example_entity",
-        "PERMISSION_MODULE": "example_entity",
+        "MODULE_NAME": "example_entities",
+        "PERMISSION_MODULE": "example_entities",
         "READ_PERMISSION_TYPE": "ExampleEntityRead",
-        "WRITE_PERMISSION_TYPE": "ExampleEntityWrite"
+        "WRITE_PERMISSION_TYPE": "ExampleEntityWrite",
+        "ROUTE_PATH": "example-entities"
       }
     },
     {
       "file": "rust_service.rs.tmpl",
       "language": "rust",
       "outputFile": "example_entity_service.rs",
-      "requiredPatterns": ["ActorContext"],
+      "targetPath": "backend/src/services/{{MODULE_NAME}}.rs",
+      "requiredPatterns": [
+        "ActorContext",
+        "tokio::try_join!",
+        "repositories::audit_logs::record",
+        "示例实体不存在或超出数据范围",
+        "pub async fn update"
+      ],
       "values": {
         "ENTITY_NAME": "ExampleEntity",
-        "entity_name": "example_entity"
+        "ENTITY_LABEL": "示例实体",
+        "MODULE_NAME": "example_entities",
+        "RESOURCE_NAME": "example_entity"
       }
     },
     {
       "file": "rust_repository.rs.tmpl",
       "language": "rust",
       "outputFile": "example_entity_repository.rs",
-      "requiredPatterns": ["ActorContext", "organization_id", "owner_user_id"],
+      "targetPath": "backend/src/repositories/{{MODULE_NAME}}.rs",
+      "requiredPatterns": [
+        "ActorContext",
+        "DATA_SCOPE_CTE",
+        "DATA_SCOPE_PREDICATE",
+        "impl PgExecutor<'e>",
+        "query_scalar::<_, i64>",
+        "struct NewExampleEntity",
+        "struct ExampleEntityUpdate",
+        "async fn update"
+      ],
       "values": {
+        "MODULE_NAME": "example_entities",
         "ENTITY_NAME": "ExampleEntity",
-        "TABLE_NAME": "example_entities",
-        "COLUMN_LIST": "name, description",
-        "VALUE_PLACEHOLDER": "$4, $5",
-        "BIND_FIELDS": ".bind(&data.name)\n    .bind(&data.description)"
+        "TABLE_NAME": "example_entities"
       }
     },
     {
       "file": "rust_permissions.rs.tmpl",
       "language": "rust",
       "outputFile": "example_entity_permissions.rs",
+      "targetPath": "backend/src/permissions/{{PERMISSION_MODULE}}.rs",
+      "requiredPatterns": [
+        "PermissionRequirement",
+        "stock:quote:read",
+        "stock:quote:write"
+      ],
       "values": {
-        "PERMISSION_MODULE": "example_entity",
+        "PERMISSION_MODULE": "example_entities",
         "READ_PERMISSION_TYPE": "ExampleEntityRead",
         "WRITE_PERMISSION_TYPE": "ExampleEntityWrite",
         "PERMISSION_PREFIX": "stock",
@@ -86,12 +211,53 @@
       }
     },
     {
+      "file": "rust_integration_test.rs.tmpl",
+      "language": "rust",
+      "outputFile": "example_entity_integration.rs",
+      "targetPath": "backend/tests/{{MODULE_NAME}}_flow.rs",
+      "requiredPatterns": [
+        "IsolatedTestDb::create",
+        "StatusCode::FORBIDDEN",
+        "StatusCode::CREATED",
+        "StatusCode::NOT_FOUND"
+      ],
+      "values": {
+        "ENTITY_NAME": "ExampleEntity",
+        "ENTITY_LABEL": "示例实体",
+        "MODULE_NAME": "example_entities",
+        "ROUTE_PATH": "example-entities",
+        "PERMISSION_PREFIX": "stock",
+        "RESOURCE_NAME": "quote",
+        "TABLE_NAME": "example_entities"
+      }
+    },
+    {
+      "file": "business_table.sql.tmpl",
+      "language": "sql",
+      "outputFile": "20260808000059_create_example_entities.sql",
+      "targetPath": "backend/migrations/{{TABLE_MIGRATION_TIMESTAMP}}_create_{{TABLE_NAME}}.sql",
+      "requiredPatterns": [
+        "organization_id",
+        "department_id",
+        "owner_user_id",
+        "FOREIGN KEY \\(department_id, organization_id\\)",
+        "REFERENCES departments \\(id, organization_id\\)",
+        "WHERE deleted_at IS NULL"
+      ],
+      "values": {
+        "TABLE_NAME": "example_entities",
+        "ENTITY_LABEL": "示例实体"
+      }
+    },
+    {
       "file": "business_permissions.sql.tmpl",
       "language": "sql",
       "outputFile": "20260808000100_add_stock_quote_permissions.sql",
+      "targetPath": "backend/migrations/{{PERMISSION_MIGRATION_TIMESTAMP}}_add_{{PERMISSION_PREFIX}}_{{RESOURCE_NAME}}_permissions.sql",
       "requiredPatterns": [
         "WHERE r\\.code = 'super_admin'",
-        "ON CONFLICT DO NOTHING"
+        "ON CONFLICT DO NOTHING",
+        "sort_order"
       ],
       "values": {
         "PERMISSION_PREFIX": "stock",

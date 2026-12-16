@@ -39,17 +39,36 @@
 - 统计摘要位于主表之后，使用统一 `.stats-grid` 和 `.stat-card`，不为单页创建另一套卡片视觉；
 - 应用壳层提供唯一的 `main` landmark，页面组件不得再嵌套 `<main>`。
 
+## 共享 UI 组件库（`frontend/src/app/shared/ui/`）
+
+新页面和弹窗必须优先复用共享 UI 组件，避免在页面模板中重复复制通用结构：
+
+| 组件 | 选择器 | 用途 |
+| --- | --- | --- |
+| `PageHeaderComponent` | `app-page-header` | 语义化页面头部（标题、说明、`[pageHeaderActions]` 槽） |
+| `SearchInputComponent` | `app-search-input` | 带一键清空、`Escape` 清除与可选防抖的搜索输入 |
+| `TableSkeletonComponent` | `app-table-skeleton` | 首次加载骨架屏（支持 `prefers-reduced-motion`） |
+| `EmptyStateComponent` | `app-empty-state` | 统一空态与错误重试态（错误态自动绑定 `role="alert"`） |
+| `StatusBadgeComponent` | `app-status-badge` | 统一状态徽章与语义标签（启用/停用/已暂停/信息/告警） |
+| `AlertBannerComponent` | `app-alert-banner` | 统一错误、警告、信息、成功与加载横幅 |
+| `PasswordFieldComponent` | `app-password-field` | 适配 Signal Forms（`FormValueControl<string>`）的显隐切换密码输入 |
+| `CodeBadgeComponent` | `app-code-badge` | 等宽编码展示与一键复制（含 CDK 剪贴板回退与 `aria-live` 播报） |
+| `RecoveryCodesPanelComponent` | `app-recovery-codes-panel` | 登录与安全页共享恢复码展示、复制与 `.txt` 下载面板 |
+| `DialogShellComponent` | `app-dialog-shell` | 统一三段式弹窗壳（固定头、关闭按钮、语义图标、可滚动体、固定底栏） |
+| `StatsGridComponent` | `app-stats-grid` | 语义化 KPI 统计摘要卡片网格 |
+| `PaginationBarComponent` | `app-pagination-bar` | 统一页码分页、游标分页与汇总底栏 |
+
 ## 共享样式
 
 | 模式       | 共享类                                                                                                      | 约束                                                   |
 | ---------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| 页面与标题 | `.page`、`.page-header`、`.header-actions`                                                                  | 页面级结构不得重复实现宽度和间距                       |
-| 操作按钮   | `.btn-primary`、`.btn-outline`、`.row-btn`                                                                  | 主操作每个区域通常不超过一个；图标按钮必须有可访问名称 |
-| 筛选       | `.filter-bar`、`.filter-search`、`.filter-right`、`.filter-select-group`、`.filter-select`、`.filter-count` | 搜索有标签，结果数随筛选更新                           |
-| 数据表     | `.table-card`、`.table-scroll`、`.data-table`、`.table-footer`                                              | 使用真实 `table` 语义和唯一 `caption`                  |
-| 状态       | `.status-badge`、`.status-dot`、`.st-active`、`.st-suspended`                                               | 颜色与文字同时表达状态，不只依赖色点                   |
-| 页面状态   | `.loading-wrap`、`.empty-state`                                                                             | 加载、错误、空数据必须互斥且有明确文案                 |
-| 统计摘要   | `.stats-grid`、`.stat-card`、`.stat-label`、`.stat-value-row`                                               | 复用同一密度、边框、阴影和数字层级                     |
+| 页面与标题 | `.page`、`.page-header`、`.header-actions`                                                                  | 优先使用 `<app-page-header>`，不得重复实现宽度和间距   |
+| 操作按钮   | `.btn-primary`、`.btn-danger`、`.btn-outline`、`.row-btn`                                                   | 主操作每个区域通常不超过一个；图标按钮须配中文 `MatTooltip` 与 `aria-label` |
+| 筛选       | `.filter-bar`、`.filter-right`、`.filter-select-group`、`.filter-select`、`.filter-count`                   | 搜索优先使用 `<app-search-input>`，结果数随筛选更新    |
+| 数据表     | `.table-card`、`.table-scroll`、`.data-table`、`.data-table.sticky-actions`、`.table-refresh-bar`           | 使用真实 `table` 语义、唯一 `caption` 与 `scope="col"` |
+| 状态       | `.status-badge`、`.status-dot`、`.st-active`、`.st-suspended`                                               | 优先使用 `<app-status-badge>`，颜色与文字同时表达状态  |
+| 页面状态   | `.loading-wrap`、`.empty-state`                                                                             | 首次加载用骨架屏，刷新用 `.table-refresh-bar`，空/错用 `<app-empty-state>` |
+| 统计摘要   | `.stats-grid`、`.stat-card`、`.stat-label`、`.stat-value-row`                                               | 优先使用 `<app-stats-grid>` 保持统一密度和层级         |
 
 跨页面重复的类应提升到全局样式；只被单页使用、且包含该页业务语义的样式保留在组件内。不要用复制粘贴制造视觉相同但维护分叉的实现。
 

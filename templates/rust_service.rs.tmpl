@@ -1,28 +1,40 @@
-// 使用前替换: {{ENTITY_NAME}}（模块名用 {{entity_name}} 小写形式）
-// 注意: Service 层禁止 SQL（audit 拦截），只允许调用 repositories；错误统一为 ApiError
-// 风格与 backend/src/services/*.rs 一致：自由函数 + &PgPool，参数校验放在本层
-// 参考实现: backend/src/services/users.rs
-use crate::access::ActorContext;
+// 放置于 backend/src/services/{{MODULE_NAME}}.rs
+// 使用前替换: {{ENTITY_NAME}}, {{ENTITY_LABEL}}, {{MODULE_NAME}}, {{RESOURCE_NAME}}
+// 注意: Service 层禁止 SQL（audit 拦截），只允许调用 repositories；错误统一为 ApiError。
+// 风格与 backend/src/services/users.rs、backend/src/services/departments.rs 一致：
+//   自由函数 + &PgPool，拆分小函数满足 CRAP <= 10，写操作事务内记录审计日志。
+
+use crate::access::{ActorContext, DataScope};
 use crate::error::{db_error, ApiError};
 use crate::models::{
-    {{ENTITY_NAME}}CreateRequest, {{ENTITY_NAME}}Response, Page{{ENTITY_NAME}}, PageQuery,
+    Create{{ENTITY_NAME}}Request, {{ENTITY_NAME}}Query, {{ENTITY_NAME}}Response, Page{{ENTITY_NAME}},
+    Update{{ENTITY_NAME}}Request,
 };
 use crate::repositories;
+use serde_json::json;
 use sqlx::PgPool;
+
+const MAX_NAME_LENGTH: usize = 128;
 
 pub async fn list(
     pool: &PgPool,
     actor: &ActorContext,
-    query: &PageQuery,
+    query: &{{ENTITY_NAME}}Query,
 ) -> Result<Page{{ENTITY_NAME}}, ApiError> {
-    let page = query.page.unwrap_or(1).max(1);
-    let page_size = query.page_size.unwrap_or(20).clamp(1, 100);
-    let rows = repositories::{{entity_name}}::list(pool, actor, page, page_size)
-        .await
-        .map_err(db_error)?;
-    let total = repositories::{{entity_name}}::count(pool, actor)
-        .await
-        .map_err(db_error)?;
+    let (requested_page, page_size) = normalize_pagination(query);
+    let (rows, total) = tokio::try_join!(
+        repositories::{{MODULE_NAME}}::list(pool, actor, requested_page, page_size),
+        repositories::{{MODULE_NAME}}::count(pool, actor),
+    )
+    .map_err(db_error)?;
+    let page = clamp_page(requested_page, total, page_size);
+    let rows = if page == requested_page {
+        rows
+    } else {
+        repositories::{{MODULE_NAME}}::list(pool, actor, page, page_size)
+            .await
+            .map_err(db_error)?
+    };
     Ok(Page{{ENTITY_NAME}} {
         items: rows.into_iter().map(Into::into).collect(),
         total,
@@ -36,36 +48,161 @@ pub async fn get(
     actor: &ActorContext,
     id: i64,
 ) -> Result<{{ENTITY_NAME}}Response, ApiError> {
-    let row = repositories::{{entity_name}}::find_by_id(pool, actor, id)
+    let row = repositories::{{MODULE_NAME}}::find_by_id(pool, actor, id)
         .await
         .map_err(db_error)?
-        .ok_or_else(|| ApiError::not_found("{{ENTITY_NAME}} 不存在"))?;
+        .ok_or_else(not_found_error)?;
     Ok(row.into())
 }
 
 pub async fn create(
     pool: &PgPool,
     actor: &ActorContext,
-    req: &{{ENTITY_NAME}}CreateRequest,
+    req: &Create{{ENTITY_NAME}}Request,
 ) -> Result<{{ENTITY_NAME}}Response, ApiError> {
-    // 校验规则写在这里（与 users::create / roles::create 的模式一致）
-    // if req.name.trim().is_empty() { return Err(ApiError::validation("name 不能为空")); }
+    ensure_department_scope_ready(actor)?;
+    let input = build_new_input(req)?;
     let mut transaction = pool.begin().await.map_err(db_error)?;
-    let row = repositories::{{entity_name}}::create(&mut transaction, actor, req)
+    let row = repositories::{{MODULE_NAME}}::create(&mut transaction, actor, &input)
         .await
         .map_err(db_error)?;
+    repositories::audit_logs::record(
+        &mut transaction,
+        Some(actor.user_id),
+        "{{RESOURCE_NAME}}.create",
+        "{{RESOURCE_NAME}}",
+        Some(row.id),
+        json!({
+            "organizationId": actor.organization_id,
+            "name": row.name,
+        }),
+    )
+    .await
+    .map_err(db_error)?;
+    transaction.commit().await.map_err(db_error)?;
+    Ok(row.into())
+}
+
+pub async fn update(
+    pool: &PgPool,
+    actor: &ActorContext,
+    id: i64,
+    req: &Update{{ENTITY_NAME}}Request,
+) -> Result<{{ENTITY_NAME}}Response, ApiError> {
+    ensure_department_scope_ready(actor)?;
+    let input = build_update_input(req)?;
+    let mut transaction = pool.begin().await.map_err(db_error)?;
+    let row = repositories::{{MODULE_NAME}}::update(&mut transaction, actor, id, &input)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found_error)?;
+    repositories::audit_logs::record(
+        &mut transaction,
+        Some(actor.user_id),
+        "{{RESOURCE_NAME}}.update",
+        "{{RESOURCE_NAME}}",
+        Some(row.id),
+        json!({
+            "organizationId": actor.organization_id,
+            "name": row.name,
+        }),
+    )
+    .await
+    .map_err(db_error)?;
     transaction.commit().await.map_err(db_error)?;
     Ok(row.into())
 }
 
 pub async fn delete(pool: &PgPool, actor: &ActorContext, id: i64) -> Result<(), ApiError> {
+    ensure_department_scope_ready(actor)?;
     let mut transaction = pool.begin().await.map_err(db_error)?;
-    let deleted = repositories::{{entity_name}}::soft_delete(&mut transaction, actor, id)
+    let deleted = repositories::{{MODULE_NAME}}::soft_delete(&mut transaction, actor, id)
         .await
         .map_err(db_error)?;
     if !deleted {
-        return Err(ApiError::not_found("{{ENTITY_NAME}} 不存在"));
+        return Err(not_found_error());
     }
+    repositories::audit_logs::record(
+        &mut transaction,
+        Some(actor.user_id),
+        "{{RESOURCE_NAME}}.delete",
+        "{{RESOURCE_NAME}}",
+        Some(id),
+        json!({
+            "organizationId": actor.organization_id,
+        }),
+    )
+    .await
+    .map_err(db_error)?;
     transaction.commit().await.map_err(db_error)?;
     Ok(())
+}
+
+fn normalize_pagination(query: &{{ENTITY_NAME}}Query) -> (i64, i64) {
+    let page = query.page.unwrap_or(1).max(1);
+    let page_size = query.page_size.unwrap_or(20).clamp(1, 100);
+    (page, page_size)
+}
+
+fn clamp_page(requested_page: i64, total: i64, page_size: i64) -> i64 {
+    let last_page = ((total + page_size - 1) / page_size).max(1);
+    requested_page.min(last_page)
+}
+
+fn not_found_error() -> ApiError {
+    ApiError::not_found("{{ENTITY_LABEL}}不存在或超出数据范围")
+}
+
+fn ensure_department_scope_ready(actor: &ActorContext) -> Result<(), ApiError> {
+    let department_scoped = matches!(
+        actor.data_scope,
+        DataScope::Department | DataScope::DepartmentAndChildren
+    );
+    if department_scoped && actor.department_id.is_none() {
+        return Err(ApiError::forbidden(
+            "当前账号未归属部门，无法执行部门数据范围操作",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_name(raw: &str) -> Result<String, ApiError> {
+    let name = raw.trim();
+    if name.is_empty() || name.chars().count() > MAX_NAME_LENGTH {
+        return Err(ApiError::validation(
+            "{{ENTITY_LABEL}}名称不能为空且不超过 128 个字符",
+        ));
+    }
+    Ok(name.to_owned())
+}
+
+fn normalize_description(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn build_new_input(
+    req: &Create{{ENTITY_NAME}}Request,
+) -> Result<repositories::{{MODULE_NAME}}::New{{ENTITY_NAME}}, ApiError> {
+    Ok(repositories::{{MODULE_NAME}}::New{{ENTITY_NAME}} {
+        name: validate_name(&req.name)?,
+        description: normalize_description(req.description.as_deref()),
+    })
+}
+
+fn build_update_input(
+    req: &Update{{ENTITY_NAME}}Request,
+) -> Result<repositories::{{MODULE_NAME}}::{{ENTITY_NAME}}Update, ApiError> {
+    if req.name.is_none() && req.description.is_none() {
+        return Err(ApiError::validation("至少需要提供一个待更新字段"));
+    }
+    let name = match req.name.as_deref() {
+        Some(value) => Some(validate_name(value)?),
+        None => None,
+    };
+    Ok(repositories::{{MODULE_NAME}}::{{ENTITY_NAME}}Update {
+        name,
+        description: normalize_description(req.description.as_deref()),
+    })
 }

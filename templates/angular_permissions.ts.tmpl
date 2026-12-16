@@ -1,6 +1,7 @@
 // 放置于 frontend/src/app/features/<domain>/{{RESOURCE_NAME}}.permissions.ts
 // 替换: {{PERMISSION_CONST}}, {{ROUTE_ACCESS_CONST}},
 //       {{PERMISSION_PREFIX}}, {{RESOURCE_NAME}}
+// 权限码与 backend/src/permissions 及数据库迁移保持完全一致，供路由守卫与菜单导航复用。
 
 export const {{PERMISSION_CONST}} = {
   read: '{{PERMISSION_PREFIX}}:{{RESOURCE_NAME}}:read',

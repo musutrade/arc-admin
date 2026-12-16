@@ -2,6 +2,7 @@ use arc_admin_backend::auth::PermissionRequirement;
 use arc_admin_backend::permissions::{AuditLogRead, UserRead};
 use std::collections::BTreeSet;
 
+const TABLE_TEMPLATE: &str = include_str!("../../templates/business_table.sql.tmpl");
 const SQL_TEMPLATE: &str = include_str!("../../templates/business_permissions.sql.tmpl");
 const RUST_TEMPLATE: &str = include_str!("../../templates/rust_permissions.rs.tmpl");
 const ANGULAR_TEMPLATE: &str = include_str!("../../templates/angular_permissions.ts.tmpl");
@@ -32,6 +33,17 @@ fn migration_template_grants_only_the_super_admin_by_default() {
 }
 
 #[test]
+fn business_table_template_enforces_multi_tenant_and_soft_delete_contract() {
+    assert!(TABLE_TEMPLATE.contains("organization_id"));
+    assert!(TABLE_TEMPLATE.contains("department_id"));
+    assert!(TABLE_TEMPLATE.contains("owner_user_id"));
+    assert!(TABLE_TEMPLATE.contains("FOREIGN KEY (department_id, organization_id)"));
+    assert!(TABLE_TEMPLATE.contains("REFERENCES departments (id, organization_id)"));
+    assert!(TABLE_TEMPLATE.contains("deleted_at"));
+    assert!(TABLE_TEMPLATE.contains("WHERE deleted_at IS NULL"));
+}
+
+#[test]
 fn handler_template_requires_typed_read_and_write_permissions() {
     assert_eq!(
         HANDLER_TEMPLATE
@@ -43,8 +55,10 @@ fn handler_template_requires_typed_read_and_write_permissions() {
         HANDLER_TEMPLATE
             .matches("RequirePermission<{{WRITE_PERMISSION_TYPE}}>")
             .count(),
-        2
+        3
     );
+    assert!(HANDLER_TEMPLATE.contains("pub async fn update("));
+    assert!(!HANDLER_TEMPLATE.contains("PageQuery"));
     assert!(!HANDLER_TEMPLATE.contains("AuthUser"));
 }
 

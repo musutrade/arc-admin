@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -13,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { upgradeProject } from "./upgrade-framework.mjs";
+import { formatResult, upgradeProject } from "./upgrade-framework.mjs";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const createdRoots = [];
@@ -262,6 +264,258 @@ test("requires the template checkout to point exactly at the target release tag"
     /必须检出目标标签 v1\.2\.0/,
   );
   assert.equal(git(targetRoot, ["status", "--porcelain"]), "");
+});
+
+test("prunes empty parent directories after deleting framework files without leaving targetRoot", () => {
+  const sourceRoot = mkdtempSync(join(tmpdir(), "arc-framework-prune-src-"));
+  const targetRoot = mkdtempSync(join(tmpdir(), "arc-framework-prune-dst-"));
+  createdRoots.push(sourceRoot, targetRoot);
+  initializeGit(sourceRoot);
+  initializeGit(targetRoot);
+
+  const manifest = `${JSON.stringify(
+    {
+      schemaVersion: 1,
+      framework: "arc-admin",
+      managedRoots: [".arc-framework", "framework"],
+      managedFiles: ["FRAMEWORK_VERSION"],
+    },
+    null,
+    2,
+  )}\n`;
+
+  write(sourceRoot, ".arc-framework/manifest.json", manifest);
+  write(sourceRoot, "FRAMEWORK_VERSION", "v1.1.0\n");
+  write(sourceRoot, "framework/obsolete/nested/old.txt", "legacy\n");
+  write(sourceRoot, "framework/keep.txt", "keep\n");
+  commit(sourceRoot, "v1.1.0");
+  git(sourceRoot, ["tag", "v1.1.0"]);
+
+  write(targetRoot, ".arc-framework/manifest.json", manifest);
+  write(targetRoot, "FRAMEWORK_VERSION", "v1.1.0\n");
+  write(targetRoot, "framework/obsolete/nested/old.txt", "legacy\n");
+  write(targetRoot, "framework/keep.txt", "keep\n");
+  write(
+    targetRoot,
+    ".arc-project.json",
+    `${JSON.stringify(
+      {
+        schemaVersion: 2,
+        framework: { name: "arc-admin", version: "v1.1.0" },
+        project: { slug: "acme-portal" },
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  commit(targetRoot, "target baseline");
+
+  write(sourceRoot, "FRAMEWORK_VERSION", "v1.2.0\n");
+  unlinkSync(join(sourceRoot, "framework/obsolete/nested/old.txt"));
+  commit(sourceRoot, "v1.2.0");
+  git(sourceRoot, ["tag", "v1.2.0"]);
+
+  const result = upgradeProject({
+    sourceRoot,
+    targetRoot,
+    skipVerify: true,
+  });
+
+  assert.equal(result.deletes, 1);
+  assert.deepEqual(result.deletePaths, ["framework/obsolete/nested/old.txt"]);
+  assert.equal(existsSync(join(targetRoot, "framework/obsolete/nested")), false);
+  assert.equal(existsSync(join(targetRoot, "framework/obsolete")), false);
+  assert.equal(existsSync(join(targetRoot, "framework/keep.txt")), true);
+  assert.equal(existsSync(targetRoot), true);
+});
+
+test("skips no-op writes when local content and executable mode already match incoming release", () => {
+  const sourceRoot = mkdtempSync(join(tmpdir(), "arc-framework-noop-src-"));
+  const targetRoot = mkdtempSync(join(tmpdir(), "arc-framework-noop-dst-"));
+  createdRoots.push(sourceRoot, targetRoot);
+  initializeGit(sourceRoot);
+  initializeGit(targetRoot);
+
+  const manifest = `${JSON.stringify(
+    {
+      schemaVersion: 1,
+      framework: "arc-admin",
+      managedRoots: [".arc-framework", "framework"],
+      managedFiles: ["FRAMEWORK_VERSION"],
+    },
+    null,
+    2,
+  )}\n`;
+
+  write(sourceRoot, ".arc-framework/manifest.json", manifest);
+  write(sourceRoot, "FRAMEWORK_VERSION", "v1.1.0\n");
+  write(sourceRoot, "framework/same.txt", "v1\n");
+  write(sourceRoot, "framework/tool.sh", "#!/usr/bin/env bash\necho ok\n");
+  commit(sourceRoot, "v1.1.0");
+  git(sourceRoot, ["tag", "v1.1.0"]);
+
+  write(targetRoot, ".arc-framework/manifest.json", manifest);
+  write(targetRoot, "FRAMEWORK_VERSION", "v1.1.0\n");
+  write(targetRoot, "framework/same.txt", "v2\n");
+  write(targetRoot, "framework/added-early.txt", "added\n");
+  write(targetRoot, "framework/tool.sh", "#!/usr/bin/env bash\necho ok\n");
+  write(
+    targetRoot,
+    ".arc-project.json",
+    `${JSON.stringify(
+      {
+        schemaVersion: 2,
+        framework: { name: "arc-admin", version: "v1.1.0" },
+        project: { slug: "acme-portal" },
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  commit(targetRoot, "target already synced");
+
+  write(sourceRoot, "FRAMEWORK_VERSION", "v1.2.0\n");
+  write(sourceRoot, "framework/same.txt", "v2\n");
+  write(sourceRoot, "framework/added-early.txt", "added\n");
+  chmodSync(join(sourceRoot, "framework/tool.sh"), 0o755);
+  commit(sourceRoot, "v1.2.0");
+  git(sourceRoot, ["tag", "v1.2.0"]);
+
+  const preview = upgradeProject({
+    sourceRoot,
+    targetRoot,
+    checkOnly: true,
+    skipVerify: true,
+  });
+  assert.deepEqual(preview.writePaths, ["FRAMEWORK_VERSION", "framework/tool.sh"]);
+  assert.equal(preview.writes, 2);
+
+  upgradeProject({ sourceRoot, targetRoot, skipVerify: true });
+  assert.notEqual(statSync(join(targetRoot, "framework/tool.sh")).mode & 0o111, 0);
+});
+
+test("prints detailed file lists in --check mode and sync reminders for lockfile/gatehouse changes", () => {
+  const { sourceRoot, targetRoot } = createUpgradeFixture();
+
+  const preview = upgradeProject({
+    sourceRoot,
+    targetRoot,
+    checkOnly: true,
+    skipVerify: true,
+  });
+  const lines = formatResult(preview, { checkOnly: true, skipVerify: true }).join(
+    "\n",
+  );
+  assert.match(lines, /待写入文件:/);
+  assert.match(lines, /FRAMEWORK_VERSION/);
+  assert.match(lines, /framework\/new\.txt/);
+  assert.match(lines, /待自动合并文件:/);
+  assert.match(lines, /framework\/settings\.txt/);
+  assert.match(lines, /待删除文件:/);
+  assert.match(lines, /framework\/remove\.txt/);
+
+  const conflictFixture = createUpgradeFixture({ conflict: true });
+  assert.throws(
+    () =>
+      upgradeProject({
+        sourceRoot: conflictFixture.sourceRoot,
+        targetRoot: conflictFixture.targetRoot,
+        checkOnly: true,
+        skipVerify: true,
+      }),
+    /冲突文件:.*framework\/settings\.txt.*待写入文件:.*framework\/new\.txt.*待删除文件:.*framework\/remove\.txt/s,
+  );
+
+  // Test reminders when package-lock.json and install-gatehouse.sh are touched
+  const remSource = mkdtempSync(join(tmpdir(), "arc-framework-rem-src-"));
+  const remTarget = mkdtempSync(join(tmpdir(), "arc-framework-rem-dst-"));
+  createdRoots.push(remSource, remTarget);
+  initializeGit(remSource);
+  initializeGit(remTarget);
+
+  const manifest = `${JSON.stringify(
+    {
+      schemaVersion: 1,
+      framework: "arc-admin",
+      managedRoots: [".arc-framework", "scripts"],
+      managedFiles: ["FRAMEWORK_VERSION", "frontend/package-lock.json"],
+    },
+    null,
+    2,
+  )}\n`;
+
+  write(remSource, ".arc-framework/manifest.json", manifest);
+  write(remSource, "FRAMEWORK_VERSION", "v1.1.0\n");
+  write(remSource, "frontend/package-lock.json", '{"lockfileVersion":3}\n');
+  write(remSource, "scripts/install-gatehouse.sh", "#!/usr/bin/env bash\necho v1\n");
+  chmodSync(join(remSource, "scripts/install-gatehouse.sh"), 0o755);
+  commit(remSource, "v1.1.0");
+  git(remSource, ["tag", "v1.1.0"]);
+
+  write(remTarget, ".arc-framework/manifest.json", manifest);
+  write(remTarget, "FRAMEWORK_VERSION", "v1.1.0\n");
+  write(remTarget, "frontend/package-lock.json", '{"lockfileVersion":3}\n');
+  write(remTarget, "scripts/install-gatehouse.sh", "#!/usr/bin/env bash\necho v1\n");
+  chmodSync(join(remTarget, "scripts/install-gatehouse.sh"), 0o755);
+  write(
+    remTarget,
+    ".arc-project.json",
+    `${JSON.stringify(
+      {
+        schemaVersion: 2,
+        framework: { name: "arc-admin", version: "v1.1.0" },
+        project: { slug: "acme-portal" },
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  commit(remTarget, "target baseline");
+
+  write(remSource, "FRAMEWORK_VERSION", "v1.2.0\n");
+  write(remSource, "frontend/package-lock.json", '{"lockfileVersion":3,"v":2}\n');
+  write(remSource, "scripts/install-gatehouse.sh", "#!/usr/bin/env bash\necho v2\n");
+  chmodSync(join(remSource, "scripts/install-gatehouse.sh"), 0o755);
+  commit(remSource, "v1.2.0");
+  git(remSource, ["tag", "v1.2.0"]);
+
+  const remResult = upgradeProject({
+    sourceRoot: remSource,
+    targetRoot: remTarget,
+    checkOnly: true,
+    skipVerify: true,
+  });
+  const remOutput = formatResult(remResult, {
+    checkOnly: true,
+    skipVerify: true,
+  }).join("\n");
+  assert.match(remOutput, /cd frontend && npm ci/);
+  assert.match(remOutput, /\.\/scripts\/install-gatehouse\.sh/);
+});
+
+test("gives clear guidance when harness-gate is missing (ENOENT) during verification", () => {
+  const { sourceRoot, targetRoot } = createUpgradeFixture();
+  const invoked = [];
+
+  assert.throws(
+    () =>
+      upgradeProject({
+        sourceRoot,
+        targetRoot,
+        skipVerify: false,
+        commandRunner: (command, args) => {
+          invoked.push([command, args]);
+          return {
+            status: null,
+            error: Object.assign(new Error("spawn harness-gate ENOENT"), {
+              code: "ENOENT",
+            }),
+          };
+        },
+      }),
+    /未检测到 harness-gate.*install-gatehouse\.sh/s,
+  );
+  assert.deepEqual(invoked, [["harness-gate", ["doctor"]]]);
 });
 
 test("shell entrypoint has valid syntax and Chinese help", () => {

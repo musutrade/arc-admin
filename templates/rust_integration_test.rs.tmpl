@@ -1,0 +1,311 @@
+// 放置于 backend/tests/{{MODULE_NAME}}_flow.rs
+// 使用前替换: {{ENTITY_NAME}}, {{ENTITY_LABEL}}, {{MODULE_NAME}}, {{ROUTE_PATH}},
+//              {{PERMISSION_PREFIX}}, {{RESOURCE_NAME}}, {{TABLE_NAME}}
+// 运行方式: TEST_DATABASE_URL=... cargo test --manifest-path backend/Cargo.toml --test {{MODULE_NAME}}_flow
+// 覆盖场景: 403 无权拦截 / 200 有权读写 / 跨组织数据范围隔离。
+
+mod common;
+
+use arc_admin_backend::auth::{self, AuthSessionConfig};
+use arc_admin_backend::mfa::MfaConfig;
+use arc_admin_backend::{build_router, AppState};
+use axum::body::Body;
+use axum::extract::connect_info::MockConnectInfo;
+use axum::http::header::{CONTENT_TYPE, COOKIE, SET_COOKIE};
+use axum::http::{Method, Request, Response, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use sqlx::PgPool;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tower::ServiceExt;
+
+const READ_PERMISSION: &str = "{{PERMISSION_PREFIX}}:{{RESOURCE_NAME}}:read";
+const WRITE_PERMISSION: &str = "{{PERMISSION_PREFIX}}:{{RESOURCE_NAME}}:write";
+const COLLECTION_PATH: &str = "/api/v1/{{ROUTE_PATH}}";
+
+struct TestSession {
+    cookie_header: String,
+    csrf_token: String,
+}
+
+fn build_test_app(pool: PgPool) -> Router {
+    build_router(AppState {
+        pool,
+        auth: Arc::new(AuthSessionConfig {
+            session_ttl_secs: 3_600,
+            session_idle_timeout_secs: 1_800,
+            persistent_session_ttl_secs: 86_400,
+            persistent_session_idle_timeout_secs: 3_600,
+            max_sessions_per_user: 10,
+            login_max_failures: 5,
+            login_ip_max_failures: 6,
+            login_account_ip_max_failures: 5,
+            login_failure_window_secs: 900,
+            login_lockout_secs: 900,
+            trusted_proxy_cidrs: vec!["10.0.0.0/8".parse().expect("trusted proxy CIDR")],
+            secure_cookies: false,
+        }),
+        mfa: Arc::new(
+            MfaConfig::new_with_totp_step(
+                &[7_u8; 32],
+                "localhost",
+                "http://localhost:4200",
+                "Arc Admin",
+                30,
+            )
+            .expect("MFA config"),
+        ),
+    })
+    .layer(MockConnectInfo(
+        "10.2.0.5:4567"
+            .parse::<SocketAddr>()
+            .expect("mock peer address"),
+    ))
+}
+
+async fn send_json(
+    app: &Router,
+    method: Method,
+    uri: &str,
+    session: Option<&TestSession>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut builder = Request::builder().method(method.clone()).uri(uri);
+    if let Some(session) = session {
+        builder = builder.header(COOKIE, &session.cookie_header);
+        if !matches!(method, Method::GET | Method::HEAD | Method::OPTIONS) {
+            builder = builder.header("x-csrf-token", &session.csrf_token);
+        }
+    }
+    let payload = match body {
+        Some(value) => {
+            builder = builder.header(CONTENT_TYPE, "application/json");
+            Body::from(value.to_string())
+        }
+        None => Body::empty(),
+    };
+    let response: Response<Body> = app
+        .clone()
+        .oneshot(builder.body(payload).expect("build request"))
+        .await
+        .expect("router response");
+    let status = response.status();
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .expect("collect response body")
+        .to_bytes();
+    let json_body = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).expect("parse response JSON")
+    };
+    (status, json_body)
+}
+
+async fn create_scoped_user(
+    pool: &PgPool,
+    organization_id: i64,
+    department_id: i64,
+    username: &str,
+    password: &str,
+    role_code: &str,
+    data_scope: &str,
+    permission_codes: &[&str],
+) {
+    let password_hash = auth::hash_password(password).expect("hash password");
+    let user_id: i64 = sqlx::query_scalar(
+        "INSERT INTO users (username, password_hash, display_name, status, organization_id, department_id)
+         VALUES ($1, $2, $1, 'active', $3, $4)
+         RETURNING id",
+    )
+    .bind(username)
+    .bind(password_hash)
+    .bind(organization_id)
+    .bind(department_id)
+    .fetch_one(pool)
+    .await
+    .expect("insert test user");
+
+    let role_id: i64 = sqlx::query_scalar(
+        "INSERT INTO roles (code, name, category, color, data_scope, is_active)
+         VALUES ($1, $1, 'business', 'blue', $2, true)
+         RETURNING id",
+    )
+    .bind(role_code)
+    .bind(data_scope)
+    .fetch_one(pool)
+    .await
+    .expect("insert test role");
+
+    sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)")
+        .bind(user_id)
+        .bind(role_id)
+        .execute(pool)
+        .await
+        .expect("bind test user role");
+
+    for code in permission_codes {
+        sqlx::query(
+            "INSERT INTO role_permissions (role_id, permission_id)
+             SELECT $1, id FROM permissions WHERE code = $2
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(role_id)
+        .bind(code)
+        .execute(pool)
+        .await
+        .expect("grant test permission");
+    }
+}
+
+async fn login(app: &Router, username: &str, password: &str) -> TestSession {
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/login")
+        .header(CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "username": username, "password": password }).to_string(),
+        ))
+        .expect("build login request");
+    let response = app
+        .clone()
+        .oneshot(request)
+        .await
+        .expect("login response");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let mut cookies = Vec::new();
+    let mut csrf_token = String::new();
+    for header in response.headers().get_all(SET_COOKIE) {
+        let cookie = header.to_str().expect("cookie header");
+        let pair = cookie.split(';').next().expect("cookie pair");
+        cookies.push(pair.to_owned());
+        if let Some(token) = pair.strip_prefix("arc_csrf=") {
+            csrf_token = token.to_owned();
+        }
+    }
+    TestSession {
+        cookie_header: cookies.join("; "),
+        csrf_token,
+    }
+}
+
+async fn create_organization_with_root_department(pool: &PgPool, code: &str) -> (i64, i64) {
+    let org_id: i64 = sqlx::query_scalar(
+        "INSERT INTO organizations (code, name) VALUES ($1, $1) RETURNING id",
+    )
+    .bind(code)
+    .fetch_one(pool)
+    .await
+    .expect("insert organization");
+    let dept_id: i64 = sqlx::query_scalar(
+        "INSERT INTO departments (organization_id, code, name) VALUES ($1, 'root', '根部门') RETURNING id",
+    )
+    .bind(org_id)
+    .fetch_one(pool)
+    .await
+    .expect("insert root department");
+    (org_id, dept_id)
+}
+
+#[tokio::test]
+async fn {{MODULE_NAME}}_permission_crud_and_org_isolation_flow() {
+    let test_db = common::IsolatedTestDb::create().await;
+    let pool = test_db.pool().clone();
+    let app = build_test_app(pool.clone());
+
+    let (org_a, dept_a) = create_organization_with_root_department(&pool, "org_a").await;
+    let (org_b, dept_b) = create_organization_with_root_department(&pool, "org_b").await;
+
+    // 1. 无权用户访问应被 403 拦截
+    create_scoped_user(
+        &pool,
+        org_a,
+        dept_a,
+        "no_perm_user",
+        "StrongPass!2026",
+        "no_perm_{{RESOURCE_NAME}}",
+        "organization",
+        &[],
+    )
+    .await;
+    let forbidden_session = login(&app, "no_perm_user", "StrongPass!2026").await;
+    let (status, _) = send_json(&app, Method::GET, COLLECTION_PATH, Some(&forbidden_session), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // 2. 有权用户完成创建、查询、更新与删除闭环
+    create_scoped_user(
+        &pool,
+        org_a,
+        dept_a,
+        "org_a_operator",
+        "StrongPass!2026",
+        "org_a_{{RESOURCE_NAME}}_writer",
+        "organization",
+        &[READ_PERMISSION, WRITE_PERMISSION],
+    )
+    .await;
+    let org_a_session = login(&app, "org_a_operator", "StrongPass!2026").await;
+    let (create_status, created) = send_json(
+        &app,
+        Method::POST,
+        COLLECTION_PATH,
+        Some(&org_a_session),
+        Some(json!({ "name": "首条{{ENTITY_LABEL}}", "description": "初始化记录" })),
+    )
+    .await;
+    assert_eq!(create_status, StatusCode::CREATED);
+    let record_id = created["id"].as_i64().expect("created {{ENTITY_NAME}} id");
+
+    let (list_status, listed) = send_json(
+        &app,
+        Method::GET,
+        &format!("{COLLECTION_PATH}?page=1&pageSize=20"),
+        Some(&org_a_session),
+        None,
+    )
+    .await;
+    assert_eq!(list_status, StatusCode::OK);
+    assert_eq!(listed["total"].as_i64(), Some(1));
+
+    let item_path = format!("{COLLECTION_PATH}/{record_id}");
+    let (update_status, updated) = send_json(
+        &app,
+        Method::PUT,
+        &item_path,
+        Some(&org_a_session),
+        Some(json!({ "name": "已更新{{ENTITY_LABEL}}" })),
+    )
+    .await;
+    assert_eq!(update_status, StatusCode::OK);
+    assert_eq!(updated["name"].as_str(), Some("已更新{{ENTITY_LABEL}}"));
+
+    // 3. 跨组织隔离验证：组织 B 有权用户不可读取或修改组织 A 的 {{TABLE_NAME}} 记录
+    create_scoped_user(
+        &pool,
+        org_b,
+        dept_b,
+        "org_b_operator",
+        "StrongPass!2026",
+        "org_b_{{RESOURCE_NAME}}_writer",
+        "organization",
+        &[READ_PERMISSION, WRITE_PERMISSION],
+    )
+    .await;
+    let org_b_session = login(&app, "org_b_operator", "StrongPass!2026").await;
+    let (cross_get_status, _) = send_json(&app, Method::GET, &item_path, Some(&org_b_session), None).await;
+    assert_eq!(cross_get_status, StatusCode::NOT_FOUND);
+    let (cross_list_status, cross_listed) =
+        send_json(&app, Method::GET, COLLECTION_PATH, Some(&org_b_session), None).await;
+    assert_eq!(cross_list_status, StatusCode::OK);
+    assert_eq!(cross_listed["total"].as_i64(), Some(0));
+
+    let (delete_status, _) = send_json(&app, Method::DELETE, &item_path, Some(&org_a_session), None).await;
+    assert_eq!(delete_status, StatusCode::NO_CONTENT);
+
+    test_db.cleanup().await;
+}

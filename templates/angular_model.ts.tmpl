@@ -1,17 +1,38 @@
+// 放置于 frontend/src/app/features/<domain>/models/<file-name>.model.ts
 // 使用前替换: {{ENTITY_NAME}}
+// 契约基准: 与 docs/openapi.json 及 frontend/src/app/generated/api 生成模型保持对齐；
+// 新增接口接入 OpenAPI 后，可在 Service 层映射 generated/api 中的 DTO 到本领域模型。
+
 export interface {{ENTITY_NAME}} {
-  id: number;
-  name: string;
-  description?: string;
-  createdAt: string;
-  updatedAt: string;
-  deletedAt?: string | null;
+  readonly id: number;
+  readonly organizationId: number;
+  readonly departmentId: number | null;
+  readonly ownerUserId: number;
+  readonly name: string;
+  readonly description: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
 }
 
-/** 契约统一分页包装（见 docs/openapi.yaml PageUser） */
-export interface Page<T> {
-  items: T[];
-  total: number;
-  page: number;
-  pageSize: number;
+export interface Create{{ENTITY_NAME}}Input {
+  readonly name: string;
+  readonly description?: string | null;
+}
+
+export interface Update{{ENTITY_NAME}}Input {
+  readonly name?: string;
+  readonly description?: string | null;
+}
+
+export interface {{ENTITY_NAME}}ListQuery {
+  readonly page: number;
+  readonly pageSize: number;
+  readonly keyword?: string;
+}
+
+export interface {{ENTITY_NAME}}Page {
+  readonly items: readonly {{ENTITY_NAME}}[];
+  readonly total: number;
+  readonly page: number;
+  readonly pageSize: number;
 }
