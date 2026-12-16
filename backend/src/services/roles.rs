@@ -8,10 +8,13 @@ use crate::models::{
 };
 use crate::repositories;
 use serde_json::json;
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use std::collections::BTreeSet;
 
 const ROLE_COLORS: [&str; 5] = ["primary", "warning", "success", "danger", "neutral"];
+const MAX_ROLE_NAME_LENGTH: usize = 128;
+const MAX_ROLE_CATEGORY_LENGTH: usize = 64;
+const MAX_ROLE_ICON_LENGTH: usize = 64;
 const DATA_SCOPES: [&str; 5] = [
     "all",
     "organization",
@@ -110,22 +113,24 @@ fn build_new_role(
     let code = validate_role_code(&req.code)?;
     let name = validate_role_name(&req.name)?;
     let color = validate_role_color(req.color.as_deref().unwrap_or("neutral"))?;
-    let category = req.category.clone().unwrap_or_else(default_role_category);
+    let category = validate_role_category(req.category.as_deref().unwrap_or("general"))?;
+    let icon = req
+        .icon
+        .as_deref()
+        .map(validate_role_icon)
+        .transpose()?
+        .flatten();
     let data_scope = validate_data_scope(req.data_scope.as_deref().unwrap_or("self"))?;
     validate_data_scope_grant(actor_data_scope, data_scope)?;
     Ok(repositories::roles::NewRole {
         code,
         name,
         category,
-        icon: req.icon.clone(),
+        icon,
         color: Some(color),
         description: req.description.clone(),
         data_scope: data_scope.as_str().to_string(),
     })
-}
-
-fn default_role_category() -> String {
-    "general".to_string()
 }
 
 fn validate_role_code(value: &str) -> Result<String, ApiError> {
@@ -145,10 +150,21 @@ fn validate_role_code(value: &str) -> Result<String, ApiError> {
 
 fn validate_role_name(value: &str) -> Result<String, ApiError> {
     let name = value.trim();
-    if name.is_empty() {
-        return Err(ApiError::validation("角色名称不能为空"));
+    if name.is_empty() || name.chars().count() > MAX_ROLE_NAME_LENGTH {
+        return Err(ApiError::validation("角色名称长度需在 1-128 个字符之间"));
     }
     Ok(name.to_string())
+}
+
+fn validate_role_icon(value: &str) -> Result<Option<String>, ApiError> {
+    let icon = value.trim();
+    if icon.is_empty() {
+        return Ok(None);
+    }
+    if icon.chars().count() > MAX_ROLE_ICON_LENGTH {
+        return Err(ApiError::validation("角色图标长度不能超过 64 个字符"));
+    }
+    Ok(Some(icon.to_string()))
 }
 
 fn validate_role_color(color: &str) -> Result<String, ApiError> {
@@ -173,7 +189,6 @@ async fn persist_new_role(
         .map_err(db_error)?;
     if let Some(permission_ids) = permission_ids {
         assign_initial_permissions(
-            pool,
             &mut transaction,
             actor_user_id,
             id,
@@ -202,7 +217,6 @@ async fn persist_new_role(
 }
 
 async fn assign_initial_permissions(
-    pool: &PgPool,
     transaction: &mut sqlx::PgConnection,
     actor_user_id: Option<i64>,
     role_id: i64,
@@ -212,8 +226,9 @@ async fn assign_initial_permissions(
     if !permission_ids.is_empty() && !can_assign_permissions {
         return Err(ApiError::forbidden("缺少分配角色权限的权限"));
     }
-    let permission_codes = validate_permission_dependencies(transaction, permission_ids).await?;
-    validate_permission_grant_scope(pool, actor_user_id, &permission_codes).await?;
+    let permission_codes =
+        validate_permission_dependencies(&mut *transaction, permission_ids).await?;
+    validate_permission_grant_scope(&mut *transaction, actor_user_id, &permission_codes).await?;
     repositories::roles::assign_permissions(transaction, role_id, permission_ids)
         .await
         .map_err(db_error)
@@ -226,12 +241,12 @@ pub async fn update(
     id: i64,
     req: &UpdateRoleRequest,
 ) -> Result<RoleResponse, ApiError> {
-    let (name, category) = validate_update_fields(req)?;
+    let (name, category, icon) = validate_update_fields(req)?;
     validate_role_update_guards(pool, actor_user_id, actor_data_scope, id, req).await?;
     let role = repositories::roles::RoleUpdate {
         name,
         category,
-        icon: nullable_text_update(&req.icon),
+        icon,
         color: req.color.clone(),
         description: nullable_text_update(&req.description),
         data_scope: req.data_scope.clone(),
@@ -243,23 +258,43 @@ pub async fn update(
 
 fn validate_update_fields(
     req: &UpdateRoleRequest,
-) -> Result<(Option<String>, Option<String>), ApiError> {
+) -> Result<
+    (
+        Option<String>,
+        Option<String>,
+        repositories::roles::NullableTextUpdate,
+    ),
+    ApiError,
+> {
     let name = req.name.as_deref().map(validate_role_name).transpose()?;
     let category = req
         .category
         .as_deref()
         .map(validate_role_category)
         .transpose()?;
+    let icon = validate_icon_patch(&req.icon)?;
     if let Some(color) = req.color.as_deref() {
         validate_role_color(color)?;
     }
-    Ok((name, category))
+    Ok((name, category, icon))
+}
+
+fn validate_icon_patch(
+    patch: &NullablePatch<String>,
+) -> Result<repositories::roles::NullableTextUpdate, ApiError> {
+    match patch {
+        NullablePatch::Missing => Ok(repositories::roles::NullableTextUpdate::Unchanged),
+        NullablePatch::Null => Ok(repositories::roles::NullableTextUpdate::Set(None)),
+        NullablePatch::Value(value) => Ok(repositories::roles::NullableTextUpdate::Set(
+            validate_role_icon(value)?,
+        )),
+    }
 }
 
 fn validate_role_category(value: &str) -> Result<String, ApiError> {
     let category = value.trim();
-    if category.is_empty() {
-        return Err(ApiError::validation("角色分类不能为空"));
+    if category.is_empty() || category.chars().count() > MAX_ROLE_CATEGORY_LENGTH {
+        return Err(ApiError::validation("角色分类长度需在 1-64 个字符之间"));
     }
     Ok(category.to_string())
 }
@@ -271,30 +306,17 @@ async fn validate_role_update_guards(
     id: i64,
     req: &UpdateRoleRequest,
 ) -> Result<(), ApiError> {
-    ensure_not_deactivating_super_admin(pool, id, req.is_active).await?;
-    validate_role_scope_update(pool, actor_data_scope, id, req.data_scope.as_deref()).await?;
-    validate_role_reactivation_scope(pool, actor_user_id, id, req.is_active).await
-}
-
-async fn ensure_not_deactivating_super_admin(
-    pool: &PgPool,
-    id: i64,
-    is_active: Option<bool>,
-) -> Result<(), ApiError> {
-    if is_active != Some(false) {
-        return Ok(());
-    }
     let role = find_role_or_not_found(pool, id).await?;
-    if role.code == "super_admin" {
+    ensure_actor_can_manage_role(pool, actor_user_id, actor_data_scope, &role).await?;
+    if req.is_active == Some(false) && role.code == "super_admin" {
         return Err(ApiError::forbidden("内置超级管理员角色不可停用"));
     }
-    Ok(())
+    validate_role_scope_update(&role, actor_data_scope, req.data_scope.as_deref())
 }
 
-async fn validate_role_scope_update(
-    pool: &PgPool,
+fn validate_role_scope_update(
+    role: &RoleRow,
     actor_data_scope: DataScope,
-    id: i64,
     data_scope: Option<&str>,
 ) -> Result<(), ApiError> {
     let Some(data_scope) = data_scope else {
@@ -302,15 +324,6 @@ async fn validate_role_scope_update(
     };
     let requested_scope = validate_data_scope(data_scope)?;
     validate_data_scope_grant(actor_data_scope, requested_scope)?;
-    ensure_super_admin_keeps_all_scope(pool, id, data_scope).await
-}
-
-async fn ensure_super_admin_keeps_all_scope(
-    pool: &PgPool,
-    id: i64,
-    data_scope: &str,
-) -> Result<(), ApiError> {
-    let role = find_role_or_not_found(pool, id).await?;
     if role.code == "super_admin" && data_scope != "all" {
         return Err(ApiError::forbidden(
             "内置超级管理员角色的数据范围必须为全部数据",
@@ -319,21 +332,21 @@ async fn ensure_super_admin_keeps_all_scope(
     Ok(())
 }
 
-async fn validate_role_reactivation_scope(
+async fn ensure_actor_can_manage_role(
     pool: &PgPool,
     actor_user_id: Option<i64>,
-    id: i64,
-    is_active: Option<bool>,
+    actor_data_scope: DataScope,
+    role: &RoleRow,
 ) -> Result<(), ApiError> {
-    if is_active != Some(true) {
-        return Ok(());
-    }
-    let permission_codes = repositories::permissions::codes_by_role_ids(pool, &[id])
+    let role_scope =
+        DataScope::from_database(&role.data_scope).ok_or_else(invalid_data_scope_error)?;
+    validate_data_scope_grant(actor_data_scope, role_scope)?;
+    let existing_permissions = repositories::permissions::codes_by_role_ids(pool, &[role.id])
         .await
         .map_err(db_error)?
         .into_iter()
         .collect::<BTreeSet<_>>();
-    validate_permission_grant_scope(pool, actor_user_id, &permission_codes).await
+    validate_permission_grant_scope(pool, actor_user_id, &existing_permissions).await
 }
 
 async fn find_role_or_not_found(pool: &PgPool, id: i64) -> Result<RoleRow, ApiError> {
@@ -401,8 +414,14 @@ fn validate_data_scope_grant(
     }
 }
 
-pub async fn delete(pool: &PgPool, actor_user_id: Option<i64>, id: i64) -> Result<(), ApiError> {
+pub async fn delete(
+    pool: &PgPool,
+    actor_user_id: Option<i64>,
+    actor_data_scope: DataScope,
+    id: i64,
+) -> Result<(), ApiError> {
     let row = find_role_or_not_found(pool, id).await?;
+    ensure_actor_can_manage_role(pool, actor_user_id, actor_data_scope, &row).await?;
     ensure_deletable_role(&row)?;
     persist_role_delete(pool, actor_user_id, id).await
 }
@@ -454,6 +473,7 @@ pub async fn get_permissions(pool: &PgPool, id: i64) -> Result<RolePermissions, 
 pub async fn assign_permissions(
     pool: &PgPool,
     actor_user_id: Option<i64>,
+    actor_data_scope: DataScope,
     id: i64,
     req: &UpdateRolePermissionsRequest,
 ) -> Result<(), ApiError> {
@@ -461,6 +481,7 @@ pub async fn assign_permissions(
     if role.code == "super_admin" {
         return Err(ApiError::forbidden("内置超级管理员角色的权限不可修改"));
     }
+    ensure_actor_can_manage_role(pool, actor_user_id, actor_data_scope, &role).await?;
     let previous_permission_ids = repositories::roles::permission_ids_by_role(pool, id)
         .await
         .map_err(db_error)?;
@@ -484,7 +505,7 @@ async fn persist_role_permissions(
     let mut transaction = pool.begin().await.map_err(db_error)?;
     let permission_codes =
         validate_permission_dependencies(&mut transaction, permission_ids).await?;
-    validate_permission_grant_scope(pool, actor_user_id, &permission_codes).await?;
+    validate_permission_grant_scope(&mut *transaction, actor_user_id, &permission_codes).await?;
     repositories::roles::assign_permissions(&mut transaction, id, permission_ids)
         .await
         .map_err(db_error)?;
@@ -538,8 +559,8 @@ async fn validate_permission_dependencies(
     Ok(codes)
 }
 
-async fn validate_permission_grant_scope(
-    pool: &PgPool,
+async fn validate_permission_grant_scope<'e>(
+    executor: impl PgExecutor<'e>,
     actor_user_id: Option<i64>,
     requested_permissions: &BTreeSet<String>,
 ) -> Result<(), ApiError> {
@@ -547,7 +568,7 @@ async fn validate_permission_grant_scope(
         return Ok(());
     };
     let actor_permissions =
-        repositories::permissions::permission_codes_by_user(pool, actor_user_id)
+        repositories::permissions::permission_codes_by_user(executor, actor_user_id)
             .await
             .map_err(db_error)?
             .into_iter()
@@ -575,8 +596,16 @@ mod tests {
         assert!(validate_role_code("ab").is_err());
         assert_eq!(validate_role_name(" 运维 ").expect("name"), "运维");
         assert!(validate_role_name("   ").is_err());
+        assert!(validate_role_name(&"a".repeat(129)).is_err());
         assert_eq!(validate_role_category(" custom ").expect("cat"), "custom");
         assert!(validate_role_category(" ").is_err());
+        assert!(validate_role_category(&"a".repeat(65)).is_err());
+        assert_eq!(validate_role_icon("  ").expect("empty icon"), None);
+        assert_eq!(
+            validate_role_icon(" shield ").expect("icon"),
+            Some("shield".to_string())
+        );
+        assert!(validate_role_icon(&"a".repeat(65)).is_err());
         assert_eq!(validate_role_color("primary").expect("color"), "primary");
         assert!(validate_role_color("purple").is_err());
         assert!(validate_data_scope("department").is_ok());

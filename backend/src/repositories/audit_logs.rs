@@ -145,7 +145,7 @@ pub async fn list(
     .bind(if cursor_created_at.is_some() {
         0
     } else {
-        (page - 1) * page_size
+        (page - 1).saturating_mul(page_size)
     })
     .fetch_all(pool)
     .await

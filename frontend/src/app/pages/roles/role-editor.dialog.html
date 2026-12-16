@@ -1,4 +1,4 @@
-<form class="editor-dialog" (submit)="submit(); $event.preventDefault()">
+<form class="editor-dialog" (submit)="submit(); $event.preventDefault()" novalidate>
   <div class="dialog-title-row">
     <mat-icon>{{ role ? 'edit' : 'add_circle' }}</mat-icon>
     <h2>{{ role ? '编辑角色' : '创建角色' }}</h2>
@@ -15,10 +15,16 @@
     <div class="form-field">
       <label for="role-name">角色名称</label>
       <input id="role-name" [formField]="roleForm.name" />
+      @if (roleForm.name().touched() && roleForm.name().invalid()) {
+        <small>请输入不超过 128 个字符的角色名称。</small>
+      }
     </div>
     <div class="form-field">
       <label for="role-category">角色分类</label>
       <input id="role-category" [formField]="roleForm.category" />
+      @if (roleForm.category().touched() && roleForm.category().invalid()) {
+        <small>请输入角色分类。</small>
+      }
     </div>
     <div class="form-field">
       <label for="role-icon">图标</label>
@@ -63,17 +69,19 @@
         <option value="neutral">中性</option>
       </select>
     </div>
-    <div class="form-field">
-      <label for="role-active">状态</label>
-      <select
-        id="role-active"
-        [formField]="roleForm.isActive"
-        [title]="role?.code === 'super_admin' ? '内置超级管理员角色不可停用' : '角色状态'"
-      >
-        <option value="true">启用</option>
-        <option value="false">停用</option>
-      </select>
-    </div>
+    @if (role) {
+      <div class="form-field">
+        <label for="role-active">状态</label>
+        <select
+          id="role-active"
+          [formField]="roleForm.isActive"
+          [title]="role.code === 'super_admin' ? '内置超级管理员角色不可停用' : '角色状态'"
+        >
+          <option value="true">启用</option>
+          <option value="false">停用</option>
+        </select>
+      </div>
+    }
     <div class="form-field">
       <label for="role-data-scope">数据范围</label>
       <select

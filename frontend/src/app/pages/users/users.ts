@@ -169,9 +169,7 @@ export class UsersPage implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    if (this.searchTimer) {
-      clearTimeout(this.searchTimer);
-    }
+    this.clearSearchTimer();
   }
 
   private async loadData(): Promise<void> {
@@ -214,31 +212,36 @@ export class UsersPage implements OnInit, OnDestroy {
   searchUsers(value: string): void {
     this.search.set(value);
     this.page.set(1);
-    if (this.searchTimer) {
-      clearTimeout(this.searchTimer);
-    }
-    this.searchTimer = setTimeout(() => void this.loadData(), 300);
+    this.clearSearchTimer();
+    this.searchTimer = setTimeout(() => {
+      this.searchTimer = undefined;
+      void this.loadData();
+    }, 300);
   }
 
   applyRoleFilter(value: string): void {
+    this.clearSearchTimer();
     this.roleFilter.set(value);
     this.page.set(1);
     void this.loadData();
   }
 
   applyStatusFilter(value: string): void {
+    this.clearSearchTimer();
     this.statusFilter.set(value);
     this.page.set(1);
     void this.loadData();
   }
 
   applySort(value: string): void {
+    this.clearSearchTimer();
     this.sortOption.set(value);
     this.page.set(1);
     void this.loadData();
   }
 
   resetFilters(): void {
+    this.clearSearchTimer();
     this.search.set('');
     this.roleFilter.set('all');
     this.statusFilter.set('all');
@@ -250,8 +253,16 @@ export class UsersPage implements OnInit, OnDestroy {
   goToPage(p: number): void {
     const next = Math.min(Math.max(1, p), this.totalPages());
     if (next !== this.page()) {
+      this.clearSearchTimer();
       this.page.set(next);
       void this.loadData();
+    }
+  }
+
+  private clearSearchTimer(): void {
+    if (this.searchTimer !== undefined) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = undefined;
     }
   }
 
@@ -407,61 +418,89 @@ export class UsersPage implements OnInit, OnDestroy {
     if (ids.length === 0) {
       return;
     }
+    const roles = await this.fetchGrantableRoles();
+    if (!roles) {
+      return;
+    }
+    const roleIds: string[] | undefined = await firstValueFrom(
+      this.dialog.open(RoleSelectionDialog, { data: roles }).afterClosed(),
+    );
+    if (!roleIds) {
+      return;
+    }
+    const credentials = await this.stepUpCredentials(
+      '角色分配需要再认证',
+      '批量更新角色前，请验证当前管理员身份。',
+    );
+    if (!credentials) {
+      return;
+    }
+    await this.runBatchMutation(
+      'users.roles.write',
+      credentials,
+      (token) => this.userApi.batchAssignUserRoles(ids, roleIds, token),
+      `已更新 ${ids.length} 个用户的角色`,
+    );
+  }
+
+  private async fetchGrantableRoles(): Promise<Role[] | null> {
+    if (this.busy()) {
+      return null;
+    }
+    this.busy.set(true);
     try {
-      const roles = this.filterGrantableRoles(await this.roleApi.getRoles());
-      const roleIds: string[] | undefined = await firstValueFrom(
-        this.dialog.open(RoleSelectionDialog, { data: roles }).afterClosed(),
-      );
-      if (!roleIds) {
-        return;
-      }
-      const credentials = await this.stepUpCredentials(
-        '角色分配需要再认证',
-        '批量更新角色前，请验证当前管理员身份。',
-      );
-      if (!credentials) {
-        return;
-      }
-      await this.runBatchMutation(
-        'users.roles.write',
-        credentials,
-        (token) => this.userApi.batchAssignUserRoles(ids, roleIds, token),
-        `已更新 ${ids.length} 个用户的角色`,
-      );
+      return this.filterGrantableRoles(await this.roleApi.getRoles());
     } catch (error) {
       this.showError(error, '角色数据加载失败');
+      return null;
+    } finally {
+      this.busy.set(false);
     }
   }
 
   private async openEditor(user?: User): Promise<void> {
+    const context = await this.fetchEditorContext();
+    if (!context) {
+      return;
+    }
+    const result: UserEditorResult | undefined = await firstValueFrom(
+      this.dialog
+        .open(UserEditorDialog, {
+          data: {
+            user,
+            roles: context.roles,
+            departments: context.departments,
+            defaultDepartmentId: this.currentDepartmentId(),
+            canManageRoles: context.canManageRoles,
+            canManageStatus: context.canManageStatus,
+            canResetPassword: context.canResetPassword,
+            canManageDepartment: context.canManageDepartment,
+          },
+        })
+        .afterClosed(),
+    );
+    if (!result) {
+      return;
+    }
+    if (user) {
+      await this.saveEditedUser(user, result, context);
+    } else {
+      await this.saveCreatedUser(result, context);
+    }
+  }
+
+  private async fetchEditorContext(): Promise<UserEditorContext | null> {
+    if (this.busy()) {
+      return null;
+    }
+    this.busy.set(true);
     try {
-      const context = await this.loadEditorContext();
-      const result: UserEditorResult | undefined = await firstValueFrom(
-        this.dialog
-          .open(UserEditorDialog, {
-            data: {
-              user,
-              roles: context.roles,
-              departments: context.departments,
-              defaultDepartmentId: this.currentDepartmentId(),
-              canManageRoles: context.canManageRoles,
-              canManageStatus: context.canManageStatus,
-              canResetPassword: context.canResetPassword,
-              canManageDepartment: context.canManageDepartment,
-            },
-          })
-          .afterClosed(),
-      );
-      if (!result) {
-        return;
-      }
-      if (user) {
-        await this.saveEditedUser(user, result, context);
-      } else {
-        await this.saveCreatedUser(result, context);
-      }
+      return await this.loadEditorContext();
     } catch (error) {
       this.showError(error, '用户编辑器加载失败');
+      return null;
+    } finally {
+      this.busy.set(false);
     }
   }
 
@@ -547,7 +586,14 @@ export class UsersPage implements OnInit, OnDestroy {
       await this.userApi.updateUser(userId, plan.updateRequest, authorization.updateToken);
     }
     if (plan.rolesChanged) {
-      await this.userApi.assignUserRoles(userId, roleIds, authorization.roleToken!);
+      try {
+        await this.userApi.assignUserRoles(userId, roleIds, authorization.roleToken!);
+      } catch (error) {
+        if (plan.updateNeeded) {
+          await this.loadData();
+        }
+        throw error;
+      }
     }
   }
 
@@ -590,7 +636,6 @@ export class UsersPage implements OnInit, OnDestroy {
       await action();
       await this.auth.refreshSession();
       this.snackBar.open(success, '关闭', { duration: 3000 });
-      await this.auth.refreshSession();
       await Promise.all([this.loadData(), this.loadStats()]);
     } catch (error) {
       this.showError(error, '操作失败，请稍后重试');

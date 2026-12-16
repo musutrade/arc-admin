@@ -6,12 +6,14 @@ use crate::models::{audit_log_response, AuditLogQuery, PageAuditLog};
 use crate::repositories;
 use sqlx::PgPool;
 
+const MAX_AUDIT_LOG_PAGE: i64 = 10_000;
+
 pub async fn list(
     pool: &PgPool,
     actor: &ActorContext,
     query: &AuditLogQuery,
 ) -> Result<PageAuditLog, ApiError> {
-    let page = query.page.unwrap_or(1).max(1);
+    let page = validate_page(query.page)?;
     let page_size = query.page_size.unwrap_or(20).clamp(1, 100);
     let keyword = query
         .keyword
@@ -51,6 +53,16 @@ pub async fn list(
         page_size,
         next_cursor,
     })
+}
+
+fn validate_page(page: Option<i64>) -> Result<i64, ApiError> {
+    let page = page.unwrap_or(1).max(1);
+    if page > MAX_AUDIT_LOG_PAGE {
+        return Err(ApiError::validation(
+            "page 不能超过 10000，深分页请改用 cursor 游标参数",
+        ));
+    }
+    Ok(page)
 }
 
 fn invalid_cursor() -> ApiError {
@@ -98,5 +110,10 @@ mod tests {
                 "cursor {invalid:?} should be rejected"
             );
         }
+        assert_eq!(validate_page(None).expect("default page"), 1);
+        assert_eq!(validate_page(Some(0)).expect("clamped page"), 1);
+        assert_eq!(validate_page(Some(10_000)).expect("max page"), 10_000);
+        assert!(validate_page(Some(10_001)).is_err());
+        assert!(validate_page(Some(i64::MAX)).is_err());
     }
 }

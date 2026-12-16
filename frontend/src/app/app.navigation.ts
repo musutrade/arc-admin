@@ -87,3 +87,19 @@ export const APP_NAVIGATION = [
     permissions: ROUTE_ACCESS.auditLogs,
   },
 ] as const satisfies readonly NavigationItem[];
+
+export function defaultLandingRoute(
+  hasAllPermissions: (permissions: readonly string[]) => boolean,
+): string {
+  if (hasAllPermissions(ROUTE_ACCESS.permissionDirectory)) {
+    return '/permissions';
+  }
+  for (const item of APP_NAVIGATION) {
+    const links = item.kind === 'group' ? item.children : [item];
+    const match = links.find((link) => hasAllPermissions(link.permissions));
+    if (match) {
+      return match.route;
+    }
+  }
+  return '/security';
+}

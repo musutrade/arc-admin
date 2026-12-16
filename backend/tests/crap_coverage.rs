@@ -302,6 +302,7 @@ async fn batch_user_endpoints_and_role_permissions_delete_lifecycle() {
     services::roles::assign_permissions(
         pool,
         Some(operator_id),
+        DataScope::All,
         custom_role.id,
         &UpdateRolePermissionsRequest {
             permission_ids: vec![user_read_id],
@@ -384,7 +385,7 @@ async fn batch_user_endpoints_and_role_permissions_delete_lifecycle() {
     assert_eq!(status, StatusCode::NO_CONTENT);
 
     // Now that both targets are soft-deleted, custom_role has 0 members and can be deleted
-    services::roles::delete(pool, Some(operator_id), custom_role.id)
+    services::roles::delete(pool, Some(operator_id), DataScope::All, custom_role.id)
         .await
         .expect("delete unassigned role");
 
@@ -619,6 +620,7 @@ async fn mfa_recovery_regeneration_and_full_passkey_lifecycle() {
     let secret1 = enroll_totp_for_user(pool, &mfa_cfg, user1_id, "mfa_recovery_user").await;
     let regenerated = services::mfa::regenerate_recovery_codes(
         pool,
+        &auth_cfg,
         &mfa_cfg,
         user1_id,
         &MfaFactorRevokeRequest {
@@ -651,6 +653,7 @@ async fn mfa_recovery_regeneration_and_full_passkey_lifecycle() {
 
     let reg_start = services::mfa::start_passkey_registration(
         pool,
+        &auth_cfg,
         &mfa_cfg,
         &user2_response,
         &MfaPasskeyRegistrationStartRequest {
@@ -688,6 +691,7 @@ async fn mfa_recovery_regeneration_and_full_passkey_lifecycle() {
             account: "a".repeat(64),
             source_ip: "b".repeat(64),
             account_ip: "c".repeat(64),
+            token_version: user2_row.token_version,
         },
     )
     .await
@@ -753,6 +757,7 @@ async fn mfa_recovery_regeneration_and_full_passkey_lifecycle() {
 
     services::mfa::revoke_passkey(
         pool,
+        &auth_cfg,
         &mfa_cfg,
         user3_id,
         user3_passkey_id,

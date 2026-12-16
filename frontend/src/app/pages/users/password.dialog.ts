@@ -7,7 +7,11 @@ import { MatIconModule } from '@angular/material/icon';
   selector: 'app-password-dialog',
   imports: [FormField, MatDialogModule, MatIconModule],
   template: `
-    <form class="editor-dialog compact-dialog" (submit)="submit(); $event.preventDefault()">
+    <form
+      class="editor-dialog compact-dialog"
+      (submit)="submit(); $event.preventDefault()"
+      novalidate
+    >
       <div class="dialog-title-row">
         <mat-icon>lock_reset</mat-icon>
         <h2>重置密码</h2>

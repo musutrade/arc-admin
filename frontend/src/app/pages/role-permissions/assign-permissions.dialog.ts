@@ -47,6 +47,9 @@ export class AssignPermissionsDialog {
 
   readonly selectedCount = computed(() => this.assigned().size);
   readonly visibleCount = computed(() => this.visibleIds().length);
+  readonly selectedVisibleCount = computed(
+    () => this.visibleIds().filter((id) => this.assigned().has(id)).length,
+  );
 
   readonly allVisibleChecked = computed(() => {
     const visible = this.visibleIds();

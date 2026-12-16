@@ -116,4 +116,20 @@ describe('AssignPermissionsDialog', () => {
     dialog.onCancel();
     expect(close).toHaveBeenCalledWith();
   });
+
+  it('tracks visible selected count separately from total selected count and uses accessible checkbox markup', async () => {
+    dialog.searchPermissions('audit:logs');
+    await fixture.whenStable();
+
+    expect(dialog.selectedCount()).toBe(1);
+    expect(dialog.visibleCount()).toBe(1);
+    expect(dialog.selectedVisibleCount()).toBe(0);
+    expect(fixture.nativeElement.querySelector('.footer-count')?.textContent).toContain(
+      '已选择 1 项（当前可见 0 / 1）',
+    );
+
+    const permItem = fixture.nativeElement.querySelector('.perm-item') as HTMLElement;
+    expect(permItem.tagName).toBe('DIV');
+    expect(permItem.querySelector('mat-checkbox .perm-text')).not.toBeNull();
+  });
 });

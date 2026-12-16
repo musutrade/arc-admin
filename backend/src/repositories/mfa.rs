@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use sqlx::types::Json;
-use sqlx::{FromRow, PgConnection, PgPool};
+use sqlx::{FromRow, PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 use webauthn_rs::prelude::Passkey;
 
@@ -251,7 +251,12 @@ pub async fn consume_challenge(
 pub async fn prune_challenges(connection: &mut PgConnection) -> Result<u64, sqlx::Error> {
     sqlx::query(
         "DELETE FROM auth_mfa_challenges
-         WHERE expires_at < now() - interval '1 day' OR consumed_at < now() - interval '1 day'",
+         WHERE id IN (
+             SELECT id FROM auth_mfa_challenges
+             WHERE expires_at < now() - interval '1 day'
+                OR consumed_at < now() - interval '1 day'
+             LIMIT 500
+         )",
     )
     .execute(connection)
     .await
@@ -315,13 +320,16 @@ pub async fn consume_recovery_code(
     .map(|consumed| consumed.unwrap_or(false))
 }
 
-pub async fn list_passkeys(pool: &PgPool, user_id: i64) -> Result<Vec<PasskeyRow>, sqlx::Error> {
+pub async fn list_passkeys<'e>(
+    executor: impl PgExecutor<'e>,
+    user_id: i64,
+) -> Result<Vec<PasskeyRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT id, name, credential, last_used_at, created_at
          FROM user_passkeys WHERE user_id = $1 ORDER BY created_at, id",
     )
     .bind(user_id)
-    .fetch_all(pool)
+    .fetch_all(executor)
     .await
 }
 

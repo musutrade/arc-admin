@@ -158,20 +158,49 @@ describe('LoginPage', () => {
     await vi.waitFor(() => expect(page.error()).toBe('登录服务故障'));
   });
 
-  it('toggles password visibility and resets state on restart', () => {
+  it('toggles password visibility, resets MFA forms on restart, and disables secondary actions while loading', async () => {
+    expect(fixture.nativeElement.querySelector('form')?.noValidate).toBe(true);
     expect(page.hidePassword()).toBe(true);
     page.togglePassword();
     expect(page.hidePassword()).toBe(false);
 
     page.challengeToken.set('chal-x');
-    page.enrollmentSecret.set('sec');
+    page.methods.set(['totp', 'recoveryCode']);
+    page.enrollmentSecret.set('');
     page.error.set('err');
     page.step.set('totp');
+    page.totpModel.set({ code: '123' });
+    page.totpForm.code().markAsTouched();
+    page.loading.set(true);
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.querySelector('form')?.noValidate).toBe(true);
+    const totpTextButtons = Array.from(
+      fixture.nativeElement.querySelectorAll('.text-btn') as NodeListOf<HTMLButtonElement>,
+    );
+    expect(totpTextButtons.length).toBe(2);
+    expect(totpTextButtons.every((button) => button.disabled)).toBe(true);
+
+    page.step.set('recovery');
+    page.recoveryModel.set({ code: 'AAAA' });
+    page.recoveryForm.code().markAsTouched();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('form')?.noValidate).toBe(true);
+    const recoveryBackButton = fixture.nativeElement.querySelector(
+      '.text-btn',
+    ) as HTMLButtonElement;
+    expect(recoveryBackButton.disabled).toBe(true);
+
+    page.loading.set(false);
     page.restart();
 
     expect(page.step()).toBe('password');
     expect(page.challengeToken()).toBe('');
     expect(page.enrollmentSecret()).toBe('');
+    expect(page.totpModel()).toEqual({ code: '' });
+    expect(page.totpForm().touched()).toBe(false);
+    expect(page.recoveryModel()).toEqual({ code: '' });
+    expect(page.recoveryForm().touched()).toBe(false);
     expect(page.error()).toBeNull();
   });
 });

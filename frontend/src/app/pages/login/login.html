@@ -32,7 +32,11 @@
     <div class="login-panel">
       @switch (step()) {
         @case ('password') {
-          <form (submit)="onPasswordSubmit(); $event.preventDefault()" class="login-form">
+          <form
+            (submit)="onPasswordSubmit(); $event.preventDefault()"
+            class="login-form"
+            novalidate
+          >
             <div class="field">
               <label for="username">用户名</label>
               <div
@@ -108,7 +112,7 @@
         }
 
         @case ('totp') {
-          <form (submit)="onTotpSubmit(); $event.preventDefault()" class="login-form">
+          <form (submit)="onTotpSubmit(); $event.preventDefault()" class="login-form" novalidate>
             @if (enrollmentSecret()) {
               <div class="enrollment-block">
                 @if (enrollmentQrCode()) {
@@ -160,18 +164,29 @@
                   </button>
                 }
                 @if (methods().includes('recoveryCode')) {
-                  <button type="button" class="text-btn" (click)="chooseRecovery()">
+                  <button
+                    type="button"
+                    class="text-btn"
+                    (click)="chooseRecovery()"
+                    [disabled]="loading()"
+                  >
                     使用恢复码
                   </button>
                 }
               </div>
             }
-            <button type="button" class="text-btn" (click)="restart()">返回账号登录</button>
+            <button type="button" class="text-btn" (click)="restart()" [disabled]="loading()">
+              返回账号登录
+            </button>
           </form>
         }
 
         @case ('recovery') {
-          <form (submit)="onRecoverySubmit(); $event.preventDefault()" class="login-form">
+          <form
+            (submit)="onRecoverySubmit(); $event.preventDefault()"
+            class="login-form"
+            novalidate
+          >
             <div class="field">
               <label for="recovery-code">恢复码</label>
               <div
@@ -204,7 +219,9 @@
                 <span>验证恢复码</span><mat-icon>arrow_forward</mat-icon>
               }
             </button>
-            <button type="button" class="text-btn" (click)="chooseTotp()">使用验证码</button>
+            <button type="button" class="text-btn" (click)="chooseTotp()" [disabled]="loading()">
+              使用验证码
+            </button>
           </form>
         }
 

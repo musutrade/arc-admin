@@ -58,11 +58,7 @@ export class DepartmentEditorDialog {
   });
 
   readonly departmentForm = form(this.departmentModel, (path) => {
-    validate(path.parentId, ({ value }) =>
-      !this.canChangeParent || Number(value()) >= 1
-        ? undefined
-        : { kind: 'min', message: '请选择有效的上级部门。' },
-    );
+    validate(path.parentId, ({ value }) => this.validateParentId(value()));
     required(path.code);
     pattern(path.code, /^[a-z][a-z0-9_-]{1,63}$/);
     required(path.name);
@@ -81,12 +77,19 @@ export class DepartmentEditorDialog {
     });
   }
 
+  private validateParentId(value: string): { kind: string; message: string } | undefined {
+    if (!this.canChangeParent) {
+      return undefined;
+    }
+    const selectedId = Number(value);
+    return this.parentOptions().some((department) => department.id === selectedId)
+      ? undefined
+      : { kind: 'min', message: '请选择有效的上级部门。' };
+  }
+
   private defaultParentId(): number {
-    return (
-      this.data.departments.find((department) => department.parentId === null)?.id ??
-      this.data.departments[0]?.id ??
-      0
-    );
+    const options = this.parentOptions();
+    return options.find((department) => department.parentId === null)?.id ?? options[0]?.id ?? 0;
   }
 
   private descendantIds(departmentId: number | undefined): Set<number> {

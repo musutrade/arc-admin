@@ -210,6 +210,7 @@ async fn issue_step_up_with_code(
         )
         .await;
         if status == StatusCode::OK {
+            record_used_totp_step(&session.username);
             return (
                 body["token"].as_str().expect("step-up token").to_string(),
                 totp_code,
@@ -261,6 +262,7 @@ async fn issue_module_unlock(app: &Router, session: &TestSession, module: &str) 
         )
         .await;
         if status == StatusCode::OK {
+            record_used_totp_step(&session.username);
             assert_eq!(body["module"], module);
             assert_eq!(body["unlocked"], true);
             return;
@@ -379,7 +381,7 @@ async fn login(
             .cloned()
             .expect("enrolled TOTP test secret")
     };
-    let code = test_totp(username, &secret).generate_current().to_string();
+    let code = next_login_totp_code(username, &secret).await;
     let response = request(
         app,
         Method::POST,
@@ -397,6 +399,51 @@ async fn login(
 }
 
 static MFA_TEST_SECRETS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+static MFA_LAST_TOTP_STEPS: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+
+fn current_totp_step() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock")
+        .as_secs()
+        / MFA_TEST_STEP_SECS
+}
+
+fn record_used_totp_step(username: &str) {
+    let step = current_totp_step();
+    MFA_LAST_TOTP_STEPS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .expect("MFA last TOTP steps")
+        .insert(username.to_string(), step);
+}
+
+async fn next_login_totp_code(username: &str, secret: &str) -> String {
+    loop {
+        if try_claim_totp_step(username) {
+            return test_totp(username, secret).generate_current().to_string();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
+fn try_claim_totp_step(username: &str) -> bool {
+    let step = current_totp_step();
+    let mut last_steps = MFA_LAST_TOTP_STEPS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .expect("MFA last TOTP steps");
+    if last_steps
+        .get(username)
+        .copied()
+        .is_none_or(|prev| step > prev)
+    {
+        last_steps.insert(username.to_string(), step);
+        true
+    } else {
+        false
+    }
+}
 
 async fn decode_login_response(
     response: Response<Body>,

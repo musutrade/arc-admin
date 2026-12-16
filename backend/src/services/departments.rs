@@ -187,6 +187,14 @@ async fn persist_department_update(
     update: &repositories::departments::DepartmentUpdate,
 ) -> Result<(), ApiError> {
     let mut transaction = pool.begin().await.map_err(db_error)?;
+    ensure_no_cycle_in_tx(
+        &mut transaction,
+        actor.organization_id,
+        id,
+        previous_parent_id,
+        update.parent_id,
+    )
+    .await?;
     let updated =
         repositories::departments::update(&mut transaction, actor.organization_id, id, update)
             .await
@@ -211,6 +219,35 @@ async fn persist_department_update(
     .await
     .map_err(db_error)?;
     transaction.commit().await.map_err(db_error)?;
+    Ok(())
+}
+
+async fn ensure_no_cycle_in_tx(
+    transaction: &mut sqlx::PgConnection,
+    organization_id: i64,
+    id: i64,
+    previous_parent_id: Option<i64>,
+    requested_parent_id: Option<i64>,
+) -> Result<(), ApiError> {
+    let Some(parent_id) =
+        requested_parent_id.filter(|parent_id| previous_parent_id != Some(*parent_id))
+    else {
+        return Ok(());
+    };
+    repositories::departments::lock_organization(&mut *transaction, organization_id)
+        .await
+        .map_err(db_error)?;
+    if repositories::departments::parent_would_create_cycle(
+        &mut *transaction,
+        organization_id,
+        id,
+        parent_id,
+    )
+    .await
+    .map_err(db_error)?
+    {
+        return Err(ApiError::validation("上级部门不能是当前部门或其下级部门"));
+    }
     Ok(())
 }
 

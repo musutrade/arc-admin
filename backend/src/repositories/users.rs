@@ -2,7 +2,14 @@
 
 use crate::access::ActorContext;
 use crate::models::{UserRow, UserWithRolesRow};
-use sqlx::{AssertSqlSafe, PgConnection, PgPool, Row};
+use sqlx::{AssertSqlSafe, FromRow, PgConnection, PgExecutor, PgPool, Row};
+
+#[derive(Debug, FromRow)]
+pub struct UserAuthorityRow {
+    pub is_super_admin: bool,
+    pub data_scope: String,
+    pub permission_codes: Vec<String>,
+}
 
 const USER_COLUMNS: &str =
     "id, username, password_hash, display_name, email, status, organization_id, department_id, token_version, last_login_at, created_at";
@@ -76,11 +83,50 @@ pub async fn find_by_username(
     .await
 }
 
-pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<UserRow>, sqlx::Error> {
+pub async fn find_by_id<'e>(
+    executor: impl PgExecutor<'e>,
+    id: i64,
+) -> Result<Option<UserRow>, sqlx::Error> {
     sqlx::query_as::<_, UserRow>(AssertSqlSafe(format!(
         "SELECT {USER_COLUMNS} FROM users WHERE id = $1 AND deleted_at IS NULL"
     )))
     .bind(id)
+    .fetch_optional(executor)
+    .await
+}
+
+pub async fn authority_snapshot(
+    pool: &PgPool,
+    user_id: i64,
+) -> Result<Option<UserAuthorityRow>, sqlx::Error> {
+    sqlx::query_as::<_, UserAuthorityRow>(
+        "SELECT
+            COALESCE(bool_or(r.code = 'super_admin'), FALSE) AS is_super_admin,
+            CASE
+                WHEN COALESCE(bool_or(r.code = 'super_admin' OR r.data_scope = 'all'), FALSE)
+                    THEN 'all'
+                WHEN COALESCE(bool_or(r.data_scope = 'organization'), FALSE)
+                    THEN 'organization'
+                WHEN COALESCE(bool_or(r.data_scope = 'department_and_children'), FALSE)
+                    THEN 'department_and_children'
+                WHEN COALESCE(bool_or(r.data_scope = 'department'), FALSE)
+                    THEN 'department'
+                ELSE 'self'
+            END AS data_scope,
+            COALESCE(
+                array_agg(DISTINCT p.code ORDER BY p.code)
+                    FILTER (WHERE p.code IS NOT NULL),
+                ARRAY[]::text[]
+            ) AS permission_codes
+         FROM users u
+         LEFT JOIN user_roles ur ON ur.user_id = u.id
+         LEFT JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
+         LEFT JOIN role_permissions rp ON rp.role_id = r.id
+         LEFT JOIN permissions p ON p.id = rp.permission_id
+         WHERE u.id = $1 AND u.deleted_at IS NULL
+         GROUP BY u.id",
+    )
+    .bind(user_id)
     .fetch_optional(pool)
     .await
 }
@@ -184,7 +230,7 @@ pub async fn list(
         .bind(&params.status)
         .bind(&params.role)
         .bind(params.page_size)
-        .bind((params.page - 1) * params.page_size)
+        .bind((params.page - 1).saturating_mul(params.page_size))
         .fetch_all(pool)
         .await
 }
@@ -434,7 +480,7 @@ pub async fn role_names_by_user(pool: &PgPool, user_id: i64) -> Result<Vec<Strin
     sqlx::query_scalar::<_, String>(
         "SELECT r.name FROM roles r
          JOIN user_roles ur ON ur.role_id = r.id
-         WHERE ur.user_id = $1
+         WHERE ur.user_id = $1 AND r.is_active = TRUE
          ORDER BY r.id",
     )
     .bind(user_id)
@@ -442,10 +488,13 @@ pub async fn role_names_by_user(pool: &PgPool, user_id: i64) -> Result<Vec<Strin
     .await
 }
 
-pub async fn role_ids_by_user(pool: &PgPool, user_id: i64) -> Result<Vec<i64>, sqlx::Error> {
+pub async fn role_ids_by_user<'e>(
+    executor: impl PgExecutor<'e>,
+    user_id: i64,
+) -> Result<Vec<i64>, sqlx::Error> {
     sqlx::query_scalar("SELECT role_id FROM user_roles WHERE user_id = $1 ORDER BY role_id")
         .bind(user_id)
-        .fetch_all(pool)
+        .fetch_all(executor)
         .await
 }
 
@@ -458,12 +507,15 @@ pub async fn assign_roles(
         .bind(user_id)
         .execute(&mut *connection)
         .await?;
-    for role_id in role_ids {
-        sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)")
-            .bind(user_id)
-            .bind(role_id)
-            .execute(&mut *connection)
-            .await?;
+    if !role_ids.is_empty() {
+        sqlx::query(
+            "INSERT INTO user_roles (user_id, role_id)
+             SELECT $1, UNNEST($2::bigint[])",
+        )
+        .bind(user_id)
+        .bind(role_ids)
+        .execute(&mut *connection)
+        .await?;
     }
     Ok(())
 }

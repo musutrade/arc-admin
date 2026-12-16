@@ -144,10 +144,43 @@ describe('RolePermissionsPage', () => {
     permissionApi.getPermissionGroups.mockRejectedValueOnce(new HttpErrorResponse({ status: 500 }));
     await page.onEditPermissions(ROWS[0]);
     expect(snackBarOpen).toHaveBeenCalledWith(
+      '权限数据加载失败',
+      '关闭',
+      expect.objectContaining({ duration: 5000 }),
+    );
+    expect(dialogOpen).toHaveBeenCalledTimes(3);
+  });
+
+  it('reports save errors separately and guards onEditPermissions against concurrent re-entry', async () => {
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const snackBar = (page as unknown as { snackBar: MatSnackBar }).snackBar;
+    const snackBarOpen = vi.spyOn(snackBar, 'open').mockImplementation(() => null as never);
+    const dialogOpen = vi
+      .spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(['p1']) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '123456' }),
+      } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(undefined) } as never);
+
+    roleApi.assignRolePermissions.mockRejectedValueOnce(new HttpErrorResponse({ status: 500 }));
+    await page.onEditPermissions(ROWS[0]);
+    expect(snackBarOpen).toHaveBeenCalledWith(
       '权限保存失败',
       '关闭',
       expect.objectContaining({ duration: 5000 }),
     );
+
+    permissionApi.getPermissionGroups.mockClear();
+    let resolveGroups!: (groups: PermissionGroup[]) => void;
+    permissionApi.getPermissionGroups.mockImplementationOnce(
+      () => new Promise<PermissionGroup[]>((resolve) => (resolveGroups = resolve)),
+    );
+    const first = page.onEditPermissions(ROWS[0]);
+    const second = page.onEditPermissions(ROWS[0]);
+    expect(permissionApi.getPermissionGroups).toHaveBeenCalledTimes(1);
+    resolveGroups(GROUPS);
+    await Promise.all([first, second]);
     expect(dialogOpen).toHaveBeenCalledTimes(3);
   });
 

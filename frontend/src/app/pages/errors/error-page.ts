@@ -1,6 +1,8 @@
 import { Component, inject } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, Router } from '@angular/router';
+import { defaultLandingRoute } from '../../app.navigation';
+import { AuthService } from '../../core/auth.service';
 
 type ErrorStatus = 403 | 404 | 500;
 
@@ -13,11 +15,14 @@ type ErrorStatus = 403 | 404 | 500;
 export class ErrorPage {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
 
   readonly status = this.readStatus(this.route.snapshot.data['status']);
 
   goHome(): void {
-    this.router.navigate(['/permissions']);
+    void this.router.navigate([
+      defaultLandingRoute((permissions) => this.auth.hasAllPermissions(permissions)),
+    ]);
   }
 
   goBack(): void {

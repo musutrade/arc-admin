@@ -64,4 +64,19 @@ describe('RoleEditorDialog', () => {
       expect.objectContaining({ icon: 'fact_check', dataScope: 'self', isActive: true }),
     );
   });
+
+  it('hides status field in create mode, shows it in edit mode, and renders validation errors', async () => {
+    await createDialog(null);
+    expect(fixture.nativeElement.querySelector('form')?.noValidate).toBe(true);
+    expect(fixture.nativeElement.querySelector('#role-active')).toBeNull();
+
+    dialog.roleModel.update((current) => ({ ...current, name: '', category: '' }));
+    dialog.submit();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('请输入不超过 128 个字符的角色名称。');
+    expect(fixture.nativeElement.textContent).toContain('请输入角色分类。');
+
+    await createDialog({ code: 'viewer', name: '只读', category: '通用', isActive: true } as Role);
+    expect(fixture.nativeElement.querySelector('#role-active')).not.toBeNull();
+  });
 });

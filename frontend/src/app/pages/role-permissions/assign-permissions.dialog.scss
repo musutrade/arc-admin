@@ -191,11 +191,13 @@
 .perm-item {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
   padding: 8px;
   border-radius: var(--ui-radius-lg);
-  cursor: pointer;
   transition: background-color var(--ui-duration-fast) var(--ui-ease-standard);
+
+  mat-checkbox {
+    width: 100%;
+  }
 
   &:hover {
     background: var(--mat-sys-surface-container-low);

@@ -64,7 +64,7 @@ export class SecurityPage {
         this.status.set(
           await this.auth.registerPasskey(model.name, model.currentPassword, model.totpCode),
         );
-        this.registrationModel.set({ name: '', currentPassword: '', totpCode: '' });
+        this.registrationForm().reset({ name: '', currentPassword: '', totpCode: '' });
         this.message.set('通行密钥已添加');
       });
     });

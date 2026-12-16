@@ -1,4 +1,4 @@
-<form class="editor-dialog" (submit)="submit(); $event.preventDefault()">
+<form class="editor-dialog" (submit)="submit(); $event.preventDefault()" novalidate>
   <div class="dialog-title-row">
     <mat-icon>{{ data.department ? 'edit' : 'account_tree' }}</mat-icon>
     <h2>{{ data.department ? '编辑部门' : '新建部门' }}</h2>

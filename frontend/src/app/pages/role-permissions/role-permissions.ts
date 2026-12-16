@@ -9,8 +9,8 @@ import { RoleApiService } from '../../core/api/role-api.service';
 import { apiErrorMessage } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
 import { ModuleUnlockService } from '../../core/module-unlock.service';
-import { RolePermissionRow } from '../../core/models';
-import { StepUpDialog } from '../../core/step-up.dialog';
+import { PermissionGroup, RolePermissionRow } from '../../core/models';
+import { StepUpCredentials, StepUpDialog } from '../../core/step-up.dialog';
 import { AssignPermissionsDialog } from './assign-permissions.dialog';
 import { RoleEditorDialog, RoleEditorResult } from '../roles/role-editor.dialog';
 
@@ -65,39 +65,79 @@ export class RolePermissionsPage implements OnInit {
   }
 
   async onEditPermissions(row: RolePermissionRow): Promise<void> {
+    const dialogData = await this.loadPermissionDialogData(row.roleId);
+    if (!dialogData) {
+      return;
+    }
+    const permissionIds = await this.openAssignPermissionsDialog(row, dialogData);
+    if (!permissionIds) {
+      return;
+    }
+    const credentials = await this.requestStepUpCredentials();
+    if (!credentials) {
+      return;
+    }
+    await this.saveRolePermissions(row, permissionIds, credentials);
+  }
+
+  private async loadPermissionDialogData(
+    roleId: string,
+  ): Promise<{ groups: PermissionGroup[]; assigned: string[] } | null> {
+    if (this.busy()) {
+      return null;
+    }
+    this.busy.set(true);
     try {
       const [groups, assigned] = await Promise.all([
         this.permissionApi.getPermissionGroups(),
-        this.roleApi.getAssignedPermissionIds(row.roleId),
+        this.roleApi.getAssignedPermissionIds(roleId),
       ]);
-      const permissionIds: string[] | undefined = await firstValueFrom(
-        this.dialog
-          .open(AssignPermissionsDialog, {
-            width: '960px',
-            maxWidth: 'calc(100vw - 32px)',
-            maxHeight: 'calc(100dvh - 32px)',
-            panelClass: 'assign-dialog-panel',
-            data: { role: row, groups, assigned },
-          })
-          .afterClosed(),
-      );
-      if (!permissionIds) {
-        return;
-      }
-      const credentials = await firstValueFrom(
-        this.dialog
-          .open(StepUpDialog, {
-            data: {
-              title: '权限变更需要再认证',
-              message: '更新角色权限前，请验证当前管理员身份。',
-            },
-          })
-          .afterClosed(),
-      );
-      if (!credentials) {
-        return;
-      }
-      this.busy.set(true);
+      return { groups, assigned };
+    } catch (error) {
+      this.snackBar.open(apiErrorMessage(error, '权限数据加载失败'), '关闭', { duration: 5000 });
+      return null;
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private openAssignPermissionsDialog(
+    row: RolePermissionRow,
+    dialogData: { groups: PermissionGroup[]; assigned: string[] },
+  ): Promise<string[] | undefined> {
+    return firstValueFrom(
+      this.dialog
+        .open(AssignPermissionsDialog, {
+          width: '960px',
+          maxWidth: 'calc(100vw - 32px)',
+          maxHeight: 'calc(100dvh - 32px)',
+          panelClass: 'assign-dialog-panel',
+          data: { role: row, groups: dialogData.groups, assigned: dialogData.assigned },
+        })
+        .afterClosed(),
+    );
+  }
+
+  private requestStepUpCredentials(): Promise<StepUpCredentials | undefined> {
+    return firstValueFrom(
+      this.dialog
+        .open(StepUpDialog, {
+          data: {
+            title: '权限变更需要再认证',
+            message: '更新角色权限前，请验证当前管理员身份。',
+          },
+        })
+        .afterClosed(),
+    );
+  }
+
+  private async saveRolePermissions(
+    row: RolePermissionRow,
+    permissionIds: string[],
+    credentials: StepUpCredentials,
+  ): Promise<void> {
+    this.busy.set(true);
+    try {
       const stepUpToken = await this.auth.issueStepUp(
         'roles.permissions.write',
         credentials.currentPassword,

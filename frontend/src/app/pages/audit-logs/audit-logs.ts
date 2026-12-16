@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { Clipboard } from '@angular/cdk/clipboard';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { AuditLogApiService } from '../../core/api/audit-log-api.service';
@@ -47,7 +47,9 @@ const ACTION_OPTIONS = Object.entries(ACTION_LABELS).map(([value, label]) => ({ 
 export class AuditLogs implements OnInit {
   private readonly auditLogApi = inject(AuditLogApiService);
   private readonly clipboard = inject(Clipboard);
+  private readonly destroyRef = inject(DestroyRef);
   private requestSequence = 0;
+  private copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   readonly logs = signal<AuditLogResponse[]>([]);
   readonly loading = signal(true);
@@ -62,6 +64,10 @@ export class AuditLogs implements OnInit {
   readonly totalPages = computed(() => Math.max(1, Math.ceil(this.total() / this.pageSize)));
   readonly actionOptions = ACTION_OPTIONS;
   private readonly pageCursors = new Map<number, string | undefined>([[1, undefined]]);
+
+  constructor() {
+    this.destroyRef.onDestroy(() => this.clearCopyTimer());
+  }
 
   ngOnInit(): void {
     void this.load();
@@ -122,12 +128,21 @@ export class AuditLogs implements OnInit {
     if (!this.clipboard.copy(traceId)) {
       return;
     }
+    this.clearCopyTimer();
     this.copiedTraceId.set(traceId);
-    window.setTimeout(() => {
+    this.copyTimer = setTimeout(() => {
+      this.copyTimer = undefined;
       if (this.copiedTraceId() === traceId) {
         this.copiedTraceId.set(null);
       }
     }, 2000);
+  }
+
+  private clearCopyTimer(): void {
+    if (this.copyTimer !== undefined) {
+      clearTimeout(this.copyTimer);
+      this.copyTimer = undefined;
+    }
   }
 
   private async load(): Promise<void> {
