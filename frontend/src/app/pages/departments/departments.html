@@ -86,13 +86,24 @@
                         type="button"
                         class="tree-toggle"
                         (click)="toggle(department)"
+                        [disabled]="isFiltering()"
+                        [attr.aria-expanded]="isFiltering() || !collapsed().has(department.id)"
                         [attr.aria-label]="
-                          (collapsed().has(department.id) ? '展开 ' : '收起 ') + department.name
+                          (isFiltering() || !collapsed().has(department.id) ? '收起 ' : '展开 ') +
+                          department.name
                         "
-                        [title]="collapsed().has(department.id) ? '展开下级部门' : '收起下级部门'"
+                        [title]="
+                          isFiltering()
+                            ? '筛选期间已展开匹配路径'
+                            : collapsed().has(department.id)
+                              ? '展开下级部门'
+                              : '收起下级部门'
+                        "
                       >
                         <mat-icon>{{
-                          collapsed().has(department.id) ? 'chevron_right' : 'expand_more'
+                          isFiltering() || !collapsed().has(department.id)
+                            ? 'expand_more'
+                            : 'chevron_right'
                         }}</mat-icon>
                       </button>
                     } @else {

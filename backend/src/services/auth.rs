@@ -48,6 +48,7 @@ pub struct LoginContext {
     pub account: String,
     pub source_ip: String,
     pub account_ip: String,
+    pub token_version: i64,
 }
 
 impl LoginThrottleKeys {
@@ -86,6 +87,7 @@ pub async fn login(
             account: throttle_keys.account.clone(),
             source_ip: throttle_keys.source_ip.clone(),
             account_ip: throttle_keys.account_ip.clone(),
+            token_version: row.token_version,
         },
     )
     .await?
@@ -465,11 +467,12 @@ pub async fn me(pool: &PgPool, user_id: i64) -> Result<UserResponse, ApiError> {
 
 pub async fn change_password(
     pool: &PgPool,
+    config: &AuthSessionConfig,
     user_id: i64,
     req: &ChangePasswordRequest,
 ) -> Result<(), ApiError> {
     validate_password_change(req)?;
-    verify_current_password(pool, user_id, &req.current_password).await?;
+    verify_current_password(pool, config, user_id, &req.current_password).await?;
     let password_hash = hash_password_async(&req.new_password).await?;
     persist_password_change(pool, user_id, &password_hash).await
 }
@@ -516,6 +519,15 @@ async fn revoke_and_record_password_change(
     transaction: &mut PgConnection,
     user_id: i64,
 ) -> Result<u64, ApiError> {
+    repositories::auth_sessions::clear_login_failures(
+        &mut *transaction,
+        &reauth_throttle_key(user_id),
+    )
+    .await
+    .map_err(db_error)?;
+    repositories::mfa::consume_login_challenges_for_user(&mut *transaction, user_id)
+        .await
+        .map_err(db_error)?;
     let revoked_sessions =
         repositories::auth_sessions::revoke_all_for_user(&mut *transaction, user_id)
             .await
@@ -531,11 +543,85 @@ async fn revoke_and_record_password_change(
     Ok(revoked_sessions)
 }
 
+pub(crate) fn reauth_throttle_key(user_id: i64) -> String {
+    auth::token_hash(&format!("reauth:{user_id}"))
+}
+
+pub(crate) async fn ensure_reauth_not_locked(pool: &PgPool, user_id: i64) -> Result<(), ApiError> {
+    let key = reauth_throttle_key(user_id);
+    if let Some(locked_until) = repositories::auth_sessions::locked_until(pool, &key)
+        .await
+        .map_err(db_error)?
+    {
+        return Err(rate_limited_until(locked_until));
+    }
+    Ok(())
+}
+
+pub(crate) async fn reject_reauth_failure(
+    pool: &PgPool,
+    config: &AuthSessionConfig,
+    user_id: i64,
+    factor: &str,
+    fallback_error: ApiError,
+) -> Result<(), ApiError> {
+    let key = reauth_throttle_key(user_id);
+    let mut transaction = pool.begin().await.map_err(db_error)?;
+    let locked_until = repositories::auth_sessions::record_login_failure(
+        &mut transaction,
+        &key,
+        config.login_max_failures,
+        config.login_failure_window_secs,
+        config.login_lockout_secs,
+    )
+    .await
+    .map_err(db_error)?;
+    repositories::audit_logs::record(
+        &mut transaction,
+        Some(user_id),
+        "auth.reauth.failure",
+        "user",
+        Some(user_id),
+        json!({
+            "factor": factor,
+            "locked": locked_until.is_some(),
+        }),
+    )
+    .await
+    .map_err(db_error)?;
+    transaction.commit().await.map_err(db_error)?;
+    if let Some(locked_until) = locked_until {
+        return Err(rate_limited_until(locked_until));
+    }
+    Err(fallback_error)
+}
+
+pub(crate) async fn clear_reauth_failures(pool: &PgPool, user_id: i64) -> Result<(), ApiError> {
+    let key = reauth_throttle_key(user_id);
+    let mut transaction = pool.begin().await.map_err(db_error)?;
+    repositories::auth_sessions::clear_login_failures(&mut transaction, &key)
+        .await
+        .map_err(db_error)?;
+    transaction.commit().await.map_err(db_error)
+}
+
 pub async fn verify_current_password(
     pool: &PgPool,
+    config: &AuthSessionConfig,
     user_id: i64,
     password: &str,
 ) -> Result<(), ApiError> {
+    ensure_reauth_not_locked(pool, user_id).await?;
+    if password.chars().count() > MAX_PASSWORD_LENGTH {
+        return reject_reauth_failure(
+            pool,
+            config,
+            user_id,
+            "password",
+            ApiError::validation("当前密码不正确"),
+        )
+        .await;
+    }
     let row = repositories::users::find_by_id(pool, user_id)
         .await
         .map_err(db_error)?
@@ -544,7 +630,14 @@ pub async fn verify_current_password(
     if password_matches {
         Ok(())
     } else {
-        Err(ApiError::validation("当前密码不正确"))
+        reject_reauth_failure(
+            pool,
+            config,
+            user_id,
+            "password",
+            ApiError::validation("当前密码不正确"),
+        )
+        .await
     }
 }
 
@@ -709,6 +802,9 @@ async fn finalize_bootstrap_user(
     role_id: i64,
 ) -> Result<(), ApiError> {
     repositories::users::assign_roles(&mut *transaction, user_id, &[role_id])
+        .await
+        .map_err(db_error)?;
+    repositories::mfa::consume_login_challenges_for_user(&mut *transaction, user_id)
         .await
         .map_err(db_error)?;
     let revoked_sessions =

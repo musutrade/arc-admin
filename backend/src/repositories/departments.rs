@@ -2,7 +2,7 @@
 
 use crate::access::ActorContext;
 use crate::models::DepartmentRow;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 
 pub(crate) struct NewDepartment {
     pub(crate) parent_id: i64,
@@ -38,12 +38,15 @@ pub async fn list(pool: &PgPool, actor: &ActorContext) -> Result<Vec<DepartmentR
              JOIN visible_departments parent ON child.parent_id = parent.id
              WHERE child.organization_id = $2
                AND $1 IN ('all', 'organization', 'department_and_children')
+               AND NOT (child.id = ANY(parent.tree_path))
          )
          SELECT d.id, d.organization_id, d.parent_id, d.code, d.name, d.status, d.depth,
                 (SELECT count(*) FROM users u
-                 WHERE u.department_id = d.id AND u.deleted_at IS NULL) AS member_count,
+                 WHERE u.organization_id = d.organization_id
+                   AND u.department_id = d.id AND u.deleted_at IS NULL) AS member_count,
                 (SELECT count(*) FROM departments child
-                 WHERE child.parent_id = d.id) AS child_count,
+                 WHERE child.organization_id = d.organization_id
+                   AND child.parent_id = d.id) AS child_count,
                 d.created_at, d.updated_at
          FROM visible_departments d
          ORDER BY d.tree_path",
@@ -63,7 +66,8 @@ pub async fn find_by_id(
     sqlx::query_as::<_, DepartmentRow>(
         "WITH RECURSIVE visible_departments AS (
              SELECT d.id, d.organization_id, d.parent_id, d.code, d.name, d.status,
-                    d.created_at, d.updated_at, 0::integer AS depth
+                    d.created_at, d.updated_at, 0::integer AS depth,
+                    ARRAY[d.id]::bigint[] AS tree_path
              FROM departments d
              WHERE d.organization_id = $2
                AND (
@@ -72,17 +76,21 @@ pub async fn find_by_id(
                )
              UNION ALL
              SELECT child.id, child.organization_id, child.parent_id, child.code, child.name,
-                    child.status, child.created_at, child.updated_at, parent.depth + 1
+                    child.status, child.created_at, child.updated_at, parent.depth + 1,
+                    parent.tree_path || child.id
              FROM departments child
              JOIN visible_departments parent ON child.parent_id = parent.id
              WHERE child.organization_id = $2
                AND $1 IN ('all', 'organization', 'department_and_children')
+               AND NOT (child.id = ANY(parent.tree_path))
          )
          SELECT d.id, d.organization_id, d.parent_id, d.code, d.name, d.status, d.depth,
                 (SELECT count(*) FROM users u
-                 WHERE u.department_id = d.id AND u.deleted_at IS NULL) AS member_count,
+                 WHERE u.organization_id = d.organization_id
+                   AND u.department_id = d.id AND u.deleted_at IS NULL) AS member_count,
                 (SELECT count(*) FROM departments child
-                 WHERE child.parent_id = d.id) AS child_count,
+                 WHERE child.organization_id = d.organization_id
+                   AND child.parent_id = d.id) AS child_count,
                 d.created_at, d.updated_at
          FROM visible_departments d
          WHERE d.id = $4",
@@ -115,27 +123,41 @@ pub async fn code_exists(
     .await
 }
 
-pub async fn parent_would_create_cycle(
-    pool: &PgPool,
+pub async fn lock_organization(
+    connection: &mut PgConnection,
+    organization_id: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query_scalar::<_, i64>("SELECT id FROM organizations WHERE id = $1 FOR UPDATE")
+        .bind(organization_id)
+        .fetch_optional(connection)
+        .await?;
+    Ok(())
+}
+
+pub async fn parent_would_create_cycle<'e>(
+    executor: impl PgExecutor<'e>,
     organization_id: i64,
     department_id: i64,
     parent_id: i64,
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         "WITH RECURSIVE descendants AS (
-             SELECT id FROM departments
+             SELECT id, ARRAY[id]::bigint[] AS tree_path
+             FROM departments
              WHERE id = $2 AND organization_id = $1
              UNION ALL
-             SELECT child.id FROM departments child
+             SELECT child.id, parent.tree_path || child.id
+             FROM departments child
              JOIN descendants parent ON child.parent_id = parent.id
              WHERE child.organization_id = $1
+               AND NOT (child.id = ANY(parent.tree_path))
          )
          SELECT EXISTS(SELECT 1 FROM descendants WHERE id = $3)",
     )
     .bind(organization_id)
     .bind(department_id)
     .bind(parent_id)
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await
 }
 

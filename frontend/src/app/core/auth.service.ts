@@ -51,14 +51,15 @@ export class AuthService {
   private readonly userState = signal<UserResponse | null>(null);
   private readonly permissionState = signal<ReadonlySet<string>>(new Set());
   private readonly mfaStatusState = signal<MfaStatusResponse | null>(null);
+  private readonly sessionEpochState = signal(0);
   private sessionCheck: Promise<boolean> | null = null;
   private permissionCheck: Promise<void> | null = null;
-  private permissionEpoch = 0;
   private mfaStatusCheck: Promise<MfaStatusResponse> | null = null;
 
   readonly currentUser = this.userState.asReadonly();
   readonly permissions = this.permissionState.asReadonly();
   readonly mfaStatus = this.mfaStatusState.asReadonly();
+  readonly sessionEpoch = this.sessionEpochState.asReadonly();
 
   async login(username: string, password: string, remember: boolean): Promise<LoginResponse> {
     const response = await this.api.invoke(loginRequest, {
@@ -101,8 +102,11 @@ export class AuthService {
   }
 
   async getMfaStatus(): Promise<MfaStatusResponse> {
+    const epoch = this.sessionEpochState();
     const status = await this.api.invoke(getCurrentUserMfaStatus);
-    this.mfaStatusState.set(status);
+    if (epoch === this.sessionEpochState()) {
+      this.mfaStatusState.set(status);
+    }
     return status;
   }
 
@@ -112,9 +116,12 @@ export class AuthService {
       return Promise.resolve(cached);
     }
     if (!this.mfaStatusCheck) {
-      this.mfaStatusCheck = this.getMfaStatus().finally(() => {
-        this.mfaStatusCheck = null;
+      const request = this.getMfaStatus().finally(() => {
+        if (this.mfaStatusCheck === request) {
+          this.mfaStatusCheck = null;
+        }
       });
+      this.mfaStatusCheck = request;
     }
     return this.mfaStatusCheck;
   }
@@ -156,6 +163,11 @@ export class AuthService {
     if (response.status !== 'authenticated' || !response.user) {
       throw new Error('认证流程尚未完成');
     }
+    this.sessionEpochState.update((epoch) => epoch + 1);
+    this.sessionCheck = null;
+    this.permissionCheck = null;
+    this.mfaStatusState.set(null);
+    this.mfaStatusCheck = null;
     this.userState.set(response.user);
     try {
       await this.loadPermissions();
@@ -167,32 +179,49 @@ export class AuthService {
 
   ensureSession(): Promise<boolean> {
     if (this.userState()) {
-      return this.refreshPermissions()
-        .then(() => true)
-        .catch(() => {
-          this.clearSession();
-          return false;
-        });
+      return this.verifyActiveSession();
     }
     if (!this.sessionCheck) {
-      this.sessionCheck = Promise.all([
-        this.api.invoke(getCurrentUser),
-        this.api.invoke(getCurrentUserPermissions),
-      ])
-        .then(([user, permissions]) => {
-          this.userState.set(user);
-          this.permissionState.set(new Set(permissions.codes));
-          return true;
-        })
-        .catch(() => {
-          this.clearSession();
-          return false;
-        })
-        .finally(() => {
+      const request = this.fetchSession().finally(() => {
+        if (this.sessionCheck === request) {
           this.sessionCheck = null;
-        });
+        }
+      });
+      this.sessionCheck = request;
     }
     return this.sessionCheck;
+  }
+
+  private verifyActiveSession(): Promise<boolean> {
+    const epoch = this.sessionEpochState();
+    return this.refreshPermissions()
+      .then(() => epoch === this.sessionEpochState())
+      .catch(() => this.handleSessionFailure(epoch));
+  }
+
+  private async fetchSession(): Promise<boolean> {
+    const epoch = this.sessionEpochState();
+    try {
+      const [user, permissions] = await Promise.all([
+        this.api.invoke(getCurrentUser),
+        this.api.invoke(getCurrentUserPermissions),
+      ]);
+      if (epoch !== this.sessionEpochState()) {
+        return false;
+      }
+      this.userState.set(user);
+      this.permissionState.set(new Set(permissions.codes));
+      return true;
+    } catch {
+      return this.handleSessionFailure(epoch);
+    }
+  }
+
+  private handleSessionFailure(epoch: number): false {
+    if (epoch === this.sessionEpochState()) {
+      this.clearSession();
+    }
+    return false;
   }
 
   hasPermission(code: string): boolean {
@@ -244,10 +273,14 @@ export class AuthService {
   }
 
   async refreshSession(): Promise<void> {
+    const epoch = this.sessionEpochState();
     const [user, permissions] = await Promise.all([
       this.api.invoke(getCurrentUser),
       this.api.invoke(getCurrentUserPermissions),
     ]);
+    if (epoch !== this.sessionEpochState()) {
+      return;
+    }
     this.userState.set(user);
     this.permissionState.set(new Set(permissions.codes));
   }
@@ -266,11 +299,11 @@ export class AuthService {
 
   refreshPermissions(): Promise<void> {
     if (!this.permissionCheck) {
-      const epoch = this.permissionEpoch;
+      const epoch = this.sessionEpochState();
       const request = this.api
         .invoke(getCurrentUserPermissions)
         .then((response) => {
-          if (epoch === this.permissionEpoch) {
+          if (epoch === this.sessionEpochState()) {
             this.permissionState.set(new Set(response.codes));
           }
         })
@@ -289,7 +322,8 @@ export class AuthService {
   }
 
   private clearSession(): void {
-    this.permissionEpoch += 1;
+    this.sessionEpochState.update((epoch) => epoch + 1);
+    this.sessionCheck = null;
     this.permissionCheck = null;
     this.userState.set(null);
     this.permissionState.set(new Set());

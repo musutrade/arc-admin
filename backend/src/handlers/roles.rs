@@ -112,7 +112,7 @@ pub async fn delete(
         services::step_up::ROLES_DELETE_SCOPE,
     )
     .await?;
-    services::roles::delete(&state.pool, Some(auth.user_id), id).await?;
+    services::roles::delete(&state.pool, Some(auth.user_id), auth.data_scope, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -141,6 +141,7 @@ pub async fn put_permissions(
         services::step_up::ROLES_PERMISSIONS_SCOPE,
     )
     .await?;
-    services::roles::assign_permissions(&state.pool, Some(auth.user_id), id, &req).await?;
+    services::roles::assign_permissions(&state.pool, Some(auth.user_id), auth.data_scope, id, &req)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }

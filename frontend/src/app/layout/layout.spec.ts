@@ -111,6 +111,21 @@ describe('LayoutComponent', () => {
     expect(component.isGroupExpanded(userGroup.id)).toBe(true);
   });
 
+  it('sets aria-expanded to false on navigation groups while sidebar is collapsed', async () => {
+    const groupButton = fixture.nativeElement.querySelector(
+      '.nav-group .nav-item',
+    ) as HTMLButtonElement;
+    expect(groupButton.getAttribute('aria-expanded')).toBe('true');
+
+    component.toggleSidebar();
+    await fixture.whenStable();
+    expect(groupButton.getAttribute('aria-expanded')).toBe('false');
+
+    component.toggleSidebar();
+    await fixture.whenStable();
+    expect(groupButton.getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('opens and closes mobile navigation with optional focus restoration', () => {
     const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
       cb(0);

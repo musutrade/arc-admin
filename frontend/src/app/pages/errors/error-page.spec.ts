@@ -2,24 +2,42 @@ import { Component, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { AuthService } from '../../core/auth.service';
 import { ErrorPage } from './error-page';
 
 @Component({ template: '' })
 class PermissionsStub {}
 
+@Component({ template: '' })
+class UsersStub {}
+
+@Component({ template: '' })
+class SecurityStub {}
+
 describe('ErrorPage', () => {
   let harness: RouterTestingHarness;
+  let granted: ReadonlySet<string>;
 
   beforeEach(async () => {
+    granted = new Set(['permission:directory:read']);
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
+        {
+          provide: AuthService,
+          useValue: {
+            hasAllPermissions: (codes: readonly string[]) =>
+              codes.every((code) => granted.has(code)),
+          },
+        },
         provideRouter([
           { path: '403', component: ErrorPage, data: { status: 403 } },
           { path: '404', component: ErrorPage, data: { status: 404 } },
           { path: '500', component: ErrorPage, data: { status: 500 } },
           { path: 'error', component: ErrorPage },
           { path: 'permissions', component: PermissionsStub },
+          { path: 'users', component: UsersStub },
+          { path: 'security', component: SecurityStub },
         ]),
       ],
     });
@@ -52,5 +70,19 @@ describe('ErrorPage', () => {
     await harness.fixture.whenStable();
 
     expect(TestBed.inject(Router).url).toBe('/permissions');
+  });
+
+  it('navigates to an accessible route or security when lacking permission directory access', async () => {
+    granted = new Set(['user:directory:read']);
+    await harness.navigateByUrl('/403', ErrorPage);
+    harness.routeNativeElement?.querySelector<HTMLButtonElement>('.btn-primary')?.click();
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/users');
+
+    granted = new Set();
+    await harness.navigateByUrl('/403', ErrorPage);
+    harness.routeNativeElement?.querySelector<HTMLButtonElement>('.btn-primary')?.click();
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/security');
   });
 });

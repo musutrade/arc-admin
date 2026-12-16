@@ -308,4 +308,23 @@ describe('RolesPage', () => {
       expect.objectContaining({ duration: 5000 }),
     );
   });
+
+  it('prevents concurrent re-entry when loading permission data for a role', async () => {
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const dialogOpen = vi
+      .spyOn(dialog, 'open')
+      .mockReturnValue({ afterClosed: () => of(undefined) } as never);
+
+    let resolveGroups!: (groups: PermissionGroup[]) => void;
+    permissionApi.getPermissionGroups.mockImplementationOnce(
+      () => new Promise<PermissionGroup[]>((resolve) => (resolveGroups = resolve)),
+    );
+
+    const first = page.onEditPermissions(ROLES[0]);
+    const second = page.onEditPermissions(ROLES[0]);
+    expect(permissionApi.getPermissionGroups).toHaveBeenCalledTimes(1);
+    resolveGroups(GROUPS);
+    await Promise.all([first, second]);
+    expect(dialogOpen).toHaveBeenCalledTimes(1);
+  });
 });

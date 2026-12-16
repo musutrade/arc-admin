@@ -14,6 +14,7 @@ export class ModuleUnlockService {
   private readonly snackBar = inject(MatSnackBar);
   private readonly expiresAt = new Map<ModuleUnlockScopeSchema, number>();
   private userId: number | undefined;
+  private sessionEpoch: number | undefined;
 
   async ensure(module: ModuleUnlockScopeSchema, moduleLabel: string): Promise<boolean> {
     this.resetForCurrentUser();
@@ -60,9 +61,11 @@ export class ModuleUnlockService {
 
   private resetForCurrentUser(): void {
     const currentUserId = this.auth.currentUser()?.id;
-    if (currentUserId !== this.userId) {
+    const currentEpoch = this.auth.sessionEpoch();
+    if (currentUserId !== this.userId || currentEpoch !== this.sessionEpoch) {
       this.expiresAt.clear();
       this.userId = currentUserId;
+      this.sessionEpoch = currentEpoch;
     }
   }
 

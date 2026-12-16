@@ -6,6 +6,7 @@ import {
   form,
   maxLength,
   minLength,
+  pattern,
   required,
   submit,
   validate,
@@ -51,7 +52,7 @@ export class UserEditorDialog {
     password: '',
     displayName: this.data.user?.name ?? '',
     email: this.data.user?.email ?? '',
-    departmentId: String(this.data.user?.departmentId ?? this.data.defaultDepartmentId ?? 0),
+    departmentId: String(this.defaultDepartmentId()),
     status: this.data.user?.status ?? ('active' as UserStatus),
     roleIds: this.data.roles
       .filter((role) => this.data.user?.roles.includes(role.name))
@@ -65,6 +66,7 @@ export class UserEditorDialog {
     required(path.username);
     minLength(path.username, 3);
     maxLength(path.username, 64);
+    pattern(path.username, /^[A-Za-z0-9_-]{3,64}$/);
 
     if (!this.data.user) {
       required(path.password);
@@ -104,5 +106,14 @@ export class UserEditorDialog {
         departmentId: Number(value.departmentId),
       } satisfies UserEditorResult);
     });
+  }
+
+  private defaultDepartmentId(): number {
+    return (
+      this.data.user?.departmentId ??
+      this.data.defaultDepartmentId ??
+      this.data.departments.find((department) => department.status === 'active')?.id ??
+      0
+    );
   }
 }

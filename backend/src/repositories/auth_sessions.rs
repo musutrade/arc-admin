@@ -177,14 +177,22 @@ pub async fn enforce_user_limit(
 pub async fn prune(connection: &mut PgConnection) -> Result<u64, sqlx::Error> {
     let sessions = sqlx::query(
         "DELETE FROM auth_sessions
-         WHERE expires_at < now() - interval '7 days'
-            OR revoked_at < now() - interval '7 days'",
+         WHERE id IN (
+             SELECT id FROM auth_sessions
+             WHERE expires_at < now() - interval '7 days'
+                OR revoked_at < now() - interval '7 days'
+             LIMIT 500
+         )",
     )
     .execute(&mut *connection)
     .await?;
     let attempts = sqlx::query(
         "DELETE FROM auth_login_attempts
-         WHERE updated_at < now() - interval '30 days'",
+         WHERE identifier_hash IN (
+             SELECT identifier_hash FROM auth_login_attempts
+             WHERE updated_at < now() - interval '30 days'
+             LIMIT 500
+         )",
     )
     .execute(&mut *connection)
     .await?;
@@ -216,7 +224,16 @@ pub async fn record_login_failure(
     sqlx::query_scalar(
         "INSERT INTO auth_login_attempts AS attempts
              (identifier_hash, failure_count, window_started_at, locked_until, updated_at)
-         VALUES ($1, 1, now(), NULL, now())
+         VALUES (
+             $1,
+             1,
+             now(),
+             CASE
+                 WHEN 1 >= $3 THEN now() + $4::double precision * interval '1 second'
+                 ELSE NULL
+             END,
+             now()
+         )
          ON CONFLICT (identifier_hash) DO UPDATE
          SET failure_count = CASE
                  WHEN attempts.window_started_at <= now() - $2::double precision * interval '1 second'

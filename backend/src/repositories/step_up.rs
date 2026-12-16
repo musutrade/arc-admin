@@ -55,8 +55,12 @@ pub async fn consume(
 pub async fn prune(connection: &mut PgConnection) -> Result<u64, sqlx::Error> {
     let result = sqlx::query(
         "DELETE FROM auth_step_up_tokens
-         WHERE expires_at < now() - interval '1 day'
-            OR consumed_at < now() - interval '1 day'",
+         WHERE id IN (
+             SELECT id FROM auth_step_up_tokens
+             WHERE expires_at < now() - interval '1 day'
+                OR consumed_at < now() - interval '1 day'
+             LIMIT 500
+         )",
     )
     .execute(connection)
     .await?;

@@ -2,6 +2,7 @@
 
 use crate::auth::CSRF_HEADER;
 use crate::db::{DatabasePoolConfig, DatabasePoolConfigValues};
+use crate::services::step_up::STEP_UP_HEADER;
 use crate::telemetry::REQUEST_ID_HEADER;
 use anyhow::{bail, Context};
 use axum::http::header::CONTENT_TYPE;
@@ -196,7 +197,7 @@ impl AppConfig {
                 Method::DELETE,
                 Method::OPTIONS,
             ])
-            .allow_headers([CONTENT_TYPE, CSRF_HEADER, REQUEST_ID_HEADER])
+            .allow_headers([CONTENT_TYPE, CSRF_HEADER, REQUEST_ID_HEADER, STEP_UP_HEADER])
             .expose_headers([REQUEST_ID_HEADER])
             .allow_credentials(true)
     }
@@ -441,6 +442,7 @@ fn parse_mfa_settings(
     let mfa_encryption_key =
         parse_mfa_encryption_key(environment, values.mfa_encryption_key.clone())?;
     let (webauthn_rp_id, webauthn_rp_origin, webauthn_rp_name) = parse_webauthn_settings(
+        environment,
         values.webauthn_rp_id.clone(),
         values.webauthn_rp_origin.clone(),
         values.webauthn_rp_name.clone(),
@@ -473,17 +475,55 @@ fn parse_mfa_encryption_key(
 }
 
 fn parse_webauthn_settings(
+    environment: AppEnvironment,
     rp_id: Option<String>,
     rp_origin: Option<String>,
     rp_name: Option<String>,
 ) -> anyhow::Result<(String, String, String)> {
-    let rp_id = rp_id.unwrap_or_else(default_rp_id);
-    let rp_origin = rp_origin.unwrap_or_else(default_rp_origin);
+    let rp_id = resolve_webauthn_rp_id(environment, rp_id)?;
+    let rp_origin = resolve_webauthn_rp_origin(environment, rp_origin)?;
     let rp_name = rp_name.unwrap_or_else(default_rp_name);
-    if rp_id.is_empty() || rp_origin.is_empty() || rp_name.is_empty() {
-        bail!("WEBAUTHN_RP_ID, WEBAUTHN_RP_ORIGIN and WEBAUTHN_RP_NAME must not be empty");
+    if rp_name.trim().is_empty() {
+        bail!("WEBAUTHN_RP_NAME must not be empty");
     }
     Ok((rp_id, rp_origin, rp_name))
+}
+
+fn resolve_webauthn_rp_id(
+    environment: AppEnvironment,
+    value: Option<String>,
+) -> anyhow::Result<String> {
+    let rp_id = match value {
+        Some(raw) => raw.trim().to_string(),
+        None if environment == AppEnvironment::Production => {
+            bail!("production requires explicit WEBAUTHN_RP_ID")
+        }
+        None => default_rp_id(),
+    };
+    if rp_id.is_empty() {
+        bail!("WEBAUTHN_RP_ID must not be empty");
+    }
+    Ok(rp_id)
+}
+
+fn resolve_webauthn_rp_origin(
+    environment: AppEnvironment,
+    value: Option<String>,
+) -> anyhow::Result<String> {
+    let rp_origin = match value {
+        Some(raw) => raw.trim().to_string(),
+        None if environment == AppEnvironment::Production => {
+            bail!("production requires explicit WEBAUTHN_RP_ORIGIN")
+        }
+        None => default_rp_origin(),
+    };
+    if rp_origin.is_empty() {
+        bail!("WEBAUTHN_RP_ORIGIN must not be empty");
+    }
+    if environment == AppEnvironment::Production && !rp_origin.starts_with("https://") {
+        bail!("production WEBAUTHN_RP_ORIGIN must use https://");
+    }
+    Ok(rp_origin)
 }
 
 fn default_rp_id() -> String {
@@ -568,11 +608,16 @@ mod tests {
     use super::*;
 
     fn config(environment: &str, origins: Option<&str>) -> anyhow::Result<AppConfig> {
+        let is_prod = matches!(environment, "production" | "prod");
+        let mut key = [0_u8; 32];
+        getrandom::fill(&mut key).expect("generate test key");
         AppConfig::from_values(ConfigValues {
             database_url: Some("postgres://localhost/test".to_string()),
             app_env: Some(environment.to_string()),
             cors_allowed_origins: origins.map(str::to_string),
-            mfa_encryption_key: Some(STANDARD.encode([0_u8; 32])),
+            mfa_encryption_key: Some(STANDARD.encode(key)),
+            webauthn_rp_id: is_prod.then(|| "admin.example.com".to_string()),
+            webauthn_rp_origin: is_prod.then(|| "https://admin.example.com".to_string()),
             ..ConfigValues::default()
         })
     }
@@ -704,7 +749,49 @@ mod tests {
             Some(STANDARD.encode([1_u8; 16]))
         )
         .is_err());
-        assert!(parse_webauthn_settings(Some(String::new()), None, None).is_err());
+        assert!(parse_webauthn_settings(
+            AppEnvironment::Development,
+            Some(String::new()),
+            None,
+            None
+        )
+        .is_err());
+        assert!(parse_webauthn_settings(
+            AppEnvironment::Development,
+            None,
+            Some(String::new()),
+            None
+        )
+        .is_err());
+        assert!(parse_webauthn_settings(
+            AppEnvironment::Development,
+            None,
+            None,
+            Some(String::new())
+        )
+        .is_err());
+        assert!(parse_webauthn_settings(AppEnvironment::Production, None, None, None).is_err());
+        assert!(parse_webauthn_settings(
+            AppEnvironment::Production,
+            Some("admin.example.com".to_string()),
+            None,
+            None
+        )
+        .is_err());
+        assert!(parse_webauthn_settings(
+            AppEnvironment::Production,
+            Some("admin.example.com".to_string()),
+            Some("http://admin.example.com".to_string()),
+            None
+        )
+        .is_err());
+        assert!(parse_webauthn_settings(
+            AppEnvironment::Production,
+            Some("admin.example.com".to_string()),
+            Some("https://admin.example.com".to_string()),
+            None
+        )
+        .is_ok());
         assert!(parse_origins(Some("*".to_string())).is_err());
         assert!(parse_bool("AUTO_MIGRATE", Some("maybe".to_string()), true).is_err());
         assert!(AppConfig::from_values(ConfigValues {
@@ -714,5 +801,40 @@ mod tests {
             ..ConfigValues::default()
         })
         .is_err());
+    }
+
+    #[tokio::test]
+    async fn cors_layer_allows_step_up_header_on_preflight() {
+        use axum::body::Body;
+        use axum::http::{header, Request, StatusCode};
+        use tower::ServiceExt;
+
+        let origin = "https://admin.example.com";
+        let config = config("production", Some(origin)).expect("production config");
+        let app = axum::Router::new()
+            .route("/api/v1/healthz", axum::routing::get(|| async { "ok" }))
+            .layer(config.cors_layer());
+        let request = Request::builder()
+            .method(Method::OPTIONS)
+            .uri("/api/v1/healthz")
+            .header(header::ORIGIN, origin)
+            .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+            .header(
+                header::ACCESS_CONTROL_REQUEST_HEADERS,
+                "content-type, x-csrf-token, x-step-up-token",
+            )
+            .body(Body::empty())
+            .expect("preflight request");
+        let response = app.oneshot(request).await.expect("preflight response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let allowed = response
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_HEADERS)
+            .and_then(|value| value.to_str().ok())
+            .expect("Access-Control-Allow-Headers");
+        assert!(
+            allowed.to_ascii_lowercase().contains("x-step-up-token"),
+            "expected x-step-up-token in {allowed:?}"
+        );
     }
 }

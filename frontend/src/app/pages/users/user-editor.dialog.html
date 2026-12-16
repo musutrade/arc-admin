@@ -1,4 +1,4 @@
-<form class="editor-dialog" (submit)="submit(); $event.preventDefault()">
+<form class="editor-dialog" (submit)="submit(); $event.preventDefault()" novalidate>
   <div class="dialog-title-row">
     <mat-icon>{{ data.user ? 'edit' : 'person_add' }}</mat-icon>
     <h2>{{ data.user ? '编辑用户' : '新增用户' }}</h2>
@@ -31,6 +31,9 @@
     <div class="form-field">
       <label for="user-display-name">显示名称</label>
       <input id="user-display-name" [formField]="userForm.displayName" />
+      @if (userForm.displayName().touched() && userForm.displayName().invalid()) {
+        <small>请输入不超过 128 个字符的显示名称。</small>
+      }
     </div>
 
     <div class="form-field">

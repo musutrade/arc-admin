@@ -77,6 +77,26 @@ describe('AuditLogs', () => {
     expect(button.title).toBe('已复制');
   });
 
+  it('resets previous copy timer on consecutive copies and clears pending timer on destroy', () => {
+    vi.useFakeTimers();
+
+    component.copyTraceId('trace-a');
+    vi.advanceTimersByTime(1500);
+    component.copyTraceId('trace-b');
+    vi.advanceTimersByTime(1000);
+    expect(component.copiedTraceId()).toBe('trace-b');
+
+    vi.advanceTimersByTime(1000);
+    expect(component.copiedTraceId()).toBeNull();
+
+    component.copyTraceId('trace-c');
+    fixture.destroy();
+    vi.advanceTimersByTime(2000);
+    expect(component.copiedTraceId()).toBe('trace-c');
+
+    vi.useRealTimers();
+  });
+
   it('ignores a stale response after a newer filter request completes', async () => {
     let resolveOlder!: (page: PageAuditLog) => void;
     let resolveNewer!: (page: PageAuditLog) => void;

@@ -41,7 +41,7 @@
                 class="nav-item"
                 [class.justify-center]="collapsed()"
                 [class.active]="isNavigationActive(item)"
-                [attr.aria-expanded]="isGroupExpanded(item.id)"
+                [attr.aria-expanded]="!collapsed() && isGroupExpanded(item.id)"
                 [attr.aria-controls]="'nav-group-' + item.id"
                 (click)="toggleNavigationGroup(item)"
                 [attr.title]="collapsed() ? item.label : null"

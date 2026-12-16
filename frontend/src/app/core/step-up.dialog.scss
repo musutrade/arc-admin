@@ -3,5 +3,6 @@
 }
 
 .form-grid {
+  grid-template-columns: 1fr;
   margin-top: var(--ui-space-4);
 }

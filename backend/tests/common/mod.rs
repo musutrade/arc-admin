@@ -11,6 +11,8 @@ use uuid::Uuid;
 /// 避免每次运行测试都拉取镜像或重建容器。
 pub struct IsolatedTestDb {
     admin_url: String,
+    #[allow(dead_code, reason = "read by single-connection regression tests")]
+    isolated_url: String,
     db_name: String,
     pool: Option<PgPool>,
     cleaned: bool,
@@ -47,10 +49,16 @@ impl IsolatedTestDb {
 
         Self {
             admin_url: base_url,
+            isolated_url,
             db_name,
             pool: Some(pool),
             cleaned: false,
         }
+    }
+
+    #[allow(dead_code, reason = "read by single-connection regression tests")]
+    pub fn database_url(&self) -> &str {
+        &self.isolated_url
     }
 
     pub fn pool(&self) -> &PgPool {

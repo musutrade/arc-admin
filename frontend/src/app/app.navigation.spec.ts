@@ -1,4 +1,10 @@
-import { APP_NAVIGATION, NavigationItem, NavigationLink, ROUTE_ACCESS } from './app.navigation';
+import {
+  APP_NAVIGATION,
+  NavigationItem,
+  NavigationLink,
+  ROUTE_ACCESS,
+  defaultLandingRoute,
+} from './app.navigation';
 import { routes } from './app.routes';
 
 function navigationLinks(): readonly NavigationLink[] {
@@ -44,5 +50,17 @@ describe('application navigation', () => {
       const route = protectedRoutes.find((candidate) => candidate.path === item.route.slice(1));
       expect(route?.data?.['permissions']).toBe(item.permissions);
     }
+  });
+
+  it('resolves the default landing route from granted permissions with security fallback', () => {
+    const allow = (granted: readonly string[]) => (required: readonly string[]) =>
+      required.every((code) => granted.includes(code));
+
+    expect(defaultLandingRoute(allow(['user:directory:read', 'permission:directory:read']))).toBe(
+      '/permissions',
+    );
+    expect(defaultLandingRoute(allow(['user:directory:read']))).toBe('/users');
+    expect(defaultLandingRoute(allow(['audit:logs:read']))).toBe('/audit-logs');
+    expect(defaultLandingRoute(allow([]))).toBe('/security');
   });
 });

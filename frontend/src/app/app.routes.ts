@@ -1,8 +1,8 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, Router, Routes } from '@angular/router';
+import { CanActivateFn, RedirectFunction, Router, Routes } from '@angular/router';
 import { LayoutComponent } from './layout/layout';
 import { AuthService } from './core/auth.service';
-import { ROUTE_ACCESS } from './app.navigation';
+import { ROUTE_ACCESS, defaultLandingRoute } from './app.navigation';
 
 /** 无需登录即可访问的错误页 */
 const PUBLIC_PATHS = new Set(['403', '404', '500']);
@@ -35,6 +35,11 @@ export const permissionGuard: CanActivateFn = (route) => {
   });
 };
 
+export const defaultRouteRedirect: RedirectFunction = () => {
+  const auth = inject(AuthService);
+  return defaultLandingRoute((permissions) => auth.hasAllPermissions(permissions));
+};
+
 export const routes: Routes = [
   {
     path: 'login',
@@ -44,7 +49,7 @@ export const routes: Routes = [
     path: '',
     component: LayoutComponent,
     children: [
-      { path: '', redirectTo: 'permissions', pathMatch: 'full' },
+      { path: '', redirectTo: defaultRouteRedirect, pathMatch: 'full' },
       {
         path: 'permissions',
         canActivate: [permissionGuard],

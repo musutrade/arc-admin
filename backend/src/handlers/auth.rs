@@ -86,7 +86,7 @@ pub async fn change_password(
         services::step_up::PASSWORD_CHANGE_SCOPE,
     )
     .await?;
-    services::auth::change_password(&state.pool, auth.user_id, &req).await?;
+    services::auth::change_password(&state.pool, &state.auth, auth.user_id, &req).await?;
     Ok((
         auth::clear_session_cookies(jar, state.auth.secure_cookies),
         StatusCode::NO_CONTENT,
@@ -98,9 +98,16 @@ pub async fn step_up(
     auth: ActorContext,
     Json(req): Json<StepUpRequest>,
 ) -> Result<Json<StepUpResponse>, ApiError> {
-    services::step_up::issue(&state.pool, &state.mfa, auth.session_id, auth.user_id, &req)
-        .await
-        .map(Json)
+    services::step_up::issue(
+        &state.pool,
+        &state.auth,
+        &state.mfa,
+        auth.session_id,
+        auth.user_id,
+        &req,
+    )
+    .await
+    .map(Json)
 }
 
 pub async fn module_unlock_status(
@@ -118,9 +125,16 @@ pub async fn module_unlock(
     auth: ActorContext,
     Json(req): Json<ModuleUnlockRequest>,
 ) -> Result<Json<ModuleUnlockStatusResponse>, ApiError> {
-    services::module_unlock::issue(&state.pool, &state.mfa, auth.session_id, auth.user_id, &req)
-        .await
-        .map(Json)
+    services::module_unlock::issue(
+        &state.pool,
+        &state.auth,
+        &state.mfa,
+        auth.session_id,
+        auth.user_id,
+        &req,
+    )
+    .await
+    .map(Json)
 }
 
 pub async fn me_permissions(auth: ActorContext) -> Result<Json<PermissionCodes>, ApiError> {
@@ -200,7 +214,7 @@ pub async fn start_passkey_registration(
     Json(req): Json<MfaPasskeyRegistrationStartRequest>,
 ) -> Result<Json<crate::models::MfaWebauthnChallengeResponse>, ApiError> {
     let user = services::auth::me(&state.pool, auth.user_id).await?;
-    services::mfa::start_passkey_registration(&state.pool, &state.mfa, &user, &req)
+    services::mfa::start_passkey_registration(&state.pool, &state.auth, &state.mfa, &user, &req)
         .await
         .map(Json)
 }
@@ -228,7 +242,15 @@ pub async fn revoke_passkey(
     axum::extract::Path(passkey_id): axum::extract::Path<i64>,
     Json(req): Json<MfaFactorRevokeRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    services::mfa::revoke_passkey(&state.pool, &state.mfa, auth.user_id, passkey_id, &req).await?;
+    services::mfa::revoke_passkey(
+        &state.pool,
+        &state.auth,
+        &state.mfa,
+        auth.user_id,
+        passkey_id,
+        &req,
+    )
+    .await?;
     Ok((
         auth::clear_session_cookies(jar, state.auth.secure_cookies),
         StatusCode::NO_CONTENT,
@@ -241,9 +263,14 @@ pub async fn regenerate_recovery_codes(
     auth: ActorContext,
     Json(req): Json<MfaFactorRevokeRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let response =
-        services::mfa::regenerate_recovery_codes(&state.pool, &state.mfa, auth.user_id, &req)
-            .await?;
+    let response = services::mfa::regenerate_recovery_codes(
+        &state.pool,
+        &state.auth,
+        &state.mfa,
+        auth.user_id,
+        &req,
+    )
+    .await?;
     let no_store = [
         (CACHE_CONTROL, HeaderValue::from_static("no-store")),
         (PRAGMA, HeaderValue::from_static("no-cache")),

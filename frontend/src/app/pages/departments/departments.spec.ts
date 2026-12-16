@@ -98,12 +98,28 @@ describe('DepartmentsPage', () => {
     expect(page.memberCount()).toBe(6);
   });
 
-  it('collapses descendants and keeps ancestors during search', () => {
+  it('collapses descendants and keeps ancestors during search', async () => {
+    const toggleButton = () =>
+      fixture.nativeElement.querySelector('.tree-toggle') as HTMLButtonElement;
+
+    expect(page.isFiltering()).toBe(false);
+    expect(toggleButton().disabled).toBe(false);
+    expect(toggleButton().getAttribute('aria-expanded')).toBe('true');
+
     page.toggle(DEPARTMENTS[0]);
+    await fixture.whenStable();
     expect(page.visibleDepartments().map((department) => department.id)).toEqual([1]);
+    expect(toggleButton().getAttribute('aria-expanded')).toBe('false');
 
     page.setSearch('platform');
+    await fixture.whenStable();
+    expect(page.isFiltering()).toBe(true);
+    expect(toggleButton().disabled).toBe(true);
+    expect(toggleButton().getAttribute('aria-expanded')).toBe('true');
     expect(page.visibleDepartments().map((department) => department.id)).toEqual([1, 2, 3]);
+
+    page.toggle(DEPARTMENTS[0]);
+    expect(page.collapsed().has(1)).toBe(true);
   });
 
   it('explains why a child department cannot be created under an inactive department', async () => {

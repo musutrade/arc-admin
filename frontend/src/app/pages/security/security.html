@@ -99,6 +99,8 @@
                 type="button"
                 class="icon-btn danger"
                 (click)="confirmRevoke(passkey.id)"
+                [disabled]="submitting()"
+                title="撤销通行密钥"
                 [attr.aria-label]="'撤销通行密钥 ' + passkey.name"
               >
                 <mat-icon>delete</mat-icon>
@@ -112,7 +114,11 @@
         </div>
 
         @if (auth.supportsPasskeys()) {
-          <form class="reauth-form" (submit)="registerPasskey(); $event.preventDefault()">
+          <form
+            class="reauth-form"
+            (submit)="registerPasskey(); $event.preventDefault()"
+            novalidate
+          >
             <h3>添加通行密钥</h3>
             <div class="form-grid three">
               <label
@@ -150,7 +156,11 @@
             <p>剩余 {{ mfa.recoveryCodesRemaining }} 个</p>
           </div>
         </div>
-        <form class="reauth-form" (submit)="regenerateRecoveryCodes(); $event.preventDefault()">
+        <form
+          class="reauth-form"
+          (submit)="regenerateRecoveryCodes(); $event.preventDefault()"
+          novalidate
+        >
           <h3>重新生成</h3>
           <div class="form-grid">
             <label

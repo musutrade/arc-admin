@@ -1,5 +1,6 @@
 //! Session-bound, short-lived authorization for routine writes inside protected modules.
 
+use crate::auth::AuthSessionConfig;
 use crate::error::{db_error, ApiError};
 use crate::mfa::MfaConfig;
 use crate::models::{ModuleUnlockRequest, ModuleUnlockStatusResponse};
@@ -34,6 +35,7 @@ pub async fn status(
 
 pub async fn issue(
     pool: &PgPool,
+    auth_config: &AuthSessionConfig,
     mfa_config: &MfaConfig,
     session_id: i64,
     user_id: i64,
@@ -42,6 +44,7 @@ pub async fn issue(
     validate_module(&req.module)?;
     mfa::verify_reauthentication(
         pool,
+        auth_config,
         mfa_config,
         user_id,
         &req.current_password,

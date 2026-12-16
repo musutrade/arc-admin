@@ -10,6 +10,7 @@ describe('ModuleUnlockService', () => {
   let service: ModuleUnlockService;
   let auth: {
     currentUser: ReturnType<typeof signal>;
+    sessionEpoch: ReturnType<typeof signal<number>>;
     getModuleUnlockStatus: ReturnType<typeof vi.fn>;
     unlockModule: ReturnType<typeof vi.fn>;
   };
@@ -18,6 +19,7 @@ describe('ModuleUnlockService', () => {
   beforeEach(() => {
     auth = {
       currentUser: signal({ id: 7 }),
+      sessionEpoch: signal(1),
       getModuleUnlockStatus: vi.fn(),
       unlockModule: vi.fn(),
     };
@@ -62,5 +64,21 @@ describe('ModuleUnlockService', () => {
 
     expect(auth.unlockModule).toHaveBeenCalledWith('roles', 'current-password', '');
     expect(dialog.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates cached unlocks when the same user logs out and logs back in', async () => {
+    auth.getModuleUnlockStatus.mockResolvedValue({
+      module: 'users',
+      unlocked: true,
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+    });
+
+    await expect(service.ensure('users', '用户管理')).resolves.toBe(true);
+    expect(auth.getModuleUnlockStatus).toHaveBeenCalledTimes(1);
+
+    auth.sessionEpoch.set(2);
+
+    await expect(service.ensure('users', '用户管理')).resolves.toBe(true);
+    expect(auth.getModuleUnlockStatus).toHaveBeenCalledTimes(2);
   });
 });

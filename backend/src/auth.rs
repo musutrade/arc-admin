@@ -69,20 +69,7 @@ pub fn resolve_client_ip(
         return peer_ip;
     }
 
-    let Some(forwarded_for) = headers
-        .get("x-forwarded-for")
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| value.len() <= MAX_FORWARDED_FOR_LENGTH)
-    else {
-        return peer_ip;
-    };
-    let forwarded = forwarded_for
-        .split(',')
-        .map(parse_forwarded_ip)
-        .collect::<Option<Vec<_>>>();
-    let Some(forwarded) =
-        forwarded.filter(|values| !values.is_empty() && values.len() <= MAX_FORWARDED_FOR_HOPS)
-    else {
+    let Some(forwarded) = extract_forwarded_ips(headers) else {
         return peer_ip;
     };
 
@@ -94,6 +81,34 @@ pub fn resolve_client_ip(
         candidate = forwarded_ip;
     }
     candidate
+}
+
+fn extract_forwarded_ips(headers: &HeaderMap) -> Option<Vec<IpAddr>> {
+    let mut total_bytes = 0usize;
+    let mut forwarded = Vec::new();
+    for header in headers.get_all("x-forwarded-for") {
+        append_forwarded_header_ips(header, &mut total_bytes, &mut forwarded)?;
+    }
+    (!forwarded.is_empty()).then_some(forwarded)
+}
+
+fn append_forwarded_header_ips(
+    header: &axum::http::HeaderValue,
+    total_bytes: &mut usize,
+    forwarded: &mut Vec<IpAddr>,
+) -> Option<()> {
+    let value = header.to_str().ok()?;
+    *total_bytes = total_bytes.saturating_add(value.len());
+    if *total_bytes > MAX_FORWARDED_FOR_LENGTH {
+        return None;
+    }
+    for segment in value.split(',') {
+        if forwarded.len() >= MAX_FORWARDED_FOR_HOPS {
+            return None;
+        }
+        forwarded.push(parse_forwarded_ip(segment)?);
+    }
+    Some(())
 }
 
 fn parse_forwarded_ip(value: &str) -> Option<IpAddr> {
@@ -412,6 +427,61 @@ mod tests {
 
         assert_eq!(
             resolve_client_ip("10.2.0.5".parse().expect("peer IP"), &headers, &trusted),
+            "10.2.0.5".parse::<IpAddr>().expect("expected IP")
+        );
+    }
+
+    #[test]
+    fn multiple_forwarded_for_headers_prevent_client_spoofing() {
+        let mut headers = HeaderMap::new();
+        headers.append("x-forwarded-for", HeaderValue::from_static("198.51.100.1"));
+        headers.append(
+            "x-forwarded-for",
+            HeaderValue::from_static("203.0.113.5, 10.1.0.4"),
+        );
+        let trusted = vec!["10.0.0.0/8".parse().expect("trusted proxy CIDR")];
+
+        assert_eq!(
+            resolve_client_ip("10.2.0.5".parse().expect("peer IP"), &headers, &trusted),
+            "203.0.113.5".parse::<IpAddr>().expect("expected IP")
+        );
+    }
+
+    #[test]
+    fn multiple_forwarded_for_headers_enforce_hop_and_byte_limits() {
+        let trusted = vec!["10.0.0.0/8".parse().expect("trusted proxy CIDR")];
+        let mut too_many_hops = HeaderMap::new();
+        for _ in 0..9 {
+            too_many_hops.append(
+                "x-forwarded-for",
+                HeaderValue::from_static("10.0.0.1, 10.0.0.2"),
+            );
+        }
+        assert_eq!(
+            resolve_client_ip(
+                "10.2.0.5".parse().expect("peer IP"),
+                &too_many_hops,
+                &trusted
+            ),
+            "10.2.0.5".parse::<IpAddr>().expect("expected IP")
+        );
+
+        let mut too_many_bytes = HeaderMap::new();
+        let long_header = format!("{}{}", " ".repeat(600), "198.51.100.1");
+        too_many_bytes.append(
+            "x-forwarded-for",
+            HeaderValue::from_str(&long_header).expect("header"),
+        );
+        too_many_bytes.append(
+            "x-forwarded-for",
+            HeaderValue::from_str(&long_header).expect("header"),
+        );
+        assert_eq!(
+            resolve_client_ip(
+                "10.2.0.5".parse().expect("peer IP"),
+                &too_many_bytes,
+                &trusted
+            ),
             "10.2.0.5".parse::<IpAddr>().expect("expected IP")
         );
     }

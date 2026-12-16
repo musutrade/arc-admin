@@ -15,7 +15,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use totp_rs::{Secret, Totp};
 use uuid::Uuid;
 use webauthn_rs::prelude::{
@@ -236,13 +236,31 @@ pub async fn verify_totp_login(
     let mut transaction = pool.begin().await.map_err(db_error)?;
     let challenge = load_challenge_for_update(&mut transaction, challenge_token, "login").await?;
     let login: LoginContext = decode_challenge_state(&challenge)?;
-    let user = load_user_for_mfa(pool, challenge.user_id).await?;
-    let valid = check_stored_totp_code(&mut transaction, mfa, &user, code).await?;
-    if !valid {
+    let user = load_user_for_mfa(
+        &mut *transaction,
+        challenge.user_id,
+        Some(login.token_version),
+    )
+    .await?;
+    if !verify_and_consume_login_totp(&mut transaction, mfa, &user, code).await? {
         return Err(record_failed_challenge(transaction, &challenge, "totp").await?);
     }
     complete_verified_challenge(transaction, &challenge, "totp").await?;
     complete_login_session(pool, config, challenge.persistent, login, user).await
+}
+
+async fn verify_and_consume_login_totp(
+    transaction: &mut PgConnection,
+    mfa: &MfaConfig,
+    user: &UserRow,
+    code: &str,
+) -> Result<bool, ApiError> {
+    let Some(counter) = check_stored_totp_code(&mut *transaction, mfa, user, code).await? else {
+        return Ok(false);
+    };
+    repositories::mfa::consume_reauth_totp_counter(&mut *transaction, user.id, counter)
+        .await
+        .map_err(db_error)
 }
 
 async fn check_stored_totp_code(
@@ -250,7 +268,7 @@ async fn check_stored_totp_code(
     mfa: &MfaConfig,
     user: &UserRow,
     code: &str,
-) -> Result<bool, ApiError> {
+) -> Result<Option<i64>, ApiError> {
     let encrypted = repositories::mfa::totp_secret_for_update(transaction, user.id)
         .await
         .map_err(db_error)?
@@ -264,15 +282,12 @@ fn verify_encrypted_totp(
     user_id: i64,
     encrypted: &[u8],
     code: &str,
-) -> Result<bool, ApiError> {
+) -> Result<Option<i64>, ApiError> {
     let secret = mfa
         .decrypt_totp_secret(user_id, encrypted)
         .map_err(ApiError::internal)?;
-    Ok(mfa
-        .totp(username, secret)
-        .map_err(ApiError::internal)?
-        .check_current(code.trim())
-        .is_some())
+    let totp = mfa.totp(username, secret).map_err(ApiError::internal)?;
+    matching_totp_counter(&totp, code)
 }
 
 pub async fn verify_totp(
@@ -299,13 +314,15 @@ async fn verify_totp_enrollment(
     challenge_token: &str,
     code: &str,
 ) -> Result<LoginSessionOutcome, ApiError> {
-    let (user, encrypted) = verify_enrollment_totp_code(pool, mfa, challenge_token, code).await?;
+    let (encrypted, counter) =
+        verify_enrollment_totp_code(pool, mfa, challenge_token, code).await?;
     let recovery_codes = generate_recovery_codes();
     let hashes = hash_recovery_codes(&recovery_codes).await?;
-    let (persistent, login) = persist_totp_enrollment(
+    let (user, persistent, login) = persist_totp_enrollment(
         pool,
         challenge_token,
         &encrypted,
+        counter,
         &hashes,
         recovery_codes.len(),
     )
@@ -320,25 +337,38 @@ async fn verify_enrollment_totp_code(
     mfa: &MfaConfig,
     challenge_token: &str,
     code: &str,
-) -> Result<(UserRow, Vec<u8>), ApiError> {
+) -> Result<(Vec<u8>, i64), ApiError> {
     let mut transaction = pool.begin().await.map_err(db_error)?;
-    let challenge =
-        load_challenge_for_update(&mut transaction, challenge_token, "totp_enrollment").await?;
-    let encrypted = decode_enrollment_secret(&challenge)?;
-    let user = load_user_for_mfa(pool, challenge.user_id).await?;
-    if !verify_encrypted_totp(mfa, &user.username, user.id, &encrypted, code)? {
+    let (challenge, user, encrypted) =
+        load_enrollment_verification_context(&mut transaction, challenge_token).await?;
+    let Some(counter) = verify_encrypted_totp(mfa, &user.username, user.id, &encrypted, code)?
+    else {
         return Err(record_failed_challenge(transaction, &challenge, "totp_enrollment").await?);
-    }
+    };
     transaction.rollback().await.map_err(db_error)?;
-    Ok((user, encrypted))
+    Ok((encrypted, counter))
 }
 
-fn decode_enrollment_secret(
-    challenge: &repositories::mfa::ChallengeRow,
-) -> Result<Vec<u8>, ApiError> {
-    let state: EnrollmentState = decode_challenge_state(challenge)?;
+async fn load_enrollment_verification_context(
+    transaction: &mut PgConnection,
+    challenge_token: &str,
+) -> Result<(repositories::mfa::ChallengeRow, UserRow, Vec<u8>), ApiError> {
+    let challenge =
+        load_challenge_for_update(&mut *transaction, challenge_token, "totp_enrollment").await?;
+    let state: EnrollmentState = decode_challenge_state(&challenge)?;
+    let encrypted = decode_encrypted_secret(&state.encrypted_secret)?;
+    let user = load_user_for_mfa(
+        &mut *transaction,
+        challenge.user_id,
+        Some(state.login.token_version),
+    )
+    .await?;
+    Ok((challenge, user, encrypted))
+}
+
+fn decode_encrypted_secret(encoded: &str) -> Result<Vec<u8>, ApiError> {
     STANDARD
-        .decode(state.encrypted_secret)
+        .decode(encoded)
         .map_err(|_| ApiError::unauthorized())
 }
 
@@ -346,14 +376,28 @@ async fn persist_totp_enrollment(
     pool: &PgPool,
     challenge_token: &str,
     encrypted: &[u8],
+    counter: i64,
     hashes: &[String],
     recovery_code_count: usize,
-) -> Result<(bool, LoginContext), ApiError> {
+) -> Result<(UserRow, bool, LoginContext), ApiError> {
     let mut transaction = pool.begin().await.map_err(db_error)?;
     let challenge =
         load_challenge_for_update(&mut transaction, challenge_token, "totp_enrollment").await?;
     let state: EnrollmentState = decode_challenge_state(&challenge)?;
-    enable_totp_and_recovery_codes(&mut transaction, challenge.user_id, encrypted, hashes).await?;
+    let user = load_user_for_mfa(
+        &mut *transaction,
+        challenge.user_id,
+        Some(state.login.token_version),
+    )
+    .await?;
+    enable_totp_and_recovery_codes(
+        &mut transaction,
+        challenge.user_id,
+        encrypted,
+        counter,
+        hashes,
+    )
+    .await?;
     consume_and_audit_challenge(
         &mut transaction,
         challenge.id,
@@ -363,18 +407,26 @@ async fn persist_totp_enrollment(
     )
     .await?;
     transaction.commit().await.map_err(db_error)?;
-    Ok((challenge.persistent, state.login))
+    Ok((user, challenge.persistent, state.login))
 }
 
 async fn enable_totp_and_recovery_codes(
     transaction: &mut PgConnection,
     user_id: i64,
     encrypted: &[u8],
+    counter: i64,
     hashes: &[String],
 ) -> Result<(), ApiError> {
     repositories::mfa::enable_totp(&mut *transaction, user_id, encrypted)
         .await
         .map_err(db_error)?;
+    let consumed =
+        repositories::mfa::consume_reauth_totp_counter(&mut *transaction, user_id, counter)
+            .await
+            .map_err(db_error)?;
+    if !consumed {
+        return Err(ApiError::unauthorized());
+    }
     repositories::mfa::replace_recovery_codes(&mut *transaction, user_id, hashes)
         .await
         .map_err(db_error)
@@ -388,9 +440,8 @@ pub async fn verify_recovery_login(
 ) -> Result<LoginSessionOutcome, ApiError> {
     let matching_id =
         find_matching_recovery_code_for_challenge(pool, challenge_token, recovery_code).await?;
-    let (user_id, persistent, login) =
+    let (user, persistent, login) =
         consume_recovery_login_challenge(pool, challenge_token, matching_id).await?;
-    let user = load_user_for_mfa(pool, user_id).await?;
     complete_login_session(pool, config, persistent, login, user).await
 }
 
@@ -414,16 +465,22 @@ async fn consume_recovery_login_challenge(
     pool: &PgPool,
     challenge_token: &str,
     matching_id: Option<i64>,
-) -> Result<(i64, bool, LoginContext), ApiError> {
+) -> Result<(UserRow, bool, LoginContext), ApiError> {
     let mut transaction = pool.begin().await.map_err(db_error)?;
     let challenge = load_challenge_for_update(&mut transaction, challenge_token, "login").await?;
+    let login: LoginContext = decode_challenge_state(&challenge)?;
+    let user = load_user_for_mfa(
+        &mut *transaction,
+        challenge.user_id,
+        Some(login.token_version),
+    )
+    .await?;
     if !consume_matched_recovery_code(&mut transaction, challenge.user_id, matching_id).await? {
         return Err(record_failed_challenge(transaction, &challenge, "recovery_code").await?);
     }
-    let login: LoginContext = decode_challenge_state(&challenge)?;
     finalize_recovery_login_tx(&mut transaction, &challenge).await?;
     transaction.commit().await.map_err(db_error)?;
-    Ok((challenge.user_id, challenge.persistent, login))
+    Ok((user, challenge.persistent, login))
 }
 
 async fn consume_matched_recovery_code(
@@ -489,7 +546,13 @@ pub async fn start_passkey_authentication(
     let mut transaction = pool.begin().await.map_err(db_error)?;
     let challenge = load_challenge_for_update(&mut transaction, challenge_token, "login").await?;
     let login: LoginContext = decode_challenge_state(&challenge)?;
-    let credentials = load_passkey_credentials(pool, challenge.user_id).await?;
+    load_user_for_mfa(
+        &mut *transaction,
+        challenge.user_id,
+        Some(login.token_version),
+    )
+    .await?;
+    let credentials = load_passkey_credentials(&mut *transaction, challenge.user_id).await?;
     let (public_key, authentication) = begin_webauthn_authentication(mfa, &credentials)?;
     let token = persist_passkey_auth_challenge(
         transaction,
@@ -503,8 +566,11 @@ pub async fn start_passkey_authentication(
     build_webauthn_challenge_response(token, public_key)
 }
 
-async fn load_passkey_credentials(pool: &PgPool, user_id: i64) -> Result<Vec<Passkey>, ApiError> {
-    let passkeys = repositories::mfa::list_passkeys(pool, user_id)
+async fn load_passkey_credentials<'e>(
+    executor: impl PgExecutor<'e>,
+    user_id: i64,
+) -> Result<Vec<Passkey>, ApiError> {
+    let passkeys = repositories::mfa::list_passkeys(executor, user_id)
         .await
         .map_err(db_error)?;
     Ok(passkeys.into_iter().map(|key| key.credential.0).collect())
@@ -560,35 +626,41 @@ pub async fn finish_passkey_authentication(
     credential: PublicKeyCredential,
 ) -> Result<LoginSessionOutcome, ApiError> {
     let mut transaction = pool.begin().await.map_err(db_error)?;
-    let (challenge, state, passkeys) =
-        load_passkey_auth_context(pool, &mut transaction, challenge_token).await?;
+    let (challenge, state, user, passkeys) =
+        load_passkey_auth_context(&mut transaction, challenge_token).await?;
     let Some(result) = verify_passkey_assertion(mfa, &state.authentication, credential) else {
         return Err(record_failed_challenge(transaction, &challenge, "passkey").await?);
     };
     complete_passkey_authentication_tx(transaction, &challenge, &passkeys, &result).await?;
-    let user = load_user_for_mfa(pool, challenge.user_id).await?;
     complete_login_session(pool, config, challenge.persistent, state.login, user).await
 }
 
 async fn load_passkey_auth_context(
-    pool: &PgPool,
     transaction: &mut PgConnection,
     challenge_token: &str,
 ) -> Result<
     (
         repositories::mfa::ChallengeRow,
         PasskeyAuthenticationState,
+        UserRow,
         Vec<repositories::mfa::PasskeyRow>,
     ),
     ApiError,
 > {
     let challenge =
-        load_challenge_for_update(transaction, challenge_token, "passkey_authentication").await?;
+        load_challenge_for_update(&mut *transaction, challenge_token, "passkey_authentication")
+            .await?;
     let state: PasskeyAuthenticationState = decode_challenge_state(&challenge)?;
-    let passkeys = repositories::mfa::list_passkeys(pool, challenge.user_id)
+    let user = load_user_for_mfa(
+        &mut *transaction,
+        challenge.user_id,
+        Some(state.login.token_version),
+    )
+    .await?;
+    let passkeys = repositories::mfa::list_passkeys(&mut *transaction, challenge.user_id)
         .await
         .map_err(db_error)?;
-    Ok((challenge, state, passkeys))
+    Ok((challenge, state, user, passkeys))
 }
 
 fn verify_passkey_assertion(
@@ -632,12 +704,21 @@ fn find_and_update_matching_passkey(
 
 pub async fn start_passkey_registration(
     pool: &PgPool,
+    auth_config: &AuthSessionConfig,
     mfa: &MfaConfig,
     user: &UserResponse,
     req: &MfaPasskeyRegistrationStartRequest,
 ) -> Result<MfaWebauthnChallengeResponse, ApiError> {
     let name = validate_passkey_name(&req.name)?;
-    verify_password_and_totp(pool, mfa, user.id, &req.current_password, &req.totp_code).await?;
+    verify_password_and_totp(
+        pool,
+        auth_config,
+        mfa,
+        user.id,
+        &req.current_password,
+        &req.totp_code,
+    )
+    .await?;
     let exclude = existing_credential_ids(pool, user.id).await?;
     let (token, public_key) =
         persist_passkey_registration_challenge(pool, mfa, user, name, exclude).await?;
@@ -813,12 +894,21 @@ async fn persist_new_passkey(
 
 pub async fn revoke_passkey(
     pool: &PgPool,
+    auth_config: &AuthSessionConfig,
     mfa: &MfaConfig,
     user_id: i64,
     passkey_id: i64,
     req: &MfaFactorRevokeRequest,
 ) -> Result<(), ApiError> {
-    verify_password_and_totp(pool, mfa, user_id, &req.current_password, &req.totp_code).await?;
+    verify_password_and_totp(
+        pool,
+        auth_config,
+        mfa,
+        user_id,
+        &req.current_password,
+        &req.totp_code,
+    )
+    .await?;
     persist_passkey_revocation(pool, user_id, passkey_id).await
 }
 
@@ -904,15 +994,24 @@ async fn matching_recovery_code(
 
 pub(crate) async fn verify_totp_code(
     pool: &PgPool,
+    auth_config: &AuthSessionConfig,
     mfa: &MfaConfig,
     user_id: i64,
     code: &str,
 ) -> Result<(), ApiError> {
-    let user = load_user_for_mfa(pool, user_id).await?;
+    let user = load_user_for_mfa(pool, user_id, None).await?;
     let mut transaction = pool.begin().await.map_err(db_error)?;
     let totp = load_reauth_totp(&mut transaction, mfa, user_id, &user.username).await?;
     let Some(counter) = matching_totp_counter(&totp, code)? else {
-        return Err(ApiError::validation("身份验证器验证码不正确"));
+        drop(transaction);
+        return auth_service::reject_reauth_failure(
+            pool,
+            auth_config,
+            user_id,
+            "totp",
+            ApiError::validation("身份验证器验证码不正确"),
+        )
+        .await;
     };
     consume_reauth_totp_counter(&mut transaction, user_id, counter).await?;
     transaction.commit().await.map_err(db_error)
@@ -962,12 +1061,13 @@ fn matching_totp_counter(totp: &Totp, code: &str) -> Result<Option<i64>, ApiErro
 
 pub(crate) async fn verify_reauthentication(
     pool: &PgPool,
+    auth_config: &AuthSessionConfig,
     mfa: &MfaConfig,
     user_id: i64,
     password: &str,
     code: Option<&str>,
 ) -> Result<(), ApiError> {
-    auth_service::verify_current_password(pool, user_id, password).await?;
+    auth_service::verify_current_password(pool, auth_config, user_id, password).await?;
     let summary = repositories::mfa::summary(pool, user_id)
         .await
         .map_err(db_error)?;
@@ -975,29 +1075,40 @@ pub(crate) async fn verify_reauthentication(
         let code = code
             .filter(|value| !value.trim().is_empty())
             .ok_or_else(|| ApiError::forbidden("该操作需要身份验证器验证码"))?;
-        verify_totp_code(pool, mfa, user_id, code).await?;
+        verify_totp_code(pool, auth_config, mfa, user_id, code).await?;
     }
-    Ok(())
+    auth_service::clear_reauth_failures(pool, user_id).await
 }
 
 pub(crate) async fn verify_password_and_totp(
     pool: &PgPool,
+    auth_config: &AuthSessionConfig,
     mfa: &MfaConfig,
     user_id: i64,
     password: &str,
     code: &str,
 ) -> Result<(), ApiError> {
-    auth_service::verify_current_password(pool, user_id, password).await?;
-    verify_totp_code(pool, mfa, user_id, code).await
+    auth_service::verify_current_password(pool, auth_config, user_id, password).await?;
+    verify_totp_code(pool, auth_config, mfa, user_id, code).await?;
+    auth_service::clear_reauth_failures(pool, user_id).await
 }
 
 pub async fn regenerate_recovery_codes(
     pool: &PgPool,
+    auth_config: &AuthSessionConfig,
     mfa: &MfaConfig,
     user_id: i64,
     req: &MfaFactorRevokeRequest,
 ) -> Result<RecoveryCodesResponse, ApiError> {
-    verify_password_and_totp(pool, mfa, user_id, &req.current_password, &req.totp_code).await?;
+    verify_password_and_totp(
+        pool,
+        auth_config,
+        mfa,
+        user_id,
+        &req.current_password,
+        &req.totp_code,
+    )
+    .await?;
     let codes = generate_recovery_codes();
     let hashes = hash_recovery_codes(&codes).await?;
     persist_regenerated_recovery_codes(pool, user_id, &hashes, codes.len()).await?;
@@ -1048,11 +1159,21 @@ fn decode_challenge_state<T: for<'de> Deserialize<'de>>(
     serde_json::from_value(challenge.state.0.clone()).map_err(ApiError::internal)
 }
 
-async fn load_user_for_mfa(pool: &PgPool, user_id: i64) -> Result<UserRow, ApiError> {
-    repositories::users::find_by_id(pool, user_id)
+async fn load_user_for_mfa<'e>(
+    executor: impl PgExecutor<'e>,
+    user_id: i64,
+    expected_token_version: Option<i64>,
+) -> Result<UserRow, ApiError> {
+    let user = repositories::users::find_by_id(executor, user_id)
         .await
         .map_err(db_error)?
-        .ok_or_else(ApiError::unauthorized)
+        .ok_or_else(ApiError::unauthorized)?;
+    if user.status != "active"
+        || expected_token_version.is_some_and(|version| user.token_version != version)
+    {
+        return Err(ApiError::unauthorized());
+    }
+    Ok(user)
 }
 
 async fn record_failed_challenge(

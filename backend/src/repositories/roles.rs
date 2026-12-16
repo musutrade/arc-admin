@@ -117,6 +117,19 @@ pub async fn active_ids_by_ids(pool: &PgPool, role_ids: &[i64]) -> Result<Vec<i6
     .await
 }
 
+pub async fn active_data_scopes_by_ids(
+    pool: &PgPool,
+    role_ids: &[i64],
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT data_scope FROM roles
+         WHERE id = ANY($1::bigint[]) AND is_active = TRUE",
+    )
+    .bind(role_ids)
+    .fetch_all(pool)
+    .await
+}
+
 pub(crate) async fn update(
     connection: &mut PgConnection,
     id: i64,
@@ -202,12 +215,15 @@ pub async fn assign_permissions(
         .bind(role_id)
         .execute(&mut *connection)
         .await?;
-    for permission_id in permission_ids {
-        sqlx::query("INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2)")
-            .bind(role_id)
-            .bind(permission_id)
-            .execute(&mut *connection)
-            .await?;
+    if !permission_ids.is_empty() {
+        sqlx::query(
+            "INSERT INTO role_permissions (role_id, permission_id)
+             SELECT $1, UNNEST($2::bigint[])",
+        )
+        .bind(role_id)
+        .bind(permission_ids)
+        .execute(&mut *connection)
+        .await?;
     }
     Ok(())
 }

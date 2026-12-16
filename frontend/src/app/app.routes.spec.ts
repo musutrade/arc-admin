@@ -7,7 +7,7 @@ import {
   UrlTree,
   provideRouter,
 } from '@angular/router';
-import { authGuard, permissionGuard, routes } from './app.routes';
+import { authGuard, defaultRouteRedirect, permissionGuard, routes } from './app.routes';
 import { ROUTE_ACCESS } from './app.navigation';
 import { AuthService } from './core/auth.service';
 
@@ -21,7 +21,7 @@ function makeRoute(path: string, permissions?: readonly string[]): ActivatedRout
 describe('route guards', () => {
   const auth = {
     ensureSession: vi.fn(() => Promise.resolve(false)),
-    hasAllPermissions: vi.fn(() => false),
+    hasAllPermissions: vi.fn<(codes: readonly string[]) => boolean>(() => false),
   };
 
   beforeEach(() => {
@@ -105,5 +105,22 @@ describe('route guards', () => {
     expect(protectedRoutes.length).toBeGreaterThan(0);
     expect(protectedRoutes.every((route) => route.canActivate?.length === 1)).toBe(true);
     expect(protectedRoutes.every((route) => route.canActivate?.[0] === permissionGuard)).toBe(true);
+  });
+
+  it('redirects the root path dynamically based on granted permissions', () => {
+    const runRedirect = () =>
+      TestBed.runInInjectionContext(() => defaultRouteRedirect({} as never));
+
+    expect(runRedirect()).toBe('/security');
+
+    auth.hasAllPermissions.mockImplementation((required: readonly string[]) =>
+      required.every((code) => code === 'user:directory:read'),
+    );
+    expect(runRedirect()).toBe('/users');
+
+    auth.hasAllPermissions.mockImplementation((required: readonly string[]) =>
+      required.every((code) => code === 'permission:directory:read'),
+    );
+    expect(runRedirect()).toBe('/permissions');
   });
 });

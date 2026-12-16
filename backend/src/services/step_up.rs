@@ -1,17 +1,18 @@
 //! Short-lived, session-bound re-authentication for high-risk mutations.
 
-use crate::auth as session_auth;
+use crate::auth::{self as session_auth, AuthSessionConfig};
 use crate::error::{db_error, ApiError};
 use crate::mfa::MfaConfig;
 use crate::models::{StepUpRequest, StepUpResponse};
 use crate::repositories;
 use crate::services::mfa;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, HeaderName};
 use chrono::{Duration, Utc};
 use serde_json::json;
 use sqlx::PgPool;
 
 pub const HEADER: &str = "X-Step-Up-Token";
+pub const STEP_UP_HEADER: HeaderName = HeaderName::from_static("x-step-up-token");
 pub const PASSWORD_CHANGE_SCOPE: &str = "auth.password.change";
 pub const USERS_SENSITIVE_SCOPE: &str = "users.sensitive";
 pub const USERS_ROLES_SCOPE: &str = "users.roles.write";
@@ -41,6 +42,7 @@ pub fn is_valid_scope(scope: &str) -> bool {
 
 pub async fn issue(
     pool: &PgPool,
+    auth_config: &AuthSessionConfig,
     mfa_config: &MfaConfig,
     session_id: i64,
     user_id: i64,
@@ -51,6 +53,7 @@ pub async fn issue(
     }
     mfa::verify_reauthentication(
         pool,
+        auth_config,
         mfa_config,
         user_id,
         &req.current_password,

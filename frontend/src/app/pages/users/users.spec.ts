@@ -525,4 +525,120 @@ describe('UsersPage', () => {
       expect.objectContaining({ duration: 5000 }),
     );
   });
+
+  it('refreshes session once per mutation and refreshes table when profile update succeeds before role assignment fails', async () => {
+    grantedPermissions.set(new Set(['dashboard:analytics:read', 'user:write', 'user:roles:write']));
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const snackBar = (page as unknown as { snackBar: MatSnackBar }).snackBar;
+    const openSnackBar = vi.spyOn(snackBar, 'open').mockImplementation(() => null as never);
+
+    vi.spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never);
+    refreshSession.mockClear();
+    await page.onDelete(USERS[2]);
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+
+    vi.spyOn(dialog, 'open')
+      .mockReturnValueOnce({
+        afterClosed: () =>
+          of({
+            username: 'sarah',
+            password: '',
+            displayName: 'Sarah Partial',
+            email: 'sarah@example.com',
+            departmentId: 1,
+            status: 'inactive',
+            roleIds: [],
+          }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never);
+    assignUserRoles.mockRejectedValueOnce(new HttpErrorResponse({ status: 500 }));
+    getUsers.mockClear();
+
+    await page.onEdit(USERS[0]);
+    expect(updateUser).toHaveBeenCalled();
+    expect(getUsers).toHaveBeenCalledTimes(1);
+    expect(openSnackBar).toHaveBeenCalledWith(
+      '操作失败，请稍后重试',
+      '关闭',
+      expect.objectContaining({ duration: 5000 }),
+    );
+  });
+
+  it('cancels pending debounced search timer on immediate filter, sort, reset, paging, and destroy', async () => {
+    vi.useFakeTimers();
+    getUsers.mockClear();
+
+    page.searchUsers('pending');
+    page.applyRoleFilter('Auditor');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(getUsers).toHaveBeenCalledTimes(1);
+
+    page.searchUsers('pending');
+    page.applyStatusFilter('active');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(getUsers).toHaveBeenCalledTimes(2);
+
+    page.searchUsers('pending');
+    page.applySort('displayName:asc');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(getUsers).toHaveBeenCalledTimes(3);
+
+    page.searchUsers('pending');
+    page.resetFilters();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(getUsers).toHaveBeenCalledTimes(4);
+
+    page.searchUsers('pending');
+    page.goToPage(2);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(getUsers).toHaveBeenCalledTimes(5);
+
+    page.searchUsers('pending');
+    page.ngOnDestroy();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(getUsers).toHaveBeenCalledTimes(5);
+
+    vi.useRealTimers();
+  });
+
+  it('guards openEditor and changeSelectedRoles against concurrent re-entry while loading', async () => {
+    grantedPermissions.set(new Set(['user:write', 'user:roles:write']));
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const dialogOpen = vi
+      .spyOn(dialog, 'open')
+      .mockReturnValue({ afterClosed: () => of(undefined) } as never);
+
+    let resolveRoles!: (roles: Role[]) => void;
+    getRoles.mockImplementationOnce(
+      () => new Promise<Role[]>((resolve) => (resolveRoles = resolve)),
+    );
+
+    const firstEditor = page.onCreate();
+    const secondEditor = page.onCreate();
+    expect(getRoles).toHaveBeenCalledTimes(1);
+    resolveRoles(ROLES);
+    await Promise.all([firstEditor, secondEditor]);
+    expect(dialogOpen).toHaveBeenCalledTimes(1);
+
+    page.toggleRow('2', true);
+    getRoles.mockClear();
+    dialogOpen.mockClear();
+    let resolveBatchRoles!: (roles: Role[]) => void;
+    getRoles.mockImplementationOnce(
+      () => new Promise<Role[]>((resolve) => (resolveBatchRoles = resolve)),
+    );
+
+    const firstBatch = page.changeSelectedRoles();
+    const secondBatch = page.changeSelectedRoles();
+    expect(getRoles).toHaveBeenCalledTimes(1);
+    resolveBatchRoles(ROLES);
+    await Promise.all([firstBatch, secondBatch]);
+    expect(dialogOpen).toHaveBeenCalledTimes(1);
+  });
 });

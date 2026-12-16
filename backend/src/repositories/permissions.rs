@@ -2,7 +2,7 @@
 
 use crate::access::ActorContext;
 use crate::models::{DashboardStatsRow, PermissionGroupRow, PermissionRow};
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 
 pub async fn auth_context(
     pool: &PgPool,
@@ -75,8 +75,8 @@ pub async fn list_permissions(pool: &PgPool) -> Result<Vec<PermissionRow>, sqlx:
     .await
 }
 
-pub async fn permission_codes_by_user(
-    pool: &PgPool,
+pub async fn permission_codes_by_user<'e>(
+    executor: impl PgExecutor<'e>,
     user_id: i64,
 ) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar::<_, String>(
@@ -89,7 +89,7 @@ pub async fn permission_codes_by_user(
          ORDER BY p.code",
     )
     .bind(user_id)
-    .fetch_all(pool)
+    .fetch_all(executor)
     .await
 }
 

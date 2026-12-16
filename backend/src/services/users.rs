@@ -1,6 +1,6 @@
 //! 用户服务：参数校验 + 业务规则（无 SQL）
 
-use crate::access::ActorContext;
+use crate::access::{ActorContext, DataScope};
 use crate::error::{db_error, ApiError};
 use crate::models::{
     nullable_patch, user_response, user_with_roles_response, AssignRolesRequest,
@@ -11,6 +11,9 @@ use crate::repositories;
 use crate::services::{auth, departments};
 use serde_json::json;
 use sqlx::PgPool;
+
+const MAX_BATCH_USER_IDS: usize = 100;
+const MAX_EMAIL_LENGTH: usize = 255;
 
 pub async fn list(
     pool: &PgPool,
@@ -167,10 +170,16 @@ async fn prepare_new_user(
     can_grant_super_admin: bool,
     can_assign_department: bool,
 ) -> Result<repositories::users::NewUser, ApiError> {
-    let (username, display_name, status) = validate_create_inputs(actor, req)?;
+    let (username, display_name, email, status) = validate_create_inputs(actor, req)?;
     if let Some(role_ids) = &req.role_ids {
-        validate_role_grant_scope(pool, Some(actor.user_id), role_ids, can_grant_super_admin)
-            .await?;
+        validate_role_grant_scope(
+            pool,
+            Some(actor.user_id),
+            Some(actor.data_scope),
+            role_ids,
+            can_grant_super_admin,
+        )
+        .await?;
     }
     let department_id =
         resolve_create_department(pool, actor, req.department_id, can_assign_department).await?;
@@ -179,7 +188,7 @@ async fn prepare_new_user(
         username,
         password_hash,
         display_name,
-        email: req.email.clone(),
+        email,
         status,
         organization_id: actor.organization_id,
         department_id,
@@ -189,15 +198,16 @@ async fn prepare_new_user(
 fn validate_create_inputs(
     actor: &ActorContext,
     req: &CreateUserRequest,
-) -> Result<(String, String, String), ApiError> {
+) -> Result<(String, String, Option<String>, String), ApiError> {
     if !actor.can_create_peer() {
         return Err(ApiError::forbidden("当前数据范围不允许创建其他用户"));
     }
     let username = validate_username(&req.username)?;
     auth::validate_password(&req.password)?;
     let display_name = validate_display_name(&req.display_name)?;
+    let email = validate_optional_email(req.email.as_deref())?;
     let status = validate_user_status(req.status.as_deref().unwrap_or("active"))?;
-    Ok((username, display_name, status))
+    Ok((username, display_name, email, status))
 }
 
 fn validate_username(value: &str) -> Result<String, ApiError> {
@@ -218,10 +228,23 @@ fn validate_username(value: &str) -> Result<String, ApiError> {
 
 fn validate_display_name(value: &str) -> Result<String, ApiError> {
     let display_name = value.trim();
-    if display_name.is_empty() || display_name.len() > 128 {
+    if display_name.is_empty() || display_name.chars().count() > 128 {
         return Err(ApiError::validation("显示名称长度需在 1-128 个字符之间"));
     }
     Ok(display_name.to_string())
+}
+
+fn validate_optional_email(value: Option<&str>) -> Result<Option<String>, ApiError> {
+    let Some(trimmed) = value
+        .map(str::trim)
+        .filter(|candidate| !candidate.is_empty())
+    else {
+        return Ok(None);
+    };
+    if trimmed.chars().count() > MAX_EMAIL_LENGTH {
+        return Err(ApiError::validation("邮箱长度不能超过 255 个字符"));
+    }
+    Ok(Some(trimmed.to_string()))
 }
 
 fn validate_user_status(status: &str) -> Result<String, ApiError> {
@@ -310,6 +333,9 @@ pub async fn update(
     can_assign_department: bool,
 ) -> Result<UserResponse, ApiError> {
     ensure_actor_can_access(pool, actor, id).await?;
+    if actor.is_some_and(|context| context.user_id != id) {
+        ensure_actor_dominates_target(pool, actor, id, can_grant_super_admin).await?;
+    }
     let prepared = prepare_user_update(
         pool,
         id,
@@ -335,7 +361,6 @@ async fn prepare_user_update(
     can_grant_super_admin: bool,
     can_assign_department: bool,
 ) -> Result<PreparedUserUpdate, ApiError> {
-    let actor_user_id = actor.map(|context| context.user_id);
     let department_id =
         resolve_update_department(pool, actor, id, req.department_id, can_assign_department)
             .await?;
@@ -346,14 +371,14 @@ async fn prepare_user_update(
         .transpose()?;
     validate_update_status(
         pool,
-        actor_user_id,
+        actor,
         id,
         req.status.as_deref(),
         can_grant_super_admin,
     )
     .await?;
     let password_hash = prepare_password_hash(req.password.as_deref()).await?;
-    let (email_is_set, email) = normalize_email_patch(&req.email);
+    let (email_is_set, email) = normalize_email_patch(&req.email)?;
     let status_revokes_sessions = req.status.as_deref().is_some_and(|s| s != "active");
     Ok(PreparedUserUpdate {
         display_name,
@@ -388,7 +413,7 @@ async fn resolve_update_department(
 
 async fn validate_update_status(
     pool: &PgPool,
-    actor_user_id: Option<i64>,
+    actor: Option<&ActorContext>,
     id: i64,
     status: Option<&str>,
     can_grant_super_admin: bool,
@@ -397,16 +422,32 @@ async fn validate_update_status(
         return Ok(());
     };
     validate_user_status(status)?;
-    if status != "active" && actor_user_id == Some(id) {
+    if status != "active" && actor.is_some_and(|context| context.user_id == id) {
         return Err(ApiError::forbidden("不能停用当前登录账号"));
     }
     if status == "active" {
-        let role_ids = repositories::users::role_ids_by_user(pool, id)
-            .await
-            .map_err(db_error)?;
-        validate_role_grant_scope(pool, actor_user_id, &role_ids, can_grant_super_admin).await?;
+        validate_reactivation_roles(pool, actor, id, can_grant_super_admin).await?;
     }
     Ok(())
+}
+
+async fn validate_reactivation_roles(
+    pool: &PgPool,
+    actor: Option<&ActorContext>,
+    id: i64,
+    can_grant_super_admin: bool,
+) -> Result<(), ApiError> {
+    let role_ids = repositories::users::role_ids_by_user(pool, id)
+        .await
+        .map_err(db_error)?;
+    validate_role_grant_scope(
+        pool,
+        actor.map(|context| context.user_id),
+        actor.map(|context| context.data_scope),
+        &role_ids,
+        can_grant_super_admin,
+    )
+    .await
 }
 
 async fn prepare_password_hash(password: Option<&str>) -> Result<Option<String>, ApiError> {
@@ -417,13 +458,12 @@ async fn prepare_password_hash(password: Option<&str>) -> Result<Option<String>,
     Ok(Some(auth::hash_password_async(password).await?))
 }
 
-fn normalize_email_patch(patch: &crate::models::NullablePatch<String>) -> (bool, Option<String>) {
+fn normalize_email_patch(
+    patch: &crate::models::NullablePatch<String>,
+) -> Result<(bool, Option<String>), ApiError> {
     let (email_is_set, email) = nullable_patch(patch);
-    let email = email.and_then(|value| {
-        let trimmed = value.trim().to_string();
-        (!trimmed.is_empty()).then_some(trimmed)
-    });
-    (email_is_set, email)
+    let email = validate_optional_email(email.as_deref())?;
+    Ok((email_is_set, email))
 }
 
 async fn persist_user_update(
@@ -488,6 +528,9 @@ async fn revoke_sessions_after_user_update(
     if !password_reset && !status_revokes_sessions {
         return Ok(());
     }
+    repositories::mfa::consume_login_challenges_for_user(&mut *transaction, id)
+        .await
+        .map_err(db_error)?;
     let revoked_sessions = repositories::auth_sessions::revoke_all_for_user(&mut *transaction, id)
         .await
         .map_err(db_error)?;
@@ -536,8 +579,11 @@ pub async fn delete(pool: &PgPool, id: i64, actor: Option<&ActorContext>) -> Res
     if actor_user_id == Some(id) {
         return Err(ApiError::forbidden("不能删除当前登录账号"));
     }
+    let can_grant_super_admin =
+        actor.is_some_and(|context| context.has_permission("user:super_admin:grant"));
+    ensure_actor_dominates_target(pool, actor, id, can_grant_super_admin).await?;
     let mut transaction = pool.begin().await.map_err(db_error)?;
-    delete_user_in_tx(pool, &mut transaction, actor_user_id, id).await?;
+    delete_user_in_tx(&mut transaction, actor_user_id, id).await?;
     transaction.commit().await.map_err(db_error)
 }
 
@@ -548,10 +594,11 @@ pub async fn delete_many(
 ) -> Result<(), ApiError> {
     let actor = actor.ok_or_else(missing_authenticated_actor)?;
     validate_batch_user_ids(&req.user_ids, actor.user_id)?;
-    ensure_actor_can_access_all(pool, actor, &req.user_ids).await?;
+    let can_grant_super_admin = actor.has_permission("user:super_admin:grant");
+    ensure_actor_can_mutate_all(pool, actor, &req.user_ids, can_grant_super_admin).await?;
     let mut transaction = pool.begin().await.map_err(db_error)?;
     for &user_id in &req.user_ids {
-        delete_user_in_tx(pool, &mut transaction, Some(actor.user_id), user_id).await?;
+        delete_user_in_tx(&mut transaction, Some(actor.user_id), user_id).await?;
     }
     transaction.commit().await.map_err(db_error)
 }
@@ -560,25 +607,26 @@ fn missing_authenticated_actor() -> ApiError {
     ApiError::forbidden("需要认证用户")
 }
 
-async fn ensure_actor_can_access_all(
+async fn ensure_actor_can_mutate_all(
     pool: &PgPool,
     actor: &ActorContext,
     user_ids: &[i64],
+    can_grant_super_admin: bool,
 ) -> Result<(), ApiError> {
     for &user_id in user_ids {
         ensure_actor_can_access(pool, Some(actor), user_id).await?;
+        ensure_actor_dominates_target(pool, Some(actor), user_id, can_grant_super_admin).await?;
     }
     Ok(())
 }
 
 async fn delete_user_in_tx(
-    pool: &PgPool,
     transaction: &mut sqlx::PgConnection,
     actor_user_id: Option<i64>,
     user_id: i64,
 ) -> Result<(), ApiError> {
     protect_last_super_admin(&mut *transaction, user_id).await?;
-    let previous_role_ids = repositories::users::role_ids_by_user(pool, user_id)
+    let previous_role_ids = repositories::users::role_ids_by_user(&mut *transaction, user_id)
         .await
         .map_err(db_error)?;
     soft_delete_and_revoke_sessions(&mut *transaction, actor_user_id, user_id).await?;
@@ -605,6 +653,9 @@ async fn soft_delete_and_revoke_sessions(
     if !deleted {
         return Err(user_not_found());
     }
+    repositories::mfa::consume_login_challenges_for_user(&mut *transaction, user_id)
+        .await
+        .map_err(db_error)?;
     let revoked_sessions =
         repositories::auth_sessions::revoke_all_for_user(&mut *transaction, user_id)
             .await
@@ -626,15 +677,25 @@ pub async fn assign_roles(
     req: &AssignRolesRequest,
     can_grant_super_admin: bool,
 ) -> Result<(), ApiError> {
-    ensure_actor_can_access(pool, actor, user_id).await?;
     let actor_user_id = actor.map(|context| context.user_id);
-    validate_role_grant_scope(pool, actor_user_id, &req.role_ids, can_grant_super_admin).await?;
+    if actor_user_id == Some(user_id) {
+        return Err(ApiError::forbidden("不能修改当前登录账号的角色"));
+    }
+    ensure_actor_can_access(pool, actor, user_id).await?;
+    ensure_actor_dominates_target(pool, actor, user_id, can_grant_super_admin).await?;
+    validate_role_grant_scope(
+        pool,
+        actor_user_id,
+        actor.map(|context| context.data_scope),
+        &req.role_ids,
+        can_grant_super_admin,
+    )
+    .await?;
     let super_admin_role_id = repositories::roles::id_by_code(pool, "super_admin")
         .await
         .map_err(db_error)?;
     let mut transaction = pool.begin().await.map_err(db_error)?;
     assign_roles_in_tx(
-        pool,
         &mut transaction,
         actor_user_id,
         user_id,
@@ -656,11 +717,12 @@ pub async fn assign_roles_many(
     validate_role_grant_scope(
         pool,
         Some(actor.user_id),
+        Some(actor.data_scope),
         &req.role_ids,
         can_grant_super_admin,
     )
     .await?;
-    ensure_actor_can_access_all(pool, actor, &req.user_ids).await?;
+    ensure_actor_can_mutate_all(pool, actor, &req.user_ids, can_grant_super_admin).await?;
     let super_admin_role_id = repositories::roles::id_by_code(pool, "super_admin")
         .await
         .map_err(db_error)?;
@@ -676,7 +738,6 @@ async fn persist_batch_role_assignments(
     let mut transaction = pool.begin().await.map_err(db_error)?;
     for &user_id in &req.user_ids {
         assign_roles_in_tx(
-            pool,
             &mut transaction,
             Some(actor_user_id),
             user_id,
@@ -689,14 +750,13 @@ async fn persist_batch_role_assignments(
 }
 
 async fn assign_roles_in_tx(
-    pool: &PgPool,
     transaction: &mut sqlx::PgConnection,
     actor_user_id: Option<i64>,
     user_id: i64,
     role_ids: &[i64],
     super_admin_role_id: Option<i64>,
 ) -> Result<(), ApiError> {
-    let previous_role_ids = repositories::users::role_ids_by_user(pool, user_id)
+    let previous_role_ids = repositories::users::role_ids_by_user(&mut *transaction, user_id)
         .await
         .map_err(db_error)?;
     if !super_admin_role_id.is_some_and(|id| role_ids.contains(&id)) {
@@ -771,9 +831,51 @@ async fn ensure_actor_can_access(
     Ok(())
 }
 
+async fn ensure_actor_dominates_target(
+    pool: &PgPool,
+    actor: Option<&ActorContext>,
+    target_user_id: i64,
+    can_grant_super_admin: bool,
+) -> Result<(), ApiError> {
+    let Some(actor) = actor else {
+        return Ok(());
+    };
+    let target = repositories::users::authority_snapshot(pool, target_user_id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(user_not_found)?;
+    check_actor_dominance(actor, &target, can_grant_super_admin)
+}
+
+fn check_actor_dominance(
+    actor: &ActorContext,
+    target: &repositories::users::UserAuthorityRow,
+    can_grant_super_admin: bool,
+) -> Result<(), ApiError> {
+    if target.is_super_admin && !can_grant_super_admin {
+        return Err(ApiError::forbidden("不能操作超级管理员账号"));
+    }
+    let target_scope = DataScope::from_database(&target.data_scope)
+        .ok_or_else(|| ApiError::internal("目标账号包含无效的数据范围"))?;
+    if !actor.data_scope.can_grant(target_scope) {
+        return Err(ApiError::forbidden("不能操作数据范围高于自身的账号"));
+    }
+    if target
+        .permission_codes
+        .iter()
+        .any(|permission| !actor.has_permission(permission))
+    {
+        return Err(ApiError::forbidden("不能操作拥有超出自身权限的账号"));
+    }
+    Ok(())
+}
+
 fn validate_batch_user_ids(user_ids: &[i64], actor_user_id: i64) -> Result<(), ApiError> {
     if user_ids.is_empty() {
         return Err(ApiError::validation("至少需要选择一个用户"));
+    }
+    if user_ids.len() > MAX_BATCH_USER_IDS {
+        return Err(ApiError::validation("单次批量操作最多支持 100 个用户"));
     }
     let unique_ids = user_ids
         .iter()
@@ -791,12 +893,35 @@ fn validate_batch_user_ids(user_ids: &[i64], actor_user_id: i64) -> Result<(), A
 async fn validate_role_grant_scope(
     pool: &PgPool,
     actor_user_id: Option<i64>,
+    actor_data_scope: Option<DataScope>,
     role_ids: &[i64],
     can_grant_super_admin: bool,
 ) -> Result<(), ApiError> {
     validate_active_unique_roles(pool, role_ids).await?;
     validate_super_admin_grant(pool, role_ids, can_grant_super_admin).await?;
+    validate_actor_data_scope_subset(pool, actor_data_scope, role_ids).await?;
     validate_actor_permission_subset(pool, actor_user_id, role_ids).await
+}
+
+async fn validate_actor_data_scope_subset(
+    pool: &PgPool,
+    actor_data_scope: Option<DataScope>,
+    role_ids: &[i64],
+) -> Result<(), ApiError> {
+    let Some(actor_data_scope) = actor_data_scope else {
+        return Ok(());
+    };
+    let scopes = repositories::roles::active_data_scopes_by_ids(pool, role_ids)
+        .await
+        .map_err(db_error)?;
+    for scope in scopes {
+        let role_scope = DataScope::from_database(&scope)
+            .ok_or_else(|| ApiError::internal("角色包含无效的数据范围"))?;
+        if !actor_data_scope.can_grant(role_scope) {
+            return Err(ApiError::forbidden("不能分配数据范围超出自身权限的角色"));
+        }
+    }
+    Ok(())
 }
 
 async fn validate_active_unique_roles(pool: &PgPool, role_ids: &[i64]) -> Result<(), ApiError> {
@@ -906,13 +1031,65 @@ mod tests {
         assert!(validate_batch_user_ids(&[], 1).is_err());
         assert!(validate_batch_user_ids(&[2, 2], 1).is_err());
         assert!(validate_batch_user_ids(&[1, 2], 1).is_err());
+        let too_many: Vec<i64> = (2..=102).collect();
+        assert!(validate_batch_user_ids(&too_many, 1).is_err());
         assert!(validate_batch_user_ids(&[2, 3], 1).is_ok());
 
         assert!(validate_username("ab").is_err());
         assert!(validate_username("bad!name").is_err());
         assert_eq!(validate_username(" alice_1 ").expect("username"), "alice_1");
         assert!(validate_display_name("   ").is_err());
+        assert!(validate_display_name(&"a".repeat(129)).is_err());
+        assert_eq!(
+            validate_optional_email(Some("   ")).expect("blank email"),
+            None
+        );
+        assert_eq!(
+            validate_optional_email(Some(" alice@example.com ")).expect("trimmed email"),
+            Some("alice@example.com".to_string())
+        );
+        assert!(validate_optional_email(Some(&format!("{}@e.co", "a".repeat(252)))).is_err());
         assert!(validate_user_status("deleted").is_err());
         assert_eq!(validate_user_status("active").expect("status"), "active");
+    }
+
+    #[test]
+    fn actor_dominance_enforces_super_admin_scope_and_permission_subset() {
+        let actor = ActorContext {
+            user_id: 1,
+            session_id: 1,
+            organization_id: 1,
+            department_id: Some(1),
+            data_scope: DataScope::Department,
+            permission_codes: ["user:directory:write".to_string()].into_iter().collect(),
+        };
+        let super_admin_target = repositories::users::UserAuthorityRow {
+            is_super_admin: true,
+            data_scope: "self".to_string(),
+            permission_codes: Vec::new(),
+        };
+        assert!(check_actor_dominance(&actor, &super_admin_target, false).is_err());
+        assert!(check_actor_dominance(&actor, &super_admin_target, true).is_ok());
+
+        let higher_scope_target = repositories::users::UserAuthorityRow {
+            is_super_admin: false,
+            data_scope: "organization".to_string(),
+            permission_codes: Vec::new(),
+        };
+        assert!(check_actor_dominance(&actor, &higher_scope_target, false).is_err());
+
+        let higher_perm_target = repositories::users::UserAuthorityRow {
+            is_super_admin: false,
+            data_scope: "department".to_string(),
+            permission_codes: vec!["role:directory:write".to_string()],
+        };
+        assert!(check_actor_dominance(&actor, &higher_perm_target, false).is_err());
+
+        let subordinate_target = repositories::users::UserAuthorityRow {
+            is_super_admin: false,
+            data_scope: "self".to_string(),
+            permission_codes: vec!["user:directory:write".to_string()],
+        };
+        assert!(check_actor_dominance(&actor, &subordinate_target, false).is_ok());
     }
 }

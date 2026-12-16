@@ -11,7 +11,7 @@ import { AuthService } from '../../core/auth.service';
 import { ConfirmDialog } from '../../core/confirm.dialog';
 import { ModuleUnlockService } from '../../core/module-unlock.service';
 import { StepUpDialog } from '../../core/step-up.dialog';
-import { DataScope, Role, RolePermissionRow } from '../../core/models';
+import { DataScope, PermissionGroup, Role, RolePermissionRow } from '../../core/models';
 import { AssignPermissionsDialog } from '../role-permissions/assign-permissions.dialog';
 import { RoleEditorDialog, RoleEditorResult } from './role-editor.dialog';
 
@@ -158,46 +158,64 @@ export class RolesPage implements OnInit {
   }
 
   async onEditPermissions(role: Role): Promise<void> {
+    const dialogData = await this.loadPermissionDialogData(role.id);
+    if (!dialogData) {
+      return;
+    }
+    const row: RolePermissionRow = {
+      roleId: role.id,
+      roleCode: role.code,
+      roleName: role.name,
+      usersAssigned: role.members,
+      active: role.isActive,
+      groupIds: role.permissionGroupIds,
+    };
+    const permissionIds: string[] | undefined = await firstValueFrom(
+      this.dialog
+        .open(AssignPermissionsDialog, {
+          width: '960px',
+          maxWidth: 'calc(100vw - 32px)',
+          maxHeight: 'calc(100dvh - 32px)',
+          panelClass: 'assign-dialog-panel',
+          data: { role: row, groups: dialogData.groups, assigned: dialogData.assigned },
+        })
+        .afterClosed(),
+    );
+    if (!permissionIds) {
+      return;
+    }
+    const stepUpToken = await this.stepUp(
+      'roles.permissions.write',
+      '权限变更需要再认证',
+      '更新角色权限前，请验证当前管理员身份。',
+    );
+    if (!stepUpToken) {
+      return;
+    }
+    await this.runMutation(
+      () => this.roleApi.assignRolePermissions(role.id, permissionIds, stepUpToken),
+      `已更新 ${role.name} 的权限`,
+    );
+  }
+
+  private async loadPermissionDialogData(
+    roleId: string,
+  ): Promise<{ groups: PermissionGroup[]; assigned: string[] } | null> {
+    if (this.busy()) {
+      return null;
+    }
+    this.busy.set(true);
     try {
       const [groups, assigned] = await Promise.all([
         this.permissionApi.getPermissionGroups(),
-        this.roleApi.getAssignedPermissionIds(role.id),
+        this.roleApi.getAssignedPermissionIds(roleId),
       ]);
-      const row: RolePermissionRow = {
-        roleId: role.id,
-        roleCode: role.code,
-        roleName: role.name,
-        usersAssigned: role.members,
-        active: role.isActive,
-        groupIds: role.permissionGroupIds,
-      };
-      const permissionIds: string[] | undefined = await firstValueFrom(
-        this.dialog
-          .open(AssignPermissionsDialog, {
-            width: '960px',
-            maxWidth: 'calc(100vw - 32px)',
-            maxHeight: 'calc(100dvh - 32px)',
-            panelClass: 'assign-dialog-panel',
-            data: { role: row, groups, assigned },
-          })
-          .afterClosed(),
-      );
-      if (permissionIds) {
-        const stepUpToken = await this.stepUp(
-          'roles.permissions.write',
-          '权限变更需要再认证',
-          '更新角色权限前，请验证当前管理员身份。',
-        );
-        if (!stepUpToken) {
-          return;
-        }
-        await this.runMutation(
-          () => this.roleApi.assignRolePermissions(role.id, permissionIds, stepUpToken),
-          `已更新 ${role.name} 的权限`,
-        );
-      }
+      return { groups, assigned };
     } catch (error) {
       this.showError(error, '权限数据加载失败');
+      return null;
+    } finally {
+      this.busy.set(false);
     }
   }
 

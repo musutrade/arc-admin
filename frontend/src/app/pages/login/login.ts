@@ -107,6 +107,8 @@ export class LoginPage {
     this.methods.set([]);
     this.enrollmentSecret.set('');
     this.enrollmentQrCode.set('');
+    this.totpForm().reset({ code: '' });
+    this.recoveryForm().reset({ code: '' });
     this.error.set(null);
   }
 

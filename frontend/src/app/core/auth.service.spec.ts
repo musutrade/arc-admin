@@ -200,4 +200,127 @@ describe('AuthService', () => {
     req2.flush({ ...unlockResponse, module: 'roles' });
     await expect(withoutCode).resolves.toEqual({ ...unlockResponse, module: 'roles' });
   });
+
+  it('increments sessionEpoch on login and session clear', async () => {
+    expect(service.sessionEpoch()).toBe(0);
+
+    const loginPromise = service.login('admin', 'secure-password', false);
+    http.expectOne('/api/v1/auth/login').flush(loginResponse);
+    await vi.waitFor(() => {
+      const reqs = http.match('/api/v1/auth/me/permissions');
+      expect(reqs).toHaveLength(1);
+      reqs[0].flush({ codes: ['user:directory:read'] });
+    });
+    await loginPromise;
+    expect(service.sessionEpoch()).toBe(1);
+
+    service.handleUnauthorized();
+    expect(service.sessionEpoch()).toBe(2);
+  });
+
+  it('ignores stale ensureSession results when session changes mid-flight', async () => {
+    const staleEnsure = service.ensureSession();
+    const meReq = http.expectOne('/api/v1/auth/me');
+    const permReq = http.expectOne('/api/v1/auth/me/permissions');
+
+    service.handleUnauthorized();
+    meReq.flush(user);
+    permReq.flush({ codes: ['user:directory:read'] });
+
+    await expect(staleEnsure).resolves.toBe(false);
+    expect(service.currentUser()).toBeNull();
+    expect(service.permissions().size).toBe(0);
+  });
+
+  it('does not clear a newer session when a stale ensureSession fails', async () => {
+    const staleEnsure = service.ensureSession();
+    const staleMe = http.expectOne('/api/v1/auth/me');
+    const stalePerm = http.expectOne('/api/v1/auth/me/permissions');
+
+    service.handleUnauthorized();
+    const freshEnsure = service.ensureSession();
+    const freshMe = http.expectOne('/api/v1/auth/me');
+    const freshPerm = http.expectOne('/api/v1/auth/me/permissions');
+
+    freshMe.flush(user);
+    freshPerm.flush({ codes: ['role:directory:read'] });
+    await expect(freshEnsure).resolves.toBe(true);
+
+    staleMe.flush({ message: 'expired' }, { status: 401, statusText: 'Unauthorized' });
+    stalePerm.flush({ message: 'expired' }, { status: 401, statusText: 'Unauthorized' });
+    await expect(staleEnsure).resolves.toBe(false);
+
+    expect(service.currentUser()).toEqual(user);
+    expect(service.hasPermission('role:directory:read')).toBe(true);
+  });
+
+  it('verifies active session permissions and handles failure or stale epoch', async () => {
+    const initial = service.ensureSession();
+    http.expectOne('/api/v1/auth/me').flush(user);
+    http.expectOne('/api/v1/auth/me/permissions').flush({ codes: ['user:directory:read'] });
+    await expect(initial).resolves.toBe(true);
+
+    const activeCheck = service.ensureSession();
+    http.expectOne('/api/v1/auth/me/permissions').flush({ codes: ['audit:logs:read'] });
+    await expect(activeCheck).resolves.toBe(true);
+    expect(service.hasPermission('audit:logs:read')).toBe(true);
+
+    const staleActive = service.ensureSession();
+    const stalePermReq = http.expectOne('/api/v1/auth/me/permissions');
+    service.handleUnauthorized();
+    stalePermReq.flush({ codes: ['user:directory:read'] });
+    await expect(staleActive).resolves.toBe(false);
+    expect(service.currentUser()).toBeNull();
+
+    const reauth = service.ensureSession();
+    http.expectOne('/api/v1/auth/me').flush(user);
+    http.expectOne('/api/v1/auth/me/permissions').flush({ codes: ['user:directory:read'] });
+    await expect(reauth).resolves.toBe(true);
+
+    const failingActive = service.ensureSession();
+    http
+      .expectOne('/api/v1/auth/me/permissions')
+      .flush({ message: 'unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+    await expect(failingActive).resolves.toBe(false);
+    expect(service.currentUser()).toBeNull();
+  });
+
+  it('skips stale refreshSession and MFA status writes after session clear', async () => {
+    const refresh = service.refreshSession();
+    const meReq = http.expectOne('/api/v1/auth/me');
+    const permReq = http.expectOne('/api/v1/auth/me/permissions');
+    service.handleUnauthorized();
+    meReq.flush(user);
+    permReq.flush({ codes: ['user:directory:read'] });
+    await refresh;
+
+    expect(service.currentUser()).toBeNull();
+    expect(service.permissions().size).toBe(0);
+
+    const staleMfa = service.ensureMfaStatus();
+    const staleMfaReq = http.expectOne('/api/v1/auth/me/mfa');
+    service.handleUnauthorized();
+
+    const freshMfaStatus = {
+      required: false,
+      totpEnabled: false,
+      recoveryCodesRemaining: 0,
+      passkeys: [],
+    };
+    const freshMfa = service.ensureMfaStatus();
+    const freshMfaReq = http.expectOne('/api/v1/auth/me/mfa');
+
+    staleMfaReq.flush({
+      required: true,
+      totpEnabled: true,
+      recoveryCodesRemaining: 10,
+      passkeys: [],
+    });
+    await staleMfa;
+    expect(service.mfaStatus()).toBeNull();
+
+    freshMfaReq.flush(freshMfaStatus);
+    await expect(freshMfa).resolves.toEqual(freshMfaStatus);
+    expect(service.mfaStatus()).toEqual(freshMfaStatus);
+  });
 });

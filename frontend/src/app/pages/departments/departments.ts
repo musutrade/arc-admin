@@ -41,12 +41,17 @@ export class DepartmentsPage implements OnInit {
   readonly memberCount = computed(() =>
     this.departments().reduce((total, department) => total + department.memberCount, 0),
   );
+  readonly isFiltering = computed(
+    () => this.search().trim().length > 0 || this.statusFilter() !== 'all',
+  );
   readonly visibleDepartments = computed(() => {
     const departments = this.departments();
-    const keyword = this.search().trim().toLocaleLowerCase();
-    const status = this.statusFilter();
-    if (keyword || status !== 'all') {
-      return filterMatchingDepartments(departments, keyword, status);
+    if (this.isFiltering()) {
+      return filterMatchingDepartments(
+        departments,
+        this.search().trim().toLocaleLowerCase(),
+        this.statusFilter(),
+      );
     }
     return filterExpandedDepartments(departments, this.collapsed());
   });
@@ -64,7 +69,7 @@ export class DepartmentsPage implements OnInit {
   }
 
   toggle(department: Department): void {
-    if (department.childCount === 0) {
+    if (department.childCount === 0 || this.isFiltering()) {
       return;
     }
     this.collapsed.update((current) => {

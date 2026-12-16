@@ -78,7 +78,9 @@ describe('DepartmentEditorDialog', () => {
     expect(close).toHaveBeenCalledWith(expect.objectContaining({ parentId: 2 }));
   });
 
-  it('defaults parentId to the root department, first department, or 0 when creating', async () => {
+  it('defaults parentId to an active root, active option, or 0 and validates against parentOptions', async () => {
+    expect(fixture.nativeElement.querySelector('form')?.noValidate).toBe(true);
+
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
       imports: [DepartmentEditorDialog],
@@ -90,6 +92,23 @@ describe('DepartmentEditorDialog', () => {
     }).compileComponents();
     const withRoot = TestBed.createComponent(DepartmentEditorDialog);
     expect(withRoot.componentInstance.departmentModel().parentId).toBe('1');
+    expect(withRoot.componentInstance.departmentForm.parentId().valid()).toBe(true);
+
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [DepartmentEditorDialog],
+      providers: [
+        provideZonelessChangeDetection(),
+        {
+          provide: MAT_DIALOG_DATA,
+          useValue: { department: null, departments: [departments[1], departments[2]] },
+        },
+        { provide: MatDialogRef, useValue: { close: vi.fn() } },
+      ],
+    }).compileComponents();
+    const withActiveChildOnly = TestBed.createComponent(DepartmentEditorDialog);
+    expect(withActiveChildOnly.componentInstance.departmentModel().parentId).toBe('3');
+    expect(withActiveChildOnly.componentInstance.departmentForm.parentId().valid()).toBe(true);
 
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
@@ -100,8 +119,9 @@ describe('DepartmentEditorDialog', () => {
         { provide: MatDialogRef, useValue: { close: vi.fn() } },
       ],
     }).compileComponents();
-    const withoutRoot = TestBed.createComponent(DepartmentEditorDialog);
-    expect(withoutRoot.componentInstance.departmentModel().parentId).toBe('2');
+    const inactiveOnly = TestBed.createComponent(DepartmentEditorDialog);
+    expect(inactiveOnly.componentInstance.departmentModel().parentId).toBe('0');
+    expect(inactiveOnly.componentInstance.departmentForm.parentId().invalid()).toBe(true);
 
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
@@ -114,5 +134,6 @@ describe('DepartmentEditorDialog', () => {
     }).compileComponents();
     const empty = TestBed.createComponent(DepartmentEditorDialog);
     expect(empty.componentInstance.departmentModel().parentId).toBe('0');
+    expect(empty.componentInstance.departmentForm.parentId().invalid()).toBe(true);
   });
 });
