@@ -3,10 +3,13 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
+  constants as fsConstants,
   existsSync,
-  lstatSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmdirSync,
@@ -267,14 +270,27 @@ function sameExecutableMode(localMode, targetMode) {
 }
 
 function localFile(path) {
-  if (!existsSync(path)) {
-    return null;
+  let fd;
+  try {
+    fd = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      return null;
+    }
+    if (error?.code === "ELOOP" || error?.code === "EISDIR") {
+      return { unsupported: true };
+    }
+    throw error;
   }
-  const stat = lstatSync(path);
-  if (!stat.isFile()) {
-    return { unsupported: true };
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) {
+      return { unsupported: true };
+    }
+    return { content: readFileSync(fd), mode: stat.mode, unsupported: false };
+  } finally {
+    closeSync(fd);
   }
-  return { content: readFileSync(path), mode: stat.mode, unsupported: false };
 }
 
 function planUpgrade({ sourceRoot, targetRoot, fromRef, toRef, acceptPaths }) {
