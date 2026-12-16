@@ -76,27 +76,44 @@ pub fn init(format: LogFormat) -> anyhow::Result<TelemetryGuard> {
     let tracer = tracer_provider
         .as_ref()
         .map(|provider| provider.tracer("arc-admin-backend"));
-    match format {
-        LogFormat::Pretty => tracing_subscriber::registry()
-            .with(logging_filter())
-            .with(tracer.map(|tracer| tracing_opentelemetry::layer().with_tracer(tracer)))
-            .with(tracing_subscriber::fmt::layer().compact())
-            .try_init()
-            .map_err(|error| anyhow::anyhow!("failed to initialize logging: {error}"))?,
-        LogFormat::Json => tracing_subscriber::registry()
-            .with(logging_filter())
-            .with(tracer.map(|tracer| tracing_opentelemetry::layer().with_tracer(tracer)))
-            .with(
-                tracing_subscriber::fmt::layer()
-                    .json()
-                    .flatten_event(false)
-                    .with_current_span(true)
-                    .with_span_list(false),
-            )
-            .try_init()
-            .map_err(|error| anyhow::anyhow!("failed to initialize logging: {error}"))?,
-    }
+    init_subscriber(format, tracer)?;
     Ok(TelemetryGuard { tracer_provider })
+}
+
+fn init_subscriber(
+    format: LogFormat,
+    tracer: Option<opentelemetry_sdk::trace::SdkTracer>,
+) -> anyhow::Result<()> {
+    match format {
+        LogFormat::Pretty => init_pretty_subscriber(tracer),
+        LogFormat::Json => init_json_subscriber(tracer),
+    }
+}
+
+fn init_pretty_subscriber(
+    tracer: Option<opentelemetry_sdk::trace::SdkTracer>,
+) -> anyhow::Result<()> {
+    tracing_subscriber::registry()
+        .with(logging_filter())
+        .with(tracer.map(|tracer| tracing_opentelemetry::layer().with_tracer(tracer)))
+        .with(tracing_subscriber::fmt::layer().compact())
+        .try_init()
+        .map_err(|error| anyhow::anyhow!("failed to initialize logging: {error}"))
+}
+
+fn init_json_subscriber(tracer: Option<opentelemetry_sdk::trace::SdkTracer>) -> anyhow::Result<()> {
+    tracing_subscriber::registry()
+        .with(logging_filter())
+        .with(tracer.map(|tracer| tracing_opentelemetry::layer().with_tracer(tracer)))
+        .with(
+            tracing_subscriber::fmt::layer()
+                .json()
+                .flatten_event(false)
+                .with_current_span(true)
+                .with_span_list(false),
+        )
+        .try_init()
+        .map_err(|error| anyhow::anyhow!("failed to initialize logging: {error}"))
 }
 
 fn logging_filter() -> EnvFilter {
@@ -104,16 +121,27 @@ fn logging_filter() -> EnvFilter {
 }
 
 fn build_tracer_provider() -> anyhow::Result<Option<SdkTracerProvider>> {
-    let endpoint = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
-    let Some(endpoint) = endpoint else {
-        return Ok(None);
-    };
+    let endpoint = normalize_otlp_endpoint(std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT").ok());
     let service_name =
         std::env::var("SERVICE_NAME").unwrap_or_else(|_| "arc-admin-backend".to_string());
     let environment = std::env::var("APP_ENV").unwrap_or_else(|_| "development".to_string());
+    build_tracer_provider_from(endpoint, service_name, environment)
+}
+
+fn normalize_otlp_endpoint(value: Option<String>) -> Option<String> {
+    value
+        .map(|endpoint| endpoint.trim().to_string())
+        .filter(|endpoint| !endpoint.is_empty())
+}
+
+fn build_tracer_provider_from(
+    endpoint: Option<String>,
+    service_name: String,
+    environment: String,
+) -> anyhow::Result<Option<SdkTracerProvider>> {
+    let Some(endpoint) = endpoint else {
+        return Ok(None);
+    };
     let exporter = opentelemetry_otlp::SpanExporter::builder()
         .with_http()
         .with_endpoint(endpoint)
@@ -136,28 +164,41 @@ fn build_tracer_provider() -> anyhow::Result<Option<SdkTracerProvider>> {
 }
 
 pub fn install_panic_hook() {
-    std::panic::set_hook(Box::new(|info| {
-        let message = panic_message(info.payload());
-        let location = info
-            .location()
-            .map(|location| {
-                format!(
-                    "{}:{}:{}",
-                    location.file(),
-                    location.line(),
-                    location.column()
-                )
-            })
-            .unwrap_or_else(|| "unknown".to_string());
-        let trace_id = current_trace_id().unwrap_or_else(|| "unavailable".to_string());
-        tracing::error!(
-            event = "application.panic",
-            trace_id = %trace_id,
-            panic_location = %location,
-            panic_message = %message,
-            "application panic"
-        );
-    }));
+    std::panic::set_hook(Box::new(report_panic));
+}
+
+fn report_panic(info: &std::panic::PanicHookInfo<'_>) {
+    let message = panic_message(info.payload());
+    let location = format_panic_location(info.location());
+    let trace_id = current_trace_id().unwrap_or_else(unavailable_trace_id);
+    tracing::error!(
+        event = "application.panic",
+        trace_id = %trace_id,
+        panic_location = %location,
+        panic_message = %message,
+        "application panic"
+    );
+}
+
+fn format_panic_location(location: Option<&std::panic::Location<'_>>) -> String {
+    location
+        .map(|location| {
+            format!(
+                "{}:{}:{}",
+                location.file(),
+                location.line(),
+                location.column()
+            )
+        })
+        .unwrap_or_else(unknown_location)
+}
+
+fn unknown_location() -> String {
+    "unknown".to_string()
+}
+
+fn unavailable_trace_id() -> String {
+    "unavailable".to_string()
 }
 
 pub fn application_span(metadata: &TelemetryMetadata) -> tracing::Span {
@@ -355,6 +396,47 @@ mod tests {
         assert!(!valid_request_id(""));
         assert!(!valid_request_id("contains spaces"));
         assert!(!valid_request_id(&"a".repeat(65)));
+    }
+
+    #[test]
+    fn initializes_subscribers_and_tracer_provider_helpers() {
+        assert_eq!(normalize_otlp_endpoint(None), None);
+        assert_eq!(normalize_otlp_endpoint(Some("   ".to_string())), None);
+        assert_eq!(
+            normalize_otlp_endpoint(Some(" http://127.0.0.1:4318/v1/traces ".to_string())),
+            Some("http://127.0.0.1:4318/v1/traces".to_string())
+        );
+
+        let none_provider =
+            build_tracer_provider_from(None, "arc-admin-backend".to_string(), "test".to_string())
+                .expect("empty endpoint should return None");
+        assert!(none_provider.is_none());
+
+        let provider = build_tracer_provider_from(
+            Some("http://127.0.0.1:4318/v1/traces".to_string()),
+            "arc-admin-backend".to_string(),
+            "test".to_string(),
+        )
+        .expect("valid endpoint should build provider");
+        assert!(provider.is_some());
+        drop(TelemetryGuard {
+            tracer_provider: provider,
+        });
+
+        let _ = init(LogFormat::Pretty);
+        let _ = init(LogFormat::Json);
+    }
+
+    #[test]
+    fn formats_panic_payload_and_location() {
+        assert_eq!(panic_message(&"boom"), "boom");
+        assert_eq!(panic_message(&"owned".to_string()), "owned");
+        assert_eq!(panic_message(&123_u32), "non-string panic payload");
+        assert_eq!(format_panic_location(None), "unknown");
+        assert!(
+            format_panic_location(Some(std::panic::Location::caller())).contains("telemetry.rs")
+        );
+        assert_eq!(unavailable_trace_id(), "unavailable");
     }
 
     #[test]

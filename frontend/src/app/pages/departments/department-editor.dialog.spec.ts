@@ -77,4 +77,42 @@ describe('DepartmentEditorDialog', () => {
     fixture.componentInstance.submit();
     expect(close).toHaveBeenCalledWith(expect.objectContaining({ parentId: 2 }));
   });
+
+  it('defaults parentId to the root department, first department, or 0 when creating', async () => {
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [DepartmentEditorDialog],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: MAT_DIALOG_DATA, useValue: { department: null, departments } },
+        { provide: MatDialogRef, useValue: { close: vi.fn() } },
+      ],
+    }).compileComponents();
+    const withRoot = TestBed.createComponent(DepartmentEditorDialog);
+    expect(withRoot.componentInstance.departmentModel().parentId).toBe('1');
+
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [DepartmentEditorDialog],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: MAT_DIALOG_DATA, useValue: { department: null, departments: [departments[1]] } },
+        { provide: MatDialogRef, useValue: { close: vi.fn() } },
+      ],
+    }).compileComponents();
+    const withoutRoot = TestBed.createComponent(DepartmentEditorDialog);
+    expect(withoutRoot.componentInstance.departmentModel().parentId).toBe('2');
+
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [DepartmentEditorDialog],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: MAT_DIALOG_DATA, useValue: { department: null, departments: [] } },
+        { provide: MatDialogRef, useValue: { close: vi.fn() } },
+      ],
+    }).compileComponents();
+    const empty = TestBed.createComponent(DepartmentEditorDialog);
+    expect(empty.componentInstance.departmentModel().parentId).toBe('0');
+  });
 });

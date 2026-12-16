@@ -38,49 +38,18 @@ pub async fn create(
     headers: HeaderMap,
     Json(req): Json<CreateUserRequest>,
 ) -> Result<(StatusCode, Json<UserResponse>), ApiError> {
-    if req
-        .role_ids
-        .as_ref()
-        .is_some_and(|role_ids| !role_ids.is_empty())
-    {
-        auth.require("user:roles:write")?;
-    }
-    if req
-        .status
-        .as_deref()
-        .is_some_and(|status| status != "active")
-    {
-        auth.require("user:admin:deactivate")?;
-    }
-    if req.department_id.is_some() {
-        auth.require(DEPARTMENT_READ_PERMISSION_CODE)?;
-    }
-    let needs_step_up = req.role_ids.as_ref().is_some_and(|ids| !ids.is_empty())
-        || req
-            .status
-            .as_deref()
-            .is_some_and(|status| status != "active")
-        || req
-            .department_id
-            .is_some_and(|department_id| auth.department_id != Some(department_id));
-    if needs_step_up {
-        services::step_up::consume(
-            &state.pool,
-            auth.session_id,
-            auth.user_id,
-            &headers,
-            services::step_up::USERS_SENSITIVE_SCOPE,
-        )
-        .await?;
-    } else {
-        services::module_unlock::require(
-            &state.pool,
-            auth.session_id,
-            auth.user_id,
-            services::module_unlock::USERS_MODULE,
-        )
-        .await?;
-    }
+    require_user_write_permissions(
+        &auth,
+        [
+            (has_assigned_roles(&req), "user:roles:write"),
+            (
+                is_non_active_status(req.status.as_deref()),
+                "user:admin:deactivate",
+            ),
+            (req.department_id.is_some(), DEPARTMENT_READ_PERMISSION_CODE),
+        ],
+    )?;
+    authorize_user_mutation(&state, &auth, &headers, create_needs_step_up(&auth, &req)).await?;
     services::users::create(
         &state.pool,
         &auth,
@@ -99,33 +68,15 @@ pub async fn update(
     Path(id): Path<i64>,
     Json(req): Json<UpdateUserRequest>,
 ) -> Result<Json<UserResponse>, ApiError> {
-    if req.password.is_some() {
-        auth.require("user:admin:reset_password")?;
-    }
-    if req.status.is_some() {
-        auth.require("user:admin:deactivate")?;
-    }
-    if req.department_id.is_some() {
-        auth.require(DEPARTMENT_READ_PERMISSION_CODE)?;
-    }
-    if req.password.is_some() || req.status.is_some() || req.department_id.is_some() {
-        services::step_up::consume(
-            &state.pool,
-            auth.session_id,
-            auth.user_id,
-            &headers,
-            services::step_up::USERS_SENSITIVE_SCOPE,
-        )
-        .await?;
-    } else {
-        services::module_unlock::require(
-            &state.pool,
-            auth.session_id,
-            auth.user_id,
-            services::module_unlock::USERS_MODULE,
-        )
-        .await?;
-    }
+    require_user_write_permissions(
+        &auth,
+        [
+            (req.password.is_some(), "user:admin:reset_password"),
+            (req.status.is_some(), "user:admin:deactivate"),
+            (req.department_id.is_some(), DEPARTMENT_READ_PERMISSION_CODE),
+        ],
+    )?;
+    authorize_user_mutation(&state, &auth, &headers, update_needs_step_up(&req)).await?;
     services::users::update(
         &state.pool,
         id,
@@ -136,6 +87,64 @@ pub async fn update(
     )
     .await
     .map(Json)
+}
+
+fn has_assigned_roles(req: &CreateUserRequest) -> bool {
+    req.role_ids.as_ref().is_some_and(|ids| !ids.is_empty())
+}
+
+fn is_non_active_status(status: Option<&str>) -> bool {
+    status.is_some_and(|value| value != "active")
+}
+
+fn create_needs_step_up(auth: &RequirePermission<UserWrite>, req: &CreateUserRequest) -> bool {
+    has_assigned_roles(req)
+        || is_non_active_status(req.status.as_deref())
+        || req
+            .department_id
+            .is_some_and(|department_id| auth.department_id != Some(department_id))
+}
+
+fn update_needs_step_up(req: &UpdateUserRequest) -> bool {
+    req.password.is_some() || req.status.is_some() || req.department_id.is_some()
+}
+
+fn require_user_write_permissions(
+    auth: &RequirePermission<UserWrite>,
+    checks: [(bool, &'static str); 3],
+) -> Result<(), ApiError> {
+    for (required, code) in checks {
+        if required {
+            auth.require(code)?;
+        }
+    }
+    Ok(())
+}
+
+async fn authorize_user_mutation(
+    state: &AppState,
+    auth: &RequirePermission<UserWrite>,
+    headers: &HeaderMap,
+    needs_step_up: bool,
+) -> Result<(), ApiError> {
+    if needs_step_up {
+        services::step_up::consume(
+            &state.pool,
+            auth.session_id,
+            auth.user_id,
+            headers,
+            services::step_up::USERS_SENSITIVE_SCOPE,
+        )
+        .await
+    } else {
+        services::module_unlock::require(
+            &state.pool,
+            auth.session_id,
+            auth.user_id,
+            services::module_unlock::USERS_MODULE,
+        )
+        .await
+    }
 }
 
 pub async fn delete(

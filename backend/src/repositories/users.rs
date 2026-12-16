@@ -8,6 +8,7 @@ const USER_COLUMNS: &str =
     "id, username, password_hash, display_name, email, status, organization_id, department_id, token_version, last_login_at, created_at";
 
 #[derive(Debug, Clone, Copy)]
+#[repr(usize)]
 pub enum UserSort {
     UsernameAsc,
     UsernameDesc,
@@ -21,6 +22,26 @@ pub enum UserSort {
     LastLoginAtDesc,
     CreatedAtAsc,
     CreatedAtDesc,
+}
+
+impl UserSort {
+    pub fn order_by_sql(self) -> &'static str {
+        const CLAUSES: [&str; 12] = [
+            "u.username ASC",
+            "u.username DESC",
+            "u.display_name ASC",
+            "u.display_name DESC",
+            "u.email ASC NULLS LAST",
+            "u.email DESC NULLS LAST",
+            "u.status ASC",
+            "u.status DESC",
+            "u.last_login_at ASC NULLS LAST",
+            "u.last_login_at DESC NULLS LAST",
+            "u.created_at ASC",
+            "u.created_at DESC",
+        ];
+        CLAUSES[self as usize]
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -109,20 +130,7 @@ pub async fn list(
     params: &UserListParams,
 ) -> Result<Vec<UserWithRolesRow>, sqlx::Error> {
     let like = params.keyword.as_ref().map(|k| format!("%{k}%"));
-    let order_by = match params.sort {
-        UserSort::UsernameAsc => "u.username ASC",
-        UserSort::UsernameDesc => "u.username DESC",
-        UserSort::DisplayNameAsc => "u.display_name ASC",
-        UserSort::DisplayNameDesc => "u.display_name DESC",
-        UserSort::EmailAsc => "u.email ASC NULLS LAST",
-        UserSort::EmailDesc => "u.email DESC NULLS LAST",
-        UserSort::StatusAsc => "u.status ASC",
-        UserSort::StatusDesc => "u.status DESC",
-        UserSort::LastLoginAtAsc => "u.last_login_at ASC NULLS LAST",
-        UserSort::LastLoginAtDesc => "u.last_login_at DESC NULLS LAST",
-        UserSort::CreatedAtAsc => "u.created_at ASC",
-        UserSort::CreatedAtDesc => "u.created_at DESC",
-    };
+    let order_by = params.sort.order_by_sql();
     let query = format!(
         "WITH RECURSIVE visible_departments AS (
              SELECT d.id

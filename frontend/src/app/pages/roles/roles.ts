@@ -93,11 +93,7 @@ export class RolesPage implements OnInit {
   async onToggleRoleStatus(role: Role): Promise<void> {
     const activating = !role.isActive;
     const action = activating ? '启用' : '停用';
-    const message = activating
-      ? role.members > 0
-        ? `确定启用 ${role.name} 吗？启用后，已绑定的 ${role.members} 名成员将重新获得该角色授予的权限。`
-        : `确定启用 ${role.name} 吗？该角色当前没有成员，启用后可以重新授予权限。`
-      : `确定停用 ${role.name} 吗？该角色已分配给 ${role.members} 名成员。停用后，成员将立即失去该角色授予的权限，但绑定会保留。如果这是你当前使用的角色，你可能立即失去后续管理权限。`;
+    const message = toggleRoleStatusMessage(role, activating);
     const confirmed: boolean | undefined = await firstValueFrom(
       this.dialog
         .open(ConfirmDialog, {
@@ -213,57 +209,45 @@ export class RolesPage implements OnInit {
       return;
     }
     if (role) {
-      const dataScopeChanged = result.dataScope !== role.dataScope;
-      const statusChanged = result.isActive !== role.isActive;
-      const sensitiveChanged = dataScopeChanged || statusChanged;
-      const stepUpToken = sensitiveChanged
-        ? await this.stepUp(
-            'roles.sensitive',
-            '敏感操作需要再认证',
-            '修改角色数据范围或状态前，请验证当前管理员身份。',
-          )
-        : undefined;
-      if (sensitiveChanged && !stepUpToken) {
-        return;
-      }
-      if (!sensitiveChanged && !(await this.moduleUnlock.ensure('roles', '角色管理'))) {
-        return;
-      }
-      await this.runMutation(
-        () =>
-          this.roleApi.updateRole(
-            role.id,
-            {
-              name: result.name,
-              category: result.category,
-              icon: result.icon || null,
-              color: result.color,
-              description: result.description || null,
-              ...(dataScopeChanged ? { dataScope: result.dataScope } : {}),
-              ...(statusChanged ? { isActive: result.isActive } : {}),
-            },
-            stepUpToken,
-          ),
-        `已更新 ${result.name}`,
-      );
+      await this.saveUpdatedRole(role, result);
     } else {
-      if (!(await this.moduleUnlock.ensure('roles', '角色管理'))) {
-        return;
-      }
-      await this.runMutation(
-        () =>
-          this.roleApi.createRole({
-            code: result.code,
-            name: result.name,
-            category: result.category,
-            icon: result.icon || null,
-            color: result.color,
-            description: result.description || null,
-            dataScope: result.dataScope,
-          }),
-        `已创建 ${result.name}`,
-      );
+      await this.saveCreatedRole(result);
     }
+  }
+
+  private async saveUpdatedRole(role: Role, result: RoleEditorResult): Promise<void> {
+    const { payload, sensitiveChanged } = buildUpdateRolePayload(role, result);
+    const authorization = await this.authorizeRoleUpdate(sensitiveChanged);
+    if (!authorization.authorized) {
+      return;
+    }
+    await this.runMutation(
+      () => this.roleApi.updateRole(role.id, payload, authorization.stepUpToken),
+      `已更新 ${result.name}`,
+    );
+  }
+
+  private async authorizeRoleUpdate(
+    sensitiveChanged: boolean,
+  ): Promise<{ authorized: boolean; stepUpToken?: string }> {
+    if (sensitiveChanged) {
+      const stepUpToken = await this.stepUp(
+        'roles.sensitive',
+        '敏感操作需要再认证',
+        '修改角色数据范围或状态前，请验证当前管理员身份。',
+      );
+      return { authorized: Boolean(stepUpToken), stepUpToken };
+    }
+    const unlocked = await this.moduleUnlock.ensure('roles', '角色管理');
+    return { authorized: unlocked };
+  }
+
+  private async saveCreatedRole(result: RoleEditorResult): Promise<void> {
+    if (!(await this.moduleUnlock.ensure('roles', '角色管理'))) {
+      return;
+    }
+    const payload = buildCreateRolePayload(result);
+    await this.runMutation(() => this.roleApi.createRole(payload), `已创建 ${result.name}`);
   }
 
   private async runMutation(action: () => Promise<unknown>, success: string): Promise<void> {
@@ -303,4 +287,42 @@ export class RolesPage implements OnInit {
       return undefined;
     }
   }
+}
+
+function toggleRoleStatusMessage(role: Role, activating: boolean): string {
+  if (!activating) {
+    return `确定停用 ${role.name} 吗？该角色已分配给 ${role.members} 名成员。停用后，成员将立即失去该角色授予的权限，但绑定会保留。如果这是你当前使用的角色，你可能立即失去后续管理权限。`;
+  }
+  return role.members > 0
+    ? `确定启用 ${role.name} 吗？启用后，已绑定的 ${role.members} 名成员将重新获得该角色授予的权限。`
+    : `确定启用 ${role.name} 吗？该角色当前没有成员，启用后可以重新授予权限。`;
+}
+
+function buildUpdateRolePayload(role: Role, result: RoleEditorResult) {
+  const dataScopeChanged = result.dataScope !== role.dataScope;
+  const statusChanged = result.isActive !== role.isActive;
+  return {
+    sensitiveChanged: dataScopeChanged || statusChanged,
+    payload: {
+      name: result.name,
+      category: result.category,
+      icon: result.icon || null,
+      color: result.color,
+      description: result.description || null,
+      ...(dataScopeChanged ? { dataScope: result.dataScope } : {}),
+      ...(statusChanged ? { isActive: result.isActive } : {}),
+    },
+  };
+}
+
+function buildCreateRolePayload(result: RoleEditorResult) {
+  return {
+    code: result.code,
+    name: result.name,
+    category: result.category,
+    icon: result.icon || null,
+    color: result.color,
+    description: result.description || null,
+    dataScope: result.dataScope,
+  };
 }

@@ -153,4 +153,51 @@ describe('AuthService', () => {
 
     await expect(result).resolves.toEqual(expect.objectContaining({ token: 'step-up-token' }));
   });
+
+  it('coalesces concurrent MFA status requests and serves cached status afterwards', async () => {
+    const mfaStatus = {
+      required: true,
+      totpEnabled: true,
+      recoveryCodesRemaining: 8,
+      passkeys: [],
+    };
+    const first = service.ensureMfaStatus();
+    const second = service.ensureMfaStatus();
+    const requests = http.match('/api/v1/auth/me/mfa');
+
+    expect(requests).toHaveLength(1);
+    requests[0].flush(mfaStatus);
+
+    await expect(Promise.all([first, second])).resolves.toEqual([mfaStatus, mfaStatus]);
+    await expect(service.ensureMfaStatus()).resolves.toEqual(mfaStatus);
+    http.expectNone('/api/v1/auth/me/mfa');
+  });
+
+  it('unlocks a module with trimmed TOTP code and omits blank TOTP codes', async () => {
+    const unlockResponse = {
+      module: 'users' as const,
+      unlocked: true,
+      expiresAt: '2026-08-01T00:15:00Z',
+    };
+
+    const withCode = service.unlockModule('users', 'current-password', ' 654321 ');
+    const req1 = http.expectOne('/api/v1/auth/me/module-unlocks');
+    expect(req1.request.method).toBe('POST');
+    expect(req1.request.body).toEqual({
+      module: 'users',
+      currentPassword: 'current-password',
+      totpCode: '654321',
+    });
+    req1.flush(unlockResponse);
+    await expect(withCode).resolves.toEqual(unlockResponse);
+
+    const withoutCode = service.unlockModule('roles', 'current-password', '   ');
+    const req2 = http.expectOne('/api/v1/auth/me/module-unlocks');
+    expect(req2.request.body).toEqual({
+      module: 'roles',
+      currentPassword: 'current-password',
+    });
+    req2.flush({ ...unlockResponse, module: 'roles' });
+    await expect(withoutCode).resolves.toEqual({ ...unlockResponse, module: 'roles' });
+  });
 });

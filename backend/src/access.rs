@@ -33,17 +33,18 @@ impl DataScope {
         }
     }
 
-    pub const fn can_grant(self, requested: Self) -> bool {
+    const fn rank(self) -> u8 {
         match self {
-            Self::All => true,
-            Self::Organization => !matches!(requested, Self::All),
-            Self::DepartmentAndChildren => matches!(
-                requested,
-                Self::DepartmentAndChildren | Self::Department | Self::SelfOnly
-            ),
-            Self::Department => matches!(requested, Self::Department | Self::SelfOnly),
-            Self::SelfOnly => matches!(requested, Self::SelfOnly),
+            Self::All => 4,
+            Self::Organization => 3,
+            Self::DepartmentAndChildren => 2,
+            Self::Department => 1,
+            Self::SelfOnly => 0,
         }
+    }
+
+    pub const fn can_grant(self, requested: Self) -> bool {
+        self.rank() >= requested.rank()
     }
 }
 
@@ -87,8 +88,20 @@ mod tests {
 
     #[test]
     fn data_scope_grants_cannot_exceed_actor_scope() {
-        assert!(DataScope::Organization.can_grant(DataScope::Department));
-        assert!(!DataScope::Organization.can_grant(DataScope::All));
-        assert!(!DataScope::SelfOnly.can_grant(DataScope::Department));
+        let scopes = [
+            DataScope::All,
+            DataScope::Organization,
+            DataScope::DepartmentAndChildren,
+            DataScope::Department,
+            DataScope::SelfOnly,
+        ];
+        for (actor_idx, actor_scope) in scopes.iter().enumerate() {
+            for (requested_idx, requested_scope) in scopes.iter().enumerate() {
+                assert_eq!(
+                    actor_scope.can_grant(*requested_scope),
+                    actor_idx <= requested_idx
+                );
+            }
+        }
     }
 }

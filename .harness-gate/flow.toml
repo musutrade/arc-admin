@@ -23,9 +23,11 @@ required_steps = [
   "backend.format",
   "backend.clippy",
   "backend.tests",
+  "backend.crap",
   "frontend.lint",
   "frontend.format",
   "frontend.tests",
+  "frontend.crap",
   "frontend.e2e",
   "frontend.build",
   "fullstack.api-generation",
@@ -234,6 +236,7 @@ components = ["backend", "frontend", "fullstack"]
 patterns = [
   ".harness-gate/**",
   "scripts/install-gatehouse.sh",
+  "scripts/check-crap.mjs",
   ".github/workflows/ci.yml",
   ".github/actions/**",
 ]
@@ -265,12 +268,12 @@ timeout_secs = 180
 
 [[steps]]
 id = "backend.tests"
-label = "backend tests"
+label = "backend tests and coverage"
 component = "backend"
 profiles = ["full"]
 input = "repository"
 program = "cargo"
-args = ["test", "--manifest-path", "{backend}/Cargo.toml", "--locked", "--", "--nocapture"]
+args = ["llvm-cov", "--manifest-path", "{backend}/Cargo.toml", "--locked", "--json", "--output-path", "{root}/.harness-gate/reports/backend_llvm_cov.json", "--", "--nocapture"]
 cwd = "{root}"
 log = "backend_tests.log"
 timeout_secs = 600
@@ -278,6 +281,18 @@ timeout_env = "RUST_TEST_TIMEOUT"
 parser = "rust"
 services = ["test-postgres"]
 remove_env = ["DATABASE_URL"]
+
+[[steps]]
+id = "backend.crap"
+label = "backend CRAP <= 10 gate"
+component = "backend"
+profiles = ["full"]
+input = "repository"
+program = "node"
+args = ["{root}/scripts/check-crap.mjs", "--component", "backend", "--max-crap", "10"]
+cwd = "{root}"
+log = "backend_crap.log"
+timeout_secs = 60
 
 [[steps]]
 id = "frontend.lint"
@@ -305,17 +320,29 @@ timeout_secs = 180
 
 [[steps]]
 id = "frontend.tests"
-label = "frontend tests"
+label = "frontend tests and coverage"
 component = "frontend"
 profiles = ["full"]
 input = "repository"
 program = "npm"
-args = ["test", "--", "--watch=false", "--runner=vitest"]
+args = ["run", "test:coverage"]
 cwd = "{frontend}"
 log = "frontend_tests.log"
 timeout_secs = 180
 timeout_env = "ANGULAR_TEST_TIMEOUT"
 parser = "angular"
+
+[[steps]]
+id = "frontend.crap"
+label = "frontend CRAP <= 10 gate"
+component = "frontend"
+profiles = ["full"]
+input = "repository"
+program = "node"
+args = ["{root}/scripts/check-crap.mjs", "--component", "frontend", "--max-crap", "10"]
+cwd = "{root}"
+log = "frontend_crap.log"
+timeout_secs = 60
 
 [[steps]]
 id = "frontend.e2e"
@@ -414,6 +441,7 @@ args = [
   "{root}/scripts/init-project.test.mjs",
   "{root}/scripts/upgrade-framework.test.mjs",
   "{root}/scripts/check-templates.test.mjs",
+  "{root}/scripts/check-crap.test.mjs",
 ]
 cwd = "{root}"
 log = "scripts_tests.log"

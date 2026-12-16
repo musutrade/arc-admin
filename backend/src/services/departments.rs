@@ -40,29 +40,40 @@ pub async fn create(
     actor: &ActorContext,
     req: &CreateDepartmentRequest,
 ) -> Result<DepartmentResponse, ApiError> {
+    let department = build_new_department(actor, req)?;
+    validate_parent(pool, actor, department.parent_id, None).await?;
+    ensure_code_available(pool, actor.organization_id, &department.code, None).await?;
+    let id = persist_new_department(pool, actor, &department).await?;
+    get(pool, actor, id).await
+}
+
+fn build_new_department(
+    actor: &ActorContext,
+    req: &CreateDepartmentRequest,
+) -> Result<repositories::departments::NewDepartment, ApiError> {
     if matches!(
         actor.data_scope,
         DataScope::Department | DataScope::SelfOnly
     ) {
         return Err(ApiError::forbidden("当前数据范围不允许创建下级部门"));
     }
-    let code = validate_code(&req.code)?;
-    let name = validate_name(&req.name)?;
-    let status = validate_status(req.status.as_deref().unwrap_or("active"))?;
-    validate_parent(pool, actor, req.parent_id, None).await?;
-    ensure_code_available(pool, actor.organization_id, &code, None).await?;
-
-    let department = repositories::departments::NewDepartment {
+    Ok(repositories::departments::NewDepartment {
         parent_id: req.parent_id,
-        code: code.clone(),
-        name: name.clone(),
-        status: status.clone(),
-    };
+        code: validate_code(&req.code)?,
+        name: validate_name(&req.name)?,
+        status: validate_status(req.status.as_deref().unwrap_or("active"))?,
+    })
+}
+
+async fn persist_new_department(
+    pool: &PgPool,
+    actor: &ActorContext,
+    department: &repositories::departments::NewDepartment,
+) -> Result<i64, ApiError> {
     let mut transaction = pool.begin().await.map_err(db_error)?;
-    let id =
-        repositories::departments::create(&mut transaction, actor.organization_id, &department)
-            .await
-            .map_err(db_error)?;
+    let id = repositories::departments::create(&mut transaction, actor.organization_id, department)
+        .await
+        .map_err(db_error)?;
     repositories::audit_logs::record(
         &mut transaction,
         Some(actor.user_id),
@@ -71,16 +82,16 @@ pub async fn create(
         Some(id),
         json!({
             "organizationId": actor.organization_id,
-            "parentId": req.parent_id,
-            "code": code,
-            "name": name,
-            "status": status,
+            "parentId": department.parent_id,
+            "code": department.code,
+            "name": department.name,
+            "status": department.status,
         }),
     )
     .await
     .map_err(db_error)?;
     transaction.commit().await.map_err(db_error)?;
-    get(pool, actor, id).await
+    Ok(id)
 }
 
 pub async fn update(
@@ -89,50 +100,95 @@ pub async fn update(
     id: i64,
     req: &UpdateDepartmentRequest,
 ) -> Result<DepartmentResponse, ApiError> {
+    ensure_update_has_changes(req)?;
+    let current = load_mutable_department(pool, actor, id).await?;
+    validate_parent_change(pool, actor, id, current.parent_id, req.parent_id).await?;
+    let update = build_department_update(pool, actor, id, req).await?;
+    persist_department_update(pool, actor, id, current.parent_id, &update).await?;
+    get(pool, actor, id).await
+}
+
+fn ensure_update_has_changes(req: &UpdateDepartmentRequest) -> Result<(), ApiError> {
     if req.parent_id.is_none() && req.code.is_none() && req.name.is_none() && req.status.is_none() {
         return Err(ApiError::validation("至少需要提供一个待更新字段"));
     }
+    Ok(())
+}
+
+async fn load_mutable_department(
+    pool: &PgPool,
+    actor: &ActorContext,
+    id: i64,
+) -> Result<DepartmentRow, ApiError> {
     let current = repositories::departments::find_by_id(pool, actor, id)
         .await
         .map_err(db_error)?
-        .ok_or_else(|| ApiError::not_found("部门不存在或超出数据范围"))?;
+        .ok_or_else(department_not_found)?;
     if current.parent_id.is_none() {
         return Err(ApiError::forbidden("根部门不可修改"));
     }
+    Ok(current)
+}
 
-    let parent_id = req.parent_id;
-    let parent_changed = parent_id.is_some_and(|parent_id| current.parent_id != Some(parent_id));
-    if parent_changed {
-        let parent_id = parent_id.expect("parent_changed implies parent_id is present");
-        validate_parent(pool, actor, parent_id, Some(id)).await?;
-        if repositories::departments::parent_would_create_cycle(
-            pool,
-            actor.organization_id,
-            id,
-            parent_id,
-        )
-        .await
-        .map_err(db_error)?
-        {
-            return Err(ApiError::validation("上级部门不能是当前部门或其下级部门"));
-        }
+fn department_not_found() -> ApiError {
+    ApiError::not_found("部门不存在或超出数据范围")
+}
+
+async fn validate_parent_change(
+    pool: &PgPool,
+    actor: &ActorContext,
+    id: i64,
+    current_parent_id: Option<i64>,
+    requested_parent_id: Option<i64>,
+) -> Result<(), ApiError> {
+    let Some(parent_id) =
+        requested_parent_id.filter(|parent_id| current_parent_id != Some(*parent_id))
+    else {
+        return Ok(());
+    };
+    validate_parent(pool, actor, parent_id, Some(id)).await?;
+    if repositories::departments::parent_would_create_cycle(
+        pool,
+        actor.organization_id,
+        id,
+        parent_id,
+    )
+    .await
+    .map_err(db_error)?
+    {
+        return Err(ApiError::validation("上级部门不能是当前部门或其下级部门"));
     }
+    Ok(())
+}
+
+async fn build_department_update(
+    pool: &PgPool,
+    actor: &ActorContext,
+    id: i64,
+    req: &UpdateDepartmentRequest,
+) -> Result<repositories::departments::DepartmentUpdate, ApiError> {
     let code = req.code.as_deref().map(validate_code).transpose()?;
     if let Some(code) = &code {
         ensure_code_available(pool, actor.organization_id, code, Some(id)).await?;
     }
-    let name = req.name.as_deref().map(validate_name).transpose()?;
-    let status = req.status.as_deref().map(validate_status).transpose()?;
-    let update = repositories::departments::DepartmentUpdate {
-        parent_id,
-        code: code.clone(),
-        name: name.clone(),
-        status: status.clone(),
-    };
+    Ok(repositories::departments::DepartmentUpdate {
+        parent_id: req.parent_id,
+        code,
+        name: req.name.as_deref().map(validate_name).transpose()?,
+        status: req.status.as_deref().map(validate_status).transpose()?,
+    })
+}
 
+async fn persist_department_update(
+    pool: &PgPool,
+    actor: &ActorContext,
+    id: i64,
+    previous_parent_id: Option<i64>,
+    update: &repositories::departments::DepartmentUpdate,
+) -> Result<(), ApiError> {
     let mut transaction = pool.begin().await.map_err(db_error)?;
     let updated =
-        repositories::departments::update(&mut transaction, actor.organization_id, id, &update)
+        repositories::departments::update(&mut transaction, actor.organization_id, id, update)
             .await
             .map_err(db_error)?;
     if !updated {
@@ -145,24 +201,29 @@ pub async fn update(
         "department",
         Some(id),
         json!({
-            "previousParentId": current.parent_id,
-            "parentId": parent_id,
-            "code": code,
-            "name": name,
-            "status": status,
+            "previousParentId": previous_parent_id,
+            "parentId": update.parent_id,
+            "code": update.code,
+            "name": update.name,
+            "status": update.status,
         }),
     )
     .await
     .map_err(db_error)?;
     transaction.commit().await.map_err(db_error)?;
-    get(pool, actor, id).await
+    Ok(())
 }
 
 pub async fn delete(pool: &PgPool, actor: &ActorContext, id: i64) -> Result<(), ApiError> {
     let current = repositories::departments::find_by_id(pool, actor, id)
         .await
         .map_err(db_error)?
-        .ok_or_else(|| ApiError::not_found("部门不存在或超出数据范围"))?;
+        .ok_or_else(department_not_found)?;
+    ensure_deletable_department(&current)?;
+    persist_department_delete(pool, actor, &current).await
+}
+
+fn ensure_deletable_department(current: &DepartmentRow) -> Result<(), ApiError> {
     if current.parent_id.is_none() {
         return Err(ApiError::forbidden("根部门不可删除"));
     }
@@ -174,12 +235,22 @@ pub async fn delete(pool: &PgPool, actor: &ActorContext, id: i64) -> Result<(), 
     if current.member_count > 0 {
         return Err(ApiError::conflict("部门仍有成员，请先将成员调至其他部门"));
     }
+    Ok(())
+}
 
+async fn persist_department_delete(
+    pool: &PgPool,
+    actor: &ActorContext,
+    current: &DepartmentRow,
+) -> Result<(), ApiError> {
     let mut transaction = pool.begin().await.map_err(db_error)?;
-    let deleted =
-        repositories::departments::delete_if_empty(&mut transaction, actor.organization_id, id)
-            .await
-            .map_err(db_error)?;
+    let deleted = repositories::departments::delete_if_empty(
+        &mut transaction,
+        actor.organization_id,
+        current.id,
+    )
+    .await
+    .map_err(db_error)?;
     if !deleted {
         return Err(ApiError::conflict("部门已被占用，请刷新后重试"));
     }
@@ -188,7 +259,7 @@ pub async fn delete(pool: &PgPool, actor: &ActorContext, id: i64) -> Result<(), 
         Some(actor.user_id),
         "department.delete",
         "department",
-        Some(id),
+        Some(current.id),
         json!({"code": current.code, "name": current.name}),
     )
     .await

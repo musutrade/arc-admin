@@ -1,0 +1,311 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { provideZonelessChangeDetection } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatDialog } from '@angular/material/dialog';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { of } from 'rxjs';
+import { PermissionApiService } from '../../core/api/permission-api.service';
+import { RoleApiService } from '../../core/api/role-api.service';
+import { AuthService } from '../../core/auth.service';
+import { PermissionGroup, Role } from '../../core/models';
+import { ModuleUnlockService } from '../../core/module-unlock.service';
+import { RolesPage } from './roles';
+
+const ROLES: Role[] = [
+  {
+    id: '1',
+    code: 'editor',
+    name: '编辑员',
+    category: '业务',
+    description: '内容编辑',
+    icon: 'edit',
+    color: 'primary',
+    dataScope: 'department',
+    members: 3,
+    isActive: true,
+    permissionGroupIds: ['users'],
+  },
+  {
+    id: '2',
+    code: 'viewer',
+    name: '只读访客',
+    category: '通用',
+    description: '只读',
+    icon: 'visibility',
+    color: 'neutral',
+    dataScope: 'self',
+    members: 0,
+    isActive: false,
+    permissionGroupIds: [],
+  },
+];
+
+const GROUPS: PermissionGroup[] = [
+  {
+    id: 'users',
+    code: 'users',
+    name: '用户管理',
+    icon: 'group',
+    permissions: [
+      {
+        id: 'p1',
+        code: 'user:directory:read',
+        name: '查看用户',
+        type: 'menu',
+        description: '查看用户',
+      },
+    ],
+  },
+];
+
+describe('RolesPage', () => {
+  let fixture: ComponentFixture<RolesPage>;
+  let page: RolesPage;
+  let roleApi: {
+    getRoles: ReturnType<typeof vi.fn>;
+    getAssignedPermissionIds: ReturnType<typeof vi.fn>;
+    assignRolePermissions: ReturnType<typeof vi.fn>;
+    createRole: ReturnType<typeof vi.fn>;
+    updateRole: ReturnType<typeof vi.fn>;
+    deleteRole: ReturnType<typeof vi.fn>;
+  };
+  let permissionApi: { getPermissionGroups: ReturnType<typeof vi.fn> };
+  let auth: {
+    hasPermission: ReturnType<typeof vi.fn>;
+    issueStepUp: ReturnType<typeof vi.fn>;
+    refreshSession: ReturnType<typeof vi.fn>;
+  };
+  let moduleUnlock: { ensure: ReturnType<typeof vi.fn> };
+
+  beforeEach(async () => {
+    roleApi = {
+      getRoles: vi.fn(async () => ROLES),
+      getAssignedPermissionIds: vi.fn(async () => ['p1']),
+      assignRolePermissions: vi.fn(async () => undefined),
+      createRole: vi.fn(async () => undefined),
+      updateRole: vi.fn(async () => undefined),
+      deleteRole: vi.fn(async () => undefined),
+    };
+    permissionApi = { getPermissionGroups: vi.fn(async () => GROUPS) };
+    auth = {
+      hasPermission: vi.fn(() => true),
+      issueStepUp: vi.fn(async () => ({ token: 'role-step-up', expiresAt: '' })),
+      refreshSession: vi.fn(async () => undefined),
+    };
+    moduleUnlock = { ensure: vi.fn(async () => true) };
+
+    await TestBed.configureTestingModule({
+      imports: [RolesPage],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: RoleApiService, useValue: roleApi },
+        { provide: PermissionApiService, useValue: permissionApi },
+        { provide: AuthService, useValue: auth },
+        { provide: ModuleUnlockService, useValue: moduleUnlock },
+        { provide: MatDialog, useValue: { open: vi.fn() } },
+        { provide: MatSnackBar, useValue: { open: vi.fn() } },
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(RolesPage);
+    page = fixture.componentInstance;
+    await fixture.whenStable();
+  });
+
+  it('loads roles, exposes labels and view switching, and handles retry errors', async () => {
+    expect(page.roles()).toEqual(ROLES);
+    expect(page.canWrite()).toBe(true);
+    expect(page.canAssign()).toBe(true);
+    expect(page.dataScopeLabel('department_and_children')).toBe('部门及下级');
+
+    page.setView('list');
+    expect(page.view()).toBe('list');
+
+    roleApi.getRoles.mockRejectedValueOnce(new HttpErrorResponse({ status: 500 }));
+    page.retry();
+    await vi.waitFor(() => expect(page.error()).toBe('角色数据加载失败，请稍后重试'));
+
+    roleApi.getRoles.mockResolvedValueOnce(ROLES);
+    page.retry();
+    await vi.waitFor(() => expect(page.error()).toBeNull());
+  });
+
+  it('creates and updates roles using module unlock or step-up authentication', async () => {
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const snackBar = (page as unknown as { snackBar: MatSnackBar }).snackBar;
+    vi.spyOn(snackBar, 'open').mockImplementation(() => null as never);
+
+    vi.spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(undefined) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () =>
+          of({
+            code: 'auditor',
+            name: '审计员',
+            category: '审计',
+            icon: '',
+            color: 'primary',
+            description: '',
+            dataScope: 'organization',
+            isActive: true,
+          }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () =>
+          of({
+            code: 'editor',
+            name: '高级编辑',
+            category: '业务',
+            icon: 'edit',
+            color: 'primary',
+            description: '更新描述',
+            dataScope: 'department',
+            isActive: true,
+          }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () =>
+          of({
+            code: 'editor',
+            name: '高级编辑',
+            category: '业务',
+            icon: '',
+            color: 'primary',
+            description: '',
+            dataScope: 'all',
+            isActive: false,
+          }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '123456' }),
+      } as never);
+
+    await page.onCreateRole();
+    expect(roleApi.createRole).not.toHaveBeenCalled();
+
+    await page.onCreateRole();
+    expect(roleApi.createRole).toHaveBeenCalledWith({
+      code: 'auditor',
+      name: '审计员',
+      category: '审计',
+      icon: null,
+      color: 'primary',
+      description: null,
+      dataScope: 'organization',
+    });
+
+    await page.onEditRole(ROLES[0]);
+    expect(roleApi.updateRole).toHaveBeenCalledWith(
+      '1',
+      {
+        name: '高级编辑',
+        category: '业务',
+        icon: 'edit',
+        color: 'primary',
+        description: '更新描述',
+      },
+      undefined,
+    );
+
+    await page.onEditRole(ROLES[0]);
+    expect(roleApi.updateRole).toHaveBeenCalledWith(
+      '1',
+      {
+        name: '高级编辑',
+        category: '业务',
+        icon: null,
+        color: 'primary',
+        description: null,
+        dataScope: 'all',
+        isActive: false,
+      },
+      'role-step-up',
+    );
+  });
+
+  it('toggles role active status with confirmation and step-up', async () => {
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const snackBar = (page as unknown as { snackBar: MatSnackBar }).snackBar;
+    vi.spyOn(snackBar, 'open').mockImplementation(() => null as never);
+
+    vi.spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(false) } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(undefined) } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never);
+
+    await page.onToggleRoleStatus(ROLES[0]);
+    await page.onToggleRoleStatus(ROLES[0]);
+    expect(roleApi.updateRole).not.toHaveBeenCalled();
+
+    await page.onToggleRoleStatus(ROLES[0]);
+    expect(roleApi.updateRole).toHaveBeenCalledWith('1', { isActive: false }, 'role-step-up');
+
+    await page.onToggleRoleStatus(ROLES[1]);
+    expect(roleApi.updateRole).toHaveBeenCalledWith('2', { isActive: true }, 'role-step-up');
+  });
+
+  it('deletes empty roles and blocks deletion when members exist', async () => {
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const snackBar = (page as unknown as { snackBar: MatSnackBar }).snackBar;
+    const openSnackBar = vi.spyOn(snackBar, 'open').mockImplementation(() => null as never);
+
+    await page.onDeleteRole(ROLES[0]);
+    expect(openSnackBar).toHaveBeenCalledWith(
+      '该角色仍有成员，请先迁移用户后再删除',
+      '关闭',
+      expect.objectContaining({ duration: 5000 }),
+    );
+
+    vi.spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never);
+
+    await page.onDeleteRole(ROLES[1]);
+    expect(roleApi.deleteRole).toHaveBeenCalledWith('2', 'role-step-up');
+  });
+
+  it('assigns permissions and handles step-up and API errors', async () => {
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const snackBar = (page as unknown as { snackBar: MatSnackBar }).snackBar;
+    const openSnackBar = vi.spyOn(snackBar, 'open').mockImplementation(() => null as never);
+
+    vi.spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(['p1']) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '654321' }),
+      } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(['p1']) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'bad', totpCode: '' }),
+      } as never);
+
+    await page.onEditPermissions(ROLES[0]);
+    expect(roleApi.assignRolePermissions).toHaveBeenCalledWith('1', ['p1'], 'role-step-up');
+
+    auth.issueStepUp.mockRejectedValueOnce(new HttpErrorResponse({ status: 401 }));
+    await page.onEditPermissions(ROLES[0]);
+    expect(openSnackBar).toHaveBeenCalledWith(
+      '身份再认证失败',
+      '关闭',
+      expect.objectContaining({ duration: 5000 }),
+    );
+
+    permissionApi.getPermissionGroups.mockRejectedValueOnce(new HttpErrorResponse({ status: 500 }));
+    await page.onEditPermissions(ROLES[0]);
+    expect(openSnackBar).toHaveBeenCalledWith(
+      '权限数据加载失败',
+      '关闭',
+      expect.objectContaining({ duration: 5000 }),
+    );
+  });
+});
