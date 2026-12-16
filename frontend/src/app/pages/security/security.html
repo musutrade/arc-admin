@@ -1,64 +1,48 @@
 <div class="page">
-  <section class="page-header">
-    <div>
-      <h1>账号安全</h1>
-      <p>管理二次验证、通行密钥和恢复码。</p>
-    </div>
-  </section>
+  <app-page-header title="账号安全" description="管理二次验证、通行密钥和恢复码。" />
 
   @if (loading()) {
-    <div class="loading-wrap" role="status" aria-live="polite" aria-label="正在加载账号安全设置">
-      <mat-progress-spinner diameter="28" mode="indeterminate" />
+    <div class="table-card">
+      <app-table-skeleton [rows]="4" [columns]="3" ariaLabel="正在加载账号安全设置" />
     </div>
   } @else if (error() && !status()) {
     <div class="table-card">
-      <div class="empty-state" role="alert">
-        <mat-icon>error</mat-icon>
-        <p>{{ error() }}</p>
-        <button type="button" class="btn-outline" (click)="retry()">重新加载</button>
-      </div>
+      <app-empty-state
+        icon="error"
+        tone="error"
+        [message]="error()!"
+        actionLabel="重新加载"
+        actionIcon="refresh"
+        (action)="retry()"
+      />
     </div>
   } @else if (recoveryCodes().length > 0) {
     <section class="recovery-result" aria-live="polite">
       <div class="section-heading">
-        <mat-icon>key</mat-icon>
+        <mat-icon aria-hidden="true">key</mat-icon>
         <div>
           <h2>新恢复码</h2>
           <p>旧恢复码和现有会话已失效</p>
         </div>
       </div>
-      <div class="warning">
-        <mat-icon>warning</mat-icon><span>恢复码只显示一次，请立即安全保存。</span>
-      </div>
-      <div class="recovery-grid">
-        @for (code of recoveryCodes(); track code) {
-          <code>{{ code }}</code>
-        }
-      </div>
-      <div class="actions">
-        <button type="button" class="btn-outline" (click)="downloadRecoveryCodes()">
-          <mat-icon>download</mat-icon><span>下载恢复码</span>
-        </button>
-        <button type="button" class="btn-primary" (click)="returnToLogin()">
-          <mat-icon>login</mat-icon><span>重新登录</span>
-        </button>
-      </div>
+      <app-recovery-codes-panel
+        [codes]="recoveryCodes()"
+        primaryLabel="重新登录"
+        primaryIcon="login"
+        (primaryAction)="returnToLogin()"
+      />
     </section>
   } @else if (status(); as mfa) {
-    @if (error()) {
-      <div class="feedback error" role="alert">
-        <mat-icon>error</mat-icon><span>{{ error() }}</span>
-      </div>
+    @if (error(); as errorMessage) {
+      <app-alert-banner class="page-feedback" tone="error" [message]="errorMessage" />
     }
-    @if (message()) {
-      <div class="feedback success" role="status" aria-live="polite">
-        <mat-icon>check_circle</mat-icon><span>{{ message() }}</span>
-      </div>
+    @if (message(); as successMessage) {
+      <app-alert-banner class="page-feedback" tone="success" [message]="successMessage" />
     }
 
     <section class="status-band" [class.inactive]="!mfa.totpEnabled">
       <div class="status-icon" [class.active]="mfa.totpEnabled">
-        <mat-icon>{{ mfa.totpEnabled ? 'verified_user' : 'shield' }}</mat-icon>
+        <mat-icon aria-hidden="true">{{ mfa.totpEnabled ? 'verified_user' : 'shield' }}</mat-icon>
       </div>
       <div>
         <h2>{{ mfa.totpEnabled ? '身份验证器已启用' : '身份验证器未启用' }}</h2>
@@ -72,13 +56,17 @@
           }
         </p>
       </div>
-      <span class="status-label">{{ mfa.totpEnabled ? '已保护' : '未启用' }}</span>
+      <app-status-badge
+        class="status-pill"
+        [label]="mfa.totpEnabled ? '已保护' : '未启用'"
+        [tone]="mfa.totpEnabled ? 'success' : 'neutral'"
+      />
     </section>
 
     @if (mfa.totpEnabled) {
       <section class="settings-section">
         <div class="section-heading">
-          <mat-icon>passkey</mat-icon>
+          <mat-icon aria-hidden="true">passkey</mat-icon>
           <div>
             <h2>通行密钥</h2>
             <p>{{ mfa.passkeys.length }} 个已注册凭据</p>
@@ -89,28 +77,30 @@
           @for (passkey of mfa.passkeys; track passkey.id) {
             <article class="passkey-item">
               <div class="passkey-main">
-                <mat-icon>fingerprint</mat-icon>
+                <mat-icon aria-hidden="true">fingerprint</mat-icon>
                 <div>
-                  <strong>{{ passkey.name }}</strong><span
-                    >最近使用：{{ formatDate(passkey.lastUsedAt) }}</span
-                  >
+                  <strong>{{ passkey.name }}</strong>
+                  <span>最近使用：{{ formatDate(passkey.lastUsedAt) }}</span>
                 </div>
               </div>
               <button
                 type="button"
-                class="icon-btn danger"
+                class="row-btn danger"
                 (click)="confirmRevoke(passkey.id)"
                 [disabled]="submitting()"
-                title="撤销通行密钥"
+                matTooltip="撤销通行密钥"
                 [attr.aria-label]="'撤销通行密钥 ' + passkey.name"
               >
-                <mat-icon>delete</mat-icon>
+                <mat-icon aria-hidden="true">delete</mat-icon>
               </button>
             </article>
           } @empty {
-            <div class="passkey-empty">
-              <mat-icon>key_off</mat-icon><span>尚未添加通行密钥</span>
-            </div>
+            <app-empty-state
+              icon="key_off"
+              message="尚未添加通行密钥"
+              description="添加硬件密钥或系统生物识别凭据，提升登录与敏感操作体验。"
+              [compact]="true"
+            />
           }
         </div>
 
@@ -122,36 +112,65 @@
           >
             <h3>添加通行密钥</h3>
             <div class="form-grid three">
-              <label
-                >名称<input
+              <div class="security-field">
+                <label for="passkey-name">名称</label>
+                <input
+                  id="passkey-name"
                   [formField]="registrationForm.name"
                   autocomplete="off"
                   placeholder="办公电脑"
-              /></label>
-              <label
-                >当前密码<input
-                  type="password"
-                  [formField]="registrationForm.currentPassword"
-                  autocomplete="current-password"
-              /></label>
+                  [attr.aria-invalid]="
+                    registrationForm.name().touched() && registrationForm.name().invalid()
+                  "
+                  [attr.aria-describedby]="
+                    registrationForm.name().touched() && registrationForm.name().invalid()
+                      ? 'passkey-name-error'
+                      : null
+                  "
+                />
+                @if (registrationForm.name().touched() && registrationForm.name().errors().length) {
+                  <small id="passkey-name-error" class="field-error" role="alert">
+                    {{ registrationForm.name().errors()[0].message }}
+                  </small>
+                }
+              </div>
+              <app-password-field
+                controlId="registration-current-password"
+                label="当前密码"
+                autocomplete="current-password"
+                [formField]="registrationForm.currentPassword"
+              />
               <app-authenticator-code-field
                 controlId="registration-totp-code"
                 [formField]="registrationForm.totpCode"
               />
             </div>
             @if (registrationForm().touched() && registrationForm().invalid()) {
-              <p class="form-error">请完整填写名称、当前密码和验证码</p>
+              <p class="form-error" role="alert">请完整填写名称、当前密码和验证码</p>
             }
-            <button type="submit" class="btn-primary" [disabled]="submitting()">
-              <mat-icon>add</mat-icon><span>添加</span>
-            </button>
+            <div class="form-actions">
+              <button
+                type="submit"
+                class="btn-primary"
+                [disabled]="submitting()"
+                [attr.aria-busy]="submitting()"
+              >
+                @if (submitting()) {
+                  <mat-progress-spinner diameter="18" mode="indeterminate" aria-hidden="true" />
+                  <span>提交中...</span>
+                } @else {
+                  <mat-icon aria-hidden="true">add</mat-icon>
+                  <span>添加</span>
+                }
+              </button>
+            </div>
           </form>
         }
       </section>
 
       <section class="settings-section">
         <div class="section-heading">
-          <mat-icon>vpn_key</mat-icon>
+          <mat-icon aria-hidden="true">vpn_key</mat-icon>
           <div>
             <h2>恢复码</h2>
             <p>剩余 {{ mfa.recoveryCodesRemaining }} 个</p>
@@ -164,23 +183,36 @@
         >
           <h3>重新生成</h3>
           <div class="form-grid">
-            <label
-              >当前密码<input
-                type="password"
-                [formField]="recoveryForm.currentPassword"
-                autocomplete="current-password"
-            /></label>
+            <app-password-field
+              controlId="recovery-current-password"
+              label="当前密码"
+              autocomplete="current-password"
+              [formField]="recoveryForm.currentPassword"
+            />
             <app-authenticator-code-field
               controlId="recovery-totp-code"
               [formField]="recoveryForm.totpCode"
             />
           </div>
           @if (recoveryForm().touched() && recoveryForm().invalid()) {
-            <p class="form-error">请填写当前密码和验证码</p>
+            <p class="form-error" role="alert">请填写当前密码和验证码</p>
           }
-          <button type="submit" class="btn-outline" [disabled]="submitting()">
-            <mat-icon>refresh</mat-icon><span>生成新恢复码</span>
-          </button>
+          <div class="form-actions">
+            <button
+              type="submit"
+              class="btn-outline"
+              [disabled]="submitting()"
+              [attr.aria-busy]="submitting()"
+            >
+              @if (submitting()) {
+                <mat-progress-spinner diameter="18" mode="indeterminate" aria-hidden="true" />
+                <span>提交中...</span>
+              } @else {
+                <mat-icon aria-hidden="true">refresh</mat-icon>
+                <span>生成新恢复码</span>
+              }
+            </button>
+          </div>
         </form>
       </section>
     }

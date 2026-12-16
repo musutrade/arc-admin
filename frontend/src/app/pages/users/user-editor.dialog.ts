@@ -12,9 +12,9 @@ import {
   validate,
 } from '@angular/forms/signals';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { MatIconModule } from '@angular/material/icon';
 import { Role, User, UserStatus } from '../../core/models';
 import { Department } from '../../features/departments/models/department.model';
+import { DialogShellComponent, PasswordFieldComponent } from '../../shared/ui';
 
 export interface UserEditorData {
   user?: User;
@@ -39,7 +39,7 @@ export interface UserEditorResult {
 
 @Component({
   selector: 'app-user-editor-dialog',
-  imports: [FormField, MatDialogModule, MatIconModule],
+  imports: [DialogShellComponent, FormField, MatDialogModule, PasswordFieldComponent],
   templateUrl: './user-editor.dialog.html',
   styleUrl: '../../core/editor-dialog.scss',
 })
@@ -69,7 +69,7 @@ export class UserEditorDialog {
     pattern(path.username, /^[A-Za-z0-9_-]{3,64}$/);
 
     if (!this.data.user) {
-      required(path.password);
+      required(path.password, { message: '密码长度需在 12-128 个字符之间。' });
     }
     validate(path.password, ({ value }) => {
       const password = value();

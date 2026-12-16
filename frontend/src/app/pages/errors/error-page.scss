@@ -181,39 +181,6 @@
   padding-top: var(--ui-space-2);
 }
 
-.btn-secondary {
-  min-height: var(--ui-control-md);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--ui-space-2);
-  padding: 0 var(--ui-space-8);
-  border: none;
-  border-radius: var(--ui-radius-lg);
-  background: var(--mat-sys-secondary-container);
-  color: var(--mat-sys-on-secondary-container);
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color var(--ui-duration-fast) var(--ui-ease-standard);
-
-  mat-icon {
-    width: 20px;
-    height: 20px;
-    font-size: 20px;
-  }
-
-  &:hover:not(:disabled) {
-    background: var(--mat-sys-secondary-fixed);
-  }
-
-  &:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-}
-
 .server-error-illustration {
   width: 200px;
   height: 200px;

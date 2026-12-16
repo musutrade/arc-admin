@@ -20,10 +20,12 @@
     <!-- Logo -->
     <div class="sidebar-logo">
       <div class="brand-card">
-        <div class="brand-icon">
-          <mat-icon fontSet="material-symbols-outlined" class="filled">shield</mat-icon>
+        <div class="brand-icon" aria-hidden="true">
+          <mat-icon fontSet="material-symbols-outlined" class="filled" aria-hidden="true"
+            >shield</mat-icon
+          >
         </div>
-        <div class="brand-text" [class.hidden]="collapsed()">
+        <div class="brand-text" [class.is-hidden]="collapsed()">
           <h2 [attr.title]="appConfig.appName">{{ appConfig.appName }}</h2>
           <p>{{ appConfig.appShortName }}</p>
         </div>
@@ -43,14 +45,19 @@
                 [class.active]="isNavigationActive(item)"
                 [attr.aria-expanded]="!collapsed() && isGroupExpanded(item.id)"
                 [attr.aria-controls]="'nav-group-' + item.id"
+                [attr.aria-label]="collapsed() ? item.label : null"
+                [matTooltip]="collapsed() ? item.label : ''"
+                matTooltipPosition="right"
                 (click)="toggleNavigationGroup(item)"
-                [attr.title]="collapsed() ? item.label : null"
               >
-                <mat-icon fontSet="material-symbols-outlined">{{ item.icon }}</mat-icon>
-                <span class="nav-label" [class.hidden]="collapsed()">{{ item.label }}</span>
+                <mat-icon fontSet="material-symbols-outlined" aria-hidden="true">{{
+                  item.icon
+                }}</mat-icon>
+                <span class="nav-label" [class.is-hidden]="collapsed()">{{ item.label }}</span>
                 <mat-icon
                   class="nav-caret"
-                  [class.hidden]="collapsed()"
+                  aria-hidden="true"
+                  [class.is-hidden]="collapsed()"
                   [class.rotated]="isGroupExpanded(item.id)"
                   >expand_more</mat-icon
                 >
@@ -58,7 +65,7 @@
               <div
                 class="nav-sub"
                 [id]="'nav-group-' + item.id"
-                [class.hidden]="collapsed() || !isGroupExpanded(item.id)"
+                [class.is-hidden]="collapsed() || !isGroupExpanded(item.id)"
               >
                 @for (child of item.children; track child.id) {
                   @if (canAccess(child)) {
@@ -82,11 +89,15 @@
               ariaCurrentWhenActive="page"
               class="nav-item"
               [class.justify-center]="collapsed()"
+              [attr.aria-label]="collapsed() ? item.label : null"
+              [matTooltip]="collapsed() ? item.label : ''"
+              matTooltipPosition="right"
               (click)="closeMobileNavigation()"
-              [attr.title]="collapsed() ? item.label : null"
             >
-              <mat-icon fontSet="material-symbols-outlined">{{ item.icon }}</mat-icon>
-              <span class="nav-label" [class.hidden]="collapsed()">{{ item.label }}</span>
+              <mat-icon fontSet="material-symbols-outlined" aria-hidden="true">{{
+                item.icon
+              }}</mat-icon>
+              <span class="nav-label" [class.is-hidden]="collapsed()">{{ item.label }}</span>
             </a>
           }
         }
@@ -99,8 +110,10 @@
       class="sidebar-toggle"
       (click)="$event.stopPropagation(); toggleSidebar()"
       [attr.aria-label]="collapsed() ? '展开侧边栏' : '收起侧边栏'"
+      [matTooltip]="collapsed() ? '展开侧边栏' : '收起侧边栏'"
+      matTooltipPosition="right"
     >
-      <mat-icon>{{ collapsed() ? 'chevron_right' : 'chevron_left' }}</mat-icon>
+      <mat-icon aria-hidden="true">{{ collapsed() ? 'chevron_right' : 'chevron_left' }}</mat-icon>
     </button>
   </aside>
   @if (sidebarOpen()) {
@@ -123,10 +136,17 @@
         [attr.aria-expanded]="sidebarOpen()"
         aria-controls="app-sidebar"
         [attr.aria-label]="sidebarOpen() ? '关闭菜单' : '打开菜单'"
+        [matTooltip]="sidebarOpen() ? '关闭菜单' : '打开菜单'"
       >
-        <mat-icon>menu</mat-icon>
+        <mat-icon aria-hidden="true">menu</mat-icon>
       </button>
-      <span class="topbar-title" [attr.title]="appConfig.appName">{{ appConfig.appName }}</span>
+      <div class="topbar-brand">
+        <span class="topbar-title" [attr.title]="appConfig.appName">{{ appConfig.appName }}</span>
+        @if (currentSectionLabel()) {
+          <span class="topbar-sep hide-sm" aria-hidden="true">/</span>
+          <span class="topbar-section hide-sm">{{ currentSectionLabel() }}</span>
+        }
+      </div>
     </div>
 
     <div class="topbar-right">
@@ -135,32 +155,36 @@
         class="icon-btn"
         (click)="toggleTheme()"
         [attr.aria-label]="isDark() ? '切换到亮色模式' : '切换到暗色模式'"
+        [matTooltip]="isDark() ? '切换到亮色模式' : '切换到暗色模式'"
       >
-        <mat-icon>{{ isDark() ? 'light_mode' : 'contrast' }}</mat-icon>
+        <mat-icon aria-hidden="true">{{ isDark() ? 'light_mode' : 'dark_mode' }}</mat-icon>
       </button>
-      <div class="topbar-divider"></div>
+      <div class="topbar-divider" aria-hidden="true"></div>
       <button
         type="button"
-        mat-icon-button
         [matMenuTriggerFor]="userMenu"
         class="user-chip"
         aria-label="账户菜单"
+        matTooltip="账户与安全设置"
       >
-        <span class="avatar">{{ auth.currentUser()?.displayName?.charAt(0) ?? 'A' }}</span>
+        <span class="avatar" aria-hidden="true">{{
+          auth.currentUser()?.displayName?.charAt(0) ?? 'A'
+        }}</span>
         <span class="user-meta hide-sm">
           <span class="user-name">{{ auth.currentUser()?.displayName ?? '账户' }}</span>
           <span class="user-role">{{ auth.currentUser()?.roles?.[0] ?? '用户' }}</span>
         </span>
+        <mat-icon class="user-caret hide-sm" aria-hidden="true">expand_more</mat-icon>
       </button>
       <mat-menu #userMenu="matMenu" xPosition="before" class="user-menu">
         <button type="button" mat-menu-item [routerLink]="['/security']">
-          <mat-icon>security</mat-icon><span>账号安全</span>
+          <mat-icon aria-hidden="true">security</mat-icon><span>账号安全</span>
         </button>
         <button type="button" mat-menu-item (click)="openChangePassword()">
-          <mat-icon>password</mat-icon><span>修改密码</span>
+          <mat-icon aria-hidden="true">password</mat-icon><span>修改密码</span>
         </button>
         <button type="button" mat-menu-item (click)="logout()">
-          <mat-icon>logout</mat-icon><span>退出登录</span>
+          <mat-icon aria-hidden="true">logout</mat-icon><span>退出登录</span>
         </button>
       </mat-menu>
     </div>

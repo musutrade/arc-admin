@@ -1,4 +1,3 @@
-import { Clipboard } from '@angular/cdk/clipboard';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { AuditLogApiService } from '../../core/api/audit-log-api.service';
@@ -9,7 +8,6 @@ import { AuditLogs } from './audit-logs';
 describe('AuditLogs', () => {
   let component: AuditLogs;
   let fixture: ComponentFixture<AuditLogs>;
-  let clipboard: { copy: ReturnType<typeof vi.fn> };
   const auditPage = (id = 1): PageAuditLog => ({
     items: [
       {
@@ -31,13 +29,11 @@ describe('AuditLogs', () => {
   const getAuditLogs = vi.fn(() => Promise.resolve(auditPage()));
 
   beforeEach(async () => {
-    clipboard = { copy: vi.fn(() => true) };
     getAuditLogs.mockReset().mockImplementation(() => Promise.resolve(auditPage()));
     await TestBed.configureTestingModule({
       imports: [AuditLogs],
       providers: [
         provideZonelessChangeDetection(),
-        { provide: Clipboard, useValue: clipboard },
         {
           provide: AuditLogApiService,
           useValue: {
@@ -66,33 +62,64 @@ describe('AuditLogs', () => {
     expect(component.targetLabel({ ...auditPage().items[0], targetType: 'department' })).toBe(
       '部门 #7',
     );
+    expect(component.targetLabel({ ...auditPage().items[0], targetId: null })).toBe('用户');
+    expect(component.detailText({})).toBe('无附加信息');
   });
 
-  it('copies the trace id for incident lookup', async () => {
-    const button: HTMLButtonElement = fixture.nativeElement.querySelector('.copy-trace');
+  it('copies the trace id through CodeBadgeComponent', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const button = fixture.nativeElement.querySelector(
+      'app-code-badge .copy-btn',
+    ) as HTMLButtonElement;
     button.click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('audit-trace-1'));
+    await fixture.whenStable();
+    expect(button.getAttribute('aria-label')).toBe('已复制');
+  });
+
+  it('toggles expandable JSON details for audit rows', async () => {
+    expect(component.isDetailsExpanded(1)).toBe(false);
+    expect(fixture.nativeElement.querySelector('.details-json')).toBeNull();
+
+    const toggleButton = fixture.nativeElement.querySelector(
+      '.details-toggle',
+    ) as HTMLButtonElement;
+    toggleButton.click();
     await fixture.whenStable();
 
-    expect(clipboard.copy).toHaveBeenCalledWith('audit-trace-1');
-    expect(button.title).toBe('已复制');
+    expect(component.isDetailsExpanded(1)).toBe(true);
+    const expanded = fixture.nativeElement.querySelector('.details-json') as HTMLPreElement;
+    expect(expanded.textContent).toContain('"roleIds"');
+
+    component.toggleDetails(1);
+    await fixture.whenStable();
+    expect(component.isDetailsExpanded(1)).toBe(false);
   });
 
-  it('resets previous copy timer on consecutive copies and clears pending timer on destroy', () => {
+  it('debounces search input and resets active filters', async () => {
     vi.useFakeTimers();
+    getAuditLogs.mockClear();
+    expect(component.hasActiveFilters()).toBe(false);
 
-    component.copyTraceId('trace-a');
-    vi.advanceTimersByTime(1500);
-    component.copyTraceId('trace-b');
-    vi.advanceTimersByTime(1000);
-    expect(component.copiedTraceId()).toBe('trace-b');
+    const input = fixture.nativeElement.querySelector('app-search-input input') as HTMLInputElement;
+    input.value = 'trace-1';
+    input.dispatchEvent(new Event('input'));
+    expect(getAuditLogs).not.toHaveBeenCalled();
 
-    vi.advanceTimersByTime(1000);
-    expect(component.copiedTraceId()).toBeNull();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(getAuditLogs).toHaveBeenLastCalledWith(1, 20, 'trace-1', '', undefined);
+    expect(component.hasActiveFilters()).toBe(true);
 
-    component.copyTraceId('trace-c');
-    fixture.destroy();
-    vi.advanceTimersByTime(2000);
-    expect(component.copiedTraceId()).toBe('trace-c');
+    component.resetFilters();
+    expect(component.keyword()).toBe('');
+    expect(component.action()).toBe('');
+    expect(component.hasActiveFilters()).toBe(false);
+    expect(getAuditLogs).toHaveBeenLastCalledWith(1, 20, '', '', undefined);
 
     vi.useRealTimers();
   });
@@ -114,7 +141,15 @@ describe('AuditLogs', () => {
     expect(component.loading()).toBe(false);
   });
 
-  it('uses the server cursor when loading the next page', async () => {
+  it('handles load errors, retry, and cursor pagination', async () => {
+    getAuditLogs.mockRejectedValueOnce(new Error('network'));
+    component.retry();
+    await vi.waitFor(() => expect(component.error()).toBe('审计日志加载失败，请稍后重试'));
+
+    getAuditLogs.mockResolvedValueOnce(auditPage(1));
+    component.retry();
+    await vi.waitFor(() => expect(component.error()).toBeNull());
+
     component.total.set(40);
     component.nextCursor.set('1723075200000000.1');
 

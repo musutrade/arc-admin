@@ -1,9 +1,4 @@
 /* ============ 分配权限 ============ */
-.th-actions {
-  text-align: right;
-  white-space: nowrap;
-}
-
 .role-name-cell {
   display: flex;
   align-items: center;
@@ -11,6 +6,7 @@
 }
 
 .role-avatar {
+  flex-shrink: 0;
   width: 36px;
   height: 36px;
   border-radius: var(--ui-radius-lg);
@@ -25,6 +21,13 @@
     width: 20px;
     height: 20px;
   }
+}
+
+.role-identity {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .role-name {
@@ -55,8 +58,14 @@
     width: 18px;
     height: 18px;
   }
-  &:hover {
+
+  &:hover:not(:disabled) {
     background: var(--ui-color-selected);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 }
 
@@ -65,21 +74,7 @@
 
   .th-actions,
   .td-actions {
-    position: sticky;
-    z-index: 1;
-    right: 0;
-    background: var(--ui-color-surface-panel);
     text-align: right;
-    white-space: nowrap;
-  }
-
-  .th-actions {
-    background: var(--ui-color-surface-subtle);
-    box-shadow: -1px 0 0 var(--ui-color-border);
-  }
-
-  tbody tr:hover .td-actions {
-    background: var(--ui-color-hover);
   }
 }
 

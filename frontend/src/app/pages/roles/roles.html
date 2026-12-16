@@ -1,92 +1,102 @@
 <div class="page">
   <!-- 页面头部 -->
-  <div class="page-header">
-    <div>
-      <h1>角色管理</h1>
-      <p>定义和组织系统角色，并为角色分配精细化权限。</p>
+  <app-page-header title="角色管理" description="定义和组织系统角色，并为角色分配精细化权限。">
+    <div pageHeaderActions class="view-toggle">
+      <button
+        type="button"
+        [class.active]="view() === 'grid'"
+        (click)="setView('grid')"
+        matTooltip="卡片视图"
+        aria-label="卡片视图"
+        [attr.aria-pressed]="view() === 'grid'"
+      >
+        <mat-icon aria-hidden="true">grid_view</mat-icon>
+      </button>
+      <button
+        type="button"
+        [class.active]="view() === 'list'"
+        (click)="setView('list')"
+        matTooltip="列表视图"
+        aria-label="列表视图"
+        [attr.aria-pressed]="view() === 'list'"
+      >
+        <mat-icon aria-hidden="true">table_rows</mat-icon>
+      </button>
     </div>
-    <div class="header-actions">
-      <div class="view-toggle">
-        <button
-          type="button"
-          [class.active]="view() === 'grid'"
-          (click)="setView('grid')"
-          title="卡片视图"
-          aria-label="卡片视图"
-          [attr.aria-pressed]="view() === 'grid'"
-        >
-          <mat-icon>grid_view</mat-icon>
-        </button>
-        <button
-          type="button"
-          [class.active]="view() === 'list'"
-          (click)="setView('list')"
-          title="列表视图"
-          aria-label="列表视图"
-          [attr.aria-pressed]="view() === 'list'"
-        >
-          <mat-icon>table_rows</mat-icon>
-        </button>
-      </div>
-      @if (canWrite()) {
-        <button type="button" class="btn-primary" (click)="onCreateRole()" [disabled]="busy()">
-          <mat-icon>add_circle</mat-icon>
-          <span>创建角色</span>
-        </button>
-      }
-    </div>
-  </div>
+    @if (canWrite()) {
+      <button
+        pageHeaderActions
+        type="button"
+        class="btn-primary"
+        (click)="onCreateRole()"
+        [disabled]="busy()"
+      >
+        <mat-icon aria-hidden="true">add_circle</mat-icon>
+        <span>创建角色</span>
+      </button>
+    }
+  </app-page-header>
 
   @if (error()) {
-    <div class="empty-state" role="alert">
-      <mat-icon>error</mat-icon>
-      <p>{{ error() }}</p>
-      <button type="button" class="btn-outline" (click)="retry()">重新加载</button>
+    <div class="table-card">
+      <app-empty-state
+        icon="error"
+        tone="error"
+        [message]="error()!"
+        actionLabel="重新加载"
+        actionIcon="refresh"
+        (action)="retry()"
+      />
     </div>
-  } @else if (loading()) {
-    <div class="loading-wrap" role="status" aria-live="polite" aria-label="正在加载角色">
-      <mat-progress-spinner diameter="32" mode="indeterminate" />
+  } @else if (loading() && !hasLoaded()) {
+    <div class="table-card">
+      <app-table-skeleton [rows]="5" [columns]="6" ariaLabel="正在加载角色" />
     </div>
   } @else if (view() === 'grid') {
     <!-- 卡片网格视图 -->
+    @if (loading()) {
+      <div
+        class="table-refresh-bar roles-refresh-bar"
+        role="status"
+        aria-label="正在刷新角色列表"
+      ></div>
+    }
     <div class="roles-grid">
       @for (r of roles(); track r.id) {
         <div class="role-card">
           <div class="role-card-head">
             <div class="role-icon {{ 'ic-' + r.color }}">
-              <mat-icon>{{ r.icon }}</mat-icon>
+              <mat-icon aria-hidden="true">{{ r.icon }}</mat-icon>
             </div>
             <div class="role-card-meta">
-              <span
-                class="status-badge"
-                [class.st-active]="r.isActive"
-                [class.st-suspended]="!r.isActive"
-              >
-                <span class="status-dot"></span>
-                {{ r.isActive ? '启用' : '停用' }}
-              </span>
+              <app-status-badge
+                [label]="r.isActive ? '启用' : '停用'"
+                [tone]="r.isActive ? 'active' : 'inactive'"
+              />
               <span class="role-category {{ 'cat-' + r.color }}">{{ r.category }}</span>
               @if (canWrite() && r.code !== 'super_admin') {
                 <button
                   type="button"
-                  class="role-card-status-button"
+                  class="row-btn status-action"
                   [class.is-activate]="!r.isActive"
                   (click)="onToggleRoleStatus(r)"
                   [disabled]="busy()"
                   [attr.aria-label]="(r.isActive ? '停用角色 ' : '启用角色 ') + r.name"
-                  [title]="r.isActive ? '停用角色' : '启用角色'"
+                  [matTooltip]="r.isActive ? '停用角色' : '启用角色'"
                 >
-                  <mat-icon>{{ r.isActive ? 'toggle_off' : 'toggle_on' }}</mat-icon>
+                  <mat-icon aria-hidden="true">{{
+                    r.isActive ? 'toggle_off' : 'toggle_on'
+                  }}</mat-icon>
                 </button>
               }
             </div>
           </div>
           <h3 class="role-name">{{ r.name }}</h3>
-          <p class="role-desc">{{ r.description }}</p>
+          <p class="role-desc" [matTooltip]="r.description">{{ r.description }}</p>
           <div class="role-card-foot">
             <span class="role-category cat-neutral">{{ dataScopeLabel(r.dataScope) }}</span>
             <div class="role-members">
-              <mat-icon>group</mat-icon>
+              <mat-icon aria-hidden="true">group</mat-icon>
               <span>{{ r.members }} 名成员</span>
             </div>
             <div class="role-card-actions">
@@ -109,36 +119,50 @@
                   [attr.aria-label]="'权限设置 ' + r.name"
                   [disabled]="busy()"
                 >
-                  权限设置 <mat-icon>arrow_forward</mat-icon>
+                  权限设置 <mat-icon aria-hidden="true">arrow_forward</mat-icon>
                 </button>
               }
             </div>
           </div>
+        </div>
+      } @empty {
+        <div class="table-card roles-empty-card">
+          <app-empty-state
+            icon="badge"
+            message="暂无角色"
+            [description]="canWrite() ? '创建系统角色以开始分配功能与数据权限。' : null"
+            [actionLabel]="canWrite() ? '创建角色' : null"
+            [actionIcon]="canWrite() ? 'add_circle' : null"
+            (action)="onCreateRole()"
+          />
         </div>
       }
     </div>
   } @else {
     <!-- 列表视图 -->
     <div class="table-card">
+      @if (loading()) {
+        <div class="table-refresh-bar" role="status" aria-label="正在刷新角色列表"></div>
+      }
       <div
         class="table-scroll role-table-scroll"
         role="region"
         tabindex="0"
         aria-label="角色列表，可横向滚动"
       >
-        <table class="data-table roles-table">
+        <table class="data-table sticky-actions roles-table">
           <caption class="visually-hidden">
             系统角色列表
           </caption>
           <thead>
             <tr>
-              <th>角色</th>
-              <th>分类</th>
-              <th>成员</th>
-              <th>数据范围</th>
-              <th>状态</th>
-              <th>描述</th>
-              <th class="th-actions">操作</th>
+              <th scope="col">角色</th>
+              <th scope="col">分类</th>
+              <th scope="col">成员</th>
+              <th scope="col">数据范围</th>
+              <th scope="col">状态</th>
+              <th scope="col">描述</th>
+              <th scope="col" class="th-actions">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -147,11 +171,16 @@
                 <td>
                   <div class="list-role-cell">
                     <span class="role-icon {{ 'ic-' + r.color }} sm"
-                      ><mat-icon>{{ r.icon }}</mat-icon></span
+                      ><mat-icon aria-hidden="true">{{ r.icon }}</mat-icon></span
                     >
                     <span class="list-role-identity">
                       <span class="list-role-name">{{ r.name }}</span>
-                      <span class="list-role-code">{{ r.code }}</span>
+                      <app-code-badge
+                        class="list-role-code"
+                        [value]="r.code"
+                        [copyable]="true"
+                        copyLabel="复制角色编码"
+                      />
                     </span>
                   </div>
                 </td>
@@ -159,20 +188,18 @@
                   <span class="role-category {{ 'cat-' + r.color }}">{{ r.category }}</span>
                 </td>
                 <td>
-                  <span class="member-count"><mat-icon>group</mat-icon>{{ r.members }}</span>
+                  <span class="member-count"
+                    ><mat-icon aria-hidden="true">group</mat-icon>{{ r.members }}</span
+                  >
                 </td>
                 <td>{{ dataScopeLabel(r.dataScope) }}</td>
                 <td>
-                  <span
-                    class="status-badge"
-                    [class.st-active]="r.isActive"
-                    [class.st-suspended]="!r.isActive"
-                  >
-                    <span class="status-dot"></span>
-                    {{ r.isActive ? '启用' : '停用' }}
-                  </span>
+                  <app-status-badge
+                    [label]="r.isActive ? '启用' : '停用'"
+                    [tone]="r.isActive ? 'active' : 'inactive'"
+                  />
                 </td>
-                <td class="cell-secondary list-desc" [title]="r.description">
+                <td class="cell-secondary list-desc" [matTooltip]="r.description">
                   {{ r.description }}
                 </td>
                 <td class="td-actions">
@@ -183,9 +210,9 @@
                       (click)="onEditRole(r)"
                       [disabled]="busy()"
                       [attr.aria-label]="'编辑角色 ' + r.name"
-                      title="编辑角色"
+                      matTooltip="编辑角色"
                     >
-                      <mat-icon>edit</mat-icon>
+                      <mat-icon aria-hidden="true">edit</mat-icon>
                     </button>
                   }
                   @if (canAssign() && r.code !== 'super_admin') {
@@ -195,9 +222,9 @@
                       (click)="onEditPermissions(r)"
                       [disabled]="busy()"
                       [attr.aria-label]="'编辑权限 ' + r.name"
-                      title="编辑权限"
+                      matTooltip="编辑权限"
                     >
-                      <mat-icon>tune</mat-icon>
+                      <mat-icon aria-hidden="true">tune</mat-icon>
                     </button>
                   }
                   @if (canWrite() && r.code !== 'super_admin') {
@@ -208,45 +235,49 @@
                       (click)="onToggleRoleStatus(r)"
                       [disabled]="busy()"
                       [attr.aria-label]="(r.isActive ? '停用角色 ' : '启用角色 ') + r.name"
-                      [title]="r.isActive ? '停用角色' : '启用角色'"
+                      [matTooltip]="r.isActive ? '停用角色' : '启用角色'"
                     >
-                      <mat-icon>{{ r.isActive ? 'toggle_off' : 'toggle_on' }}</mat-icon>
+                      <mat-icon aria-hidden="true">{{
+                        r.isActive ? 'toggle_off' : 'toggle_on'
+                      }}</mat-icon>
                     </button>
                   }
                   @if (canWrite() && r.code !== 'super_admin') {
-                    <button
-                      type="button"
-                      class="row-btn danger"
-                      (click)="onDeleteRole(r)"
-                      [disabled]="busy()"
-                      [attr.aria-label]="'删除角色 ' + r.name"
-                      [title]="r.members > 0 ? '请先迁移已分配用户' : '删除角色'"
+                    <span
+                      class="action-tooltip-wrap"
+                      [matTooltip]="r.members > 0 ? '该角色仍有关联成员，无法删除' : '删除角色'"
                     >
-                      <mat-icon>delete</mat-icon>
-                    </button>
+                      <button
+                        type="button"
+                        class="row-btn danger"
+                        (click)="onDeleteRole(r)"
+                        [disabled]="busy() || r.members > 0"
+                        [attr.aria-label]="'删除角色 ' + r.name"
+                      >
+                        <mat-icon aria-hidden="true">delete</mat-icon>
+                      </button>
+                    </span>
                   }
                 </td>
               </tr>
             } @empty {
               <tr>
                 <td colspan="7">
-                  <div class="empty-state">
-                    <mat-icon>badge</mat-icon>
-                    <p>暂无角色</p>
-                  </div>
+                  <app-empty-state
+                    icon="badge"
+                    message="暂无角色"
+                    [compact]="true"
+                    [actionLabel]="canWrite() ? '创建角色' : null"
+                    [actionIcon]="canWrite() ? 'add_circle' : null"
+                    (action)="onCreateRole()"
+                  />
                 </td>
               </tr>
             }
           </tbody>
         </table>
       </div>
-      <div class="table-footer role-table-footer">
-        <span class="page-info">
-          显示第 {{ roles().length > 0 ? 1 : 0 }}-{{ roles().length }} 条，共
-          {{ roles().length }} 条
-        </span>
-        <span class="role-total"><mat-icon>badge</mat-icon>{{ roles().length }} 个角色</span>
-      </div>
+      <app-pagination-bar mode="summary" [summaryText]="roleSummaryText()" />
     </div>
   }
 </div>

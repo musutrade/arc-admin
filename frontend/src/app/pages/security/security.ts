@@ -1,25 +1,43 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormField, form, maxLength, required, submit, validate } from '@angular/forms/signals';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatDialog, MatDialogModule } from '@angular/material/dialog';
-import { firstValueFrom } from 'rxjs';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
 import { apiErrorMessage } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
 import { authenticatorCodeError } from '../../core/authenticator-code';
 import { AuthenticatorCodeField } from '../../core/authenticator-code-field';
+import { StepUpCredentials, StepUpDialog } from '../../core/step-up.dialog';
 import { MfaStatusResponse } from '../../generated/api/models/mfa-status-response';
-import { StepUpDialog, StepUpCredentials } from '../../core/step-up.dialog';
+import {
+  AlertBannerComponent,
+  EmptyStateComponent,
+  PageHeaderComponent,
+  PasswordFieldComponent,
+  RecoveryCodesPanelComponent,
+  StatusBadgeComponent,
+  TableSkeletonComponent,
+} from '../../shared/ui';
 
 @Component({
   selector: 'app-security',
   imports: [
+    AlertBannerComponent,
     AuthenticatorCodeField,
+    EmptyStateComponent,
     FormField,
     MatDialogModule,
     MatIconModule,
     MatProgressSpinnerModule,
+    MatTooltipModule,
+    PageHeaderComponent,
+    PasswordFieldComponent,
+    RecoveryCodesPanelComponent,
+    StatusBadgeComponent,
+    TableSkeletonComponent,
   ],
   templateUrl: './security.html',
   styleUrl: './security.scss',
@@ -98,15 +116,6 @@ export class SecurityPage {
       await this.auth.revokePasskey(id, credentials);
       await this.router.navigate(['/login']);
     });
-  }
-
-  downloadRecoveryCodes(): void {
-    const blob = new Blob([`${this.recoveryCodes().join('\n')}\n`], { type: 'text/plain' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = 'arc-admin-recovery-codes.txt';
-    link.click();
-    URL.revokeObjectURL(link.href);
   }
 
   async returnToLogin(): Promise<void> {

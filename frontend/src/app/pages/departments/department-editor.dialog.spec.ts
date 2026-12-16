@@ -68,6 +68,7 @@ describe('DepartmentEditorDialog', () => {
   });
 
   it('keeps an inactive current parent while excluding the current department and descendants', () => {
+    expect(fixture.nativeElement.querySelector('app-dialog-shell')).not.toBeNull();
     expect(fixture.componentInstance.parentOptions().map((department) => department.id)).toEqual([
       1, 2,
     ]);
@@ -76,6 +77,49 @@ describe('DepartmentEditorDialog', () => {
   it('submits the unchanged inactive parent so the server can preserve it', () => {
     fixture.componentInstance.submit();
     expect(close).toHaveBeenCalledWith(expect.objectContaining({ parentId: 2 }));
+  });
+
+  it('renders a neutral field-hint when parent cannot be changed and alert errors on invalid fields', async () => {
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [DepartmentEditorDialog],
+      providers: [
+        provideZonelessChangeDetection(),
+        {
+          provide: MAT_DIALOG_DATA,
+          useValue: { department: departments[2], departments: [departments[2]] },
+        },
+        { provide: MatDialogRef, useValue: { close: vi.fn() } },
+      ],
+    }).compileComponents();
+    const readonlyFixture = TestBed.createComponent(DepartmentEditorDialog);
+    await readonlyFixture.whenStable();
+
+    const hint = readonlyFixture.nativeElement.querySelector(
+      '#department-parent-hint',
+    ) as HTMLElement;
+    expect(hint.tagName).toBe('SPAN');
+    expect(hint.classList.contains('field-hint')).toBe(true);
+    expect(hint.textContent).toContain('保存时将保持现有上级部门不变。');
+
+    readonlyFixture.componentInstance.departmentModel.update((current) => ({
+      ...current,
+      code: '',
+      name: '',
+    }));
+    readonlyFixture.componentInstance.submit();
+    await readonlyFixture.whenStable();
+
+    const codeInput = readonlyFixture.nativeElement.querySelector(
+      '#department-code',
+    ) as HTMLInputElement;
+    expect(codeInput.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      readonlyFixture.nativeElement.querySelector('#department-code-error')?.getAttribute('role'),
+    ).toBe('alert');
+    expect(
+      readonlyFixture.nativeElement.querySelector('#department-name-error')?.getAttribute('role'),
+    ).toBe('alert');
   });
 
   it('defaults parentId to an active root, active option, or 0 and validates against parentOptions', async () => {

@@ -49,7 +49,7 @@ describe('UserEditorDialog', () => {
     expect(text).not.toContain('角色');
   });
 
-  it('shows privileged controls when all permissions are present', async () => {
+  it('shows privileged controls, password field, and multi-select hint when all permissions are present', async () => {
     const fixture = await create({
       user,
       roles: [],
@@ -75,13 +75,16 @@ describe('UserEditorDialog', () => {
       canManageDepartment: true,
     });
     const text = fixture.nativeElement.textContent as string;
+    expect(fixture.nativeElement.querySelector('app-dialog-shell')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-password-field #user-password')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('#user-roles-hint.field-hint')).not.toBeNull();
     expect(text).toContain('新密码');
     expect(text).toContain('状态');
     expect(text).toContain('角色');
     expect(text).toContain('所属部门');
   });
 
-  it('defaults departmentId to first active department, validates username pattern, and renders displayName error', async () => {
+  it('defaults departmentId to first active department, validates username pattern, and renders accessible alert errors', async () => {
     const fixture = await create({
       roles: [],
       departments: [
@@ -131,6 +134,16 @@ describe('UserEditorDialog', () => {
 
     dialog.submit();
     await fixture.whenStable();
-    expect(fixture.nativeElement.textContent).toContain('请输入不超过 128 个字符的显示名称。');
+
+    const displayNameInput = fixture.nativeElement.querySelector(
+      '#user-display-name',
+    ) as HTMLInputElement;
+    const displayNameError = fixture.nativeElement.querySelector(
+      '#user-display-name-error',
+    ) as HTMLElement;
+    expect(displayNameInput.getAttribute('aria-invalid')).toBe('true');
+    expect(displayNameInput.getAttribute('aria-describedby')).toBe('user-display-name-error');
+    expect(displayNameError.getAttribute('role')).toBe('alert');
+    expect(displayNameError.textContent).toContain('请输入不超过 128 个字符的显示名称。');
   });
 });

@@ -9,8 +9,8 @@ import {
   validate,
 } from '@angular/forms/signals';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { MatIconModule } from '@angular/material/icon';
 import { Department, DepartmentStatus } from '../../features/departments/models/department.model';
+import { DialogShellComponent } from '../../shared/ui';
 
 export interface DepartmentEditorData {
   readonly department: Department | null;
@@ -27,7 +27,7 @@ export interface DepartmentEditorResult {
 
 @Component({
   selector: 'app-department-editor-dialog',
-  imports: [FormField, MatDialogModule, MatIconModule],
+  imports: [DialogShellComponent, FormField, MatDialogModule],
   templateUrl: './department-editor.dialog.html',
   styleUrl: '../../core/editor-dialog.scss',
 })

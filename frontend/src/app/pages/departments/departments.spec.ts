@@ -136,11 +136,29 @@ describe('DepartmentsPage', () => {
     open.mockRestore();
   });
 
-  it('filters by status and reloads on retry', async () => {
+  it('filters by status, resets filters, disables invalid actions, and reloads on retry', async () => {
+    const resetButton = fixture.nativeElement.querySelector('.reset-filters') as HTMLButtonElement;
+    expect(resetButton.disabled).toBe(true);
+
+    const createUnderInactive = fixture.nativeElement.querySelector(
+      'button[aria-label="在 平台组 下新建部门"]',
+    ) as HTMLButtonElement;
+    const deleteWithMembers = fixture.nativeElement.querySelector(
+      'button[aria-label="删除部门 平台组"]',
+    ) as HTMLButtonElement;
+    expect(createUnderInactive.disabled).toBe(true);
+    expect(deleteWithMembers.disabled).toBe(true);
+
     page.setStatus('inactive');
+    await fixture.whenStable();
+    expect(resetButton.disabled).toBe(false);
     expect(page.visibleDepartments().map((department) => department.id)).toEqual([1, 2, 3]);
     expect(page.isRoot(DEPARTMENTS[0])).toBe(true);
     expect(page.isRoot(DEPARTMENTS[1])).toBe(false);
+
+    page.resetFilters();
+    expect(page.search()).toBe('');
+    expect(page.statusFilter()).toBe('all');
 
     departmentApi.list.mockRejectedValueOnce(new HttpErrorResponse({ status: 500 }));
     page.retry();
@@ -173,6 +191,10 @@ describe('DepartmentsPage', () => {
 
     await page.onCreate(DEPARTMENTS[0]);
     expect(departmentApi.create).not.toHaveBeenCalled();
+    expect(openDialog).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.not.objectContaining({ width: '640px' }),
+    );
 
     await page.onCreate(DEPARTMENTS[0]);
     expect(openSnackBar).toHaveBeenCalledWith(

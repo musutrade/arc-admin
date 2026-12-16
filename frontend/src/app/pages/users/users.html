@@ -1,30 +1,29 @@
 <div class="page">
   <!-- 页面头部 -->
-  <div class="page-header">
-    <div>
-      <h1>用户管理</h1>
-      <p>管理系统用户、账号状态及其安全角色。</p>
-    </div>
+  <app-page-header title="用户管理" description="管理系统用户、账号状态及其安全角色。">
     @if (canWrite()) {
-      <button type="button" class="btn-primary" (click)="onCreate()" [disabled]="busy()">
-        <mat-icon>person_add</mat-icon>
+      <button
+        pageHeaderActions
+        type="button"
+        class="btn-primary"
+        (click)="onCreate()"
+        [disabled]="busy()"
+      >
+        <mat-icon aria-hidden="true">person_add</mat-icon>
         <span>新增用户</span>
       </button>
     }
-  </div>
+  </app-page-header>
 
   <!-- 过滤栏 -->
   <div class="filter-bar">
-    <div class="filter-search">
-      <mat-icon>search</mat-icon>
-      <input
-        type="text"
-        placeholder="按用户名或邮箱搜索..."
-        aria-label="按用户名或邮箱搜索用户"
-        [value]="search()"
-        (input)="searchUsers($any($event.target).value)"
-      />
-    </div>
+    <app-search-input
+      [(value)]="search"
+      placeholder="按用户名或邮箱搜索..."
+      ariaLabel="按用户名或邮箱搜索用户"
+      [debounceMs]="300"
+      (searchChange)="searchUsers($event)"
+    />
     <div class="filter-select-group">
       <span>角色：</span>
       <select
@@ -69,38 +68,52 @@
         <option value="suspended">已暂停</option>
       </select>
     </div>
-    <button
-      type="button"
-      class="reset-filters"
-      (click)="resetFilters()"
-      aria-label="重置用户筛选条件"
-    >
-      <mat-icon>filter_list</mat-icon>
-      <span>重置筛选</span>
-    </button>
+    <div class="filter-meta">
+      <button
+        type="button"
+        class="reset-filters"
+        (click)="resetFilters()"
+        [disabled]="!hasActiveFilters()"
+        aria-label="重置用户筛选条件"
+      >
+        <mat-icon aria-hidden="true">filter_list_off</mat-icon>
+        <span>重置筛选</span>
+      </button>
+      <div class="filter-divider" aria-hidden="true"></div>
+      <span class="filter-count" aria-live="polite">
+        @if (activeFilterCount() > 0) {
+          已选 <b>{{ activeFilterCount() }}</b> 项筛选 ·
+        }
+        共 <b>{{ total() }}</b> 条结果
+      </span>
+    </div>
   </div>
 
   <!-- 数据表格 -->
   <div class="table-card">
     @if (error()) {
-      <div class="empty-state" role="alert">
-        <mat-icon>error</mat-icon>
-        <p>{{ error() }}</p>
-        <button type="button" class="btn-outline" (click)="retry()">重新加载</button>
-      </div>
-    } @else if (loading()) {
-      <div class="loading-wrap" role="status" aria-live="polite" aria-label="正在加载用户">
-        <mat-progress-spinner diameter="32" mode="indeterminate" />
-      </div>
+      <app-empty-state
+        icon="error"
+        tone="error"
+        [message]="error()!"
+        actionLabel="重新加载"
+        actionIcon="refresh"
+        (action)="retry()"
+      />
+    } @else if (loading() && !hasLoaded()) {
+      <app-table-skeleton [rows]="6" [columns]="7" ariaLabel="正在加载用户" />
     } @else {
+      @if (loading()) {
+        <div class="table-refresh-bar" role="status" aria-label="正在刷新用户列表"></div>
+      }
       <div class="table-scroll" role="region" tabindex="0" aria-label="用户列表，可横向滚动">
-        <table class="data-table users-table">
+        <table class="data-table sticky-actions users-table">
           <caption class="visually-hidden">
             系统用户列表
           </caption>
           <thead>
             <tr>
-              <th class="th-check">
+              <th scope="col" class="th-check">
                 <mat-checkbox
                   aria-label="选择当前页全部可操作用户"
                   [checked]="allChecked()"
@@ -109,12 +122,12 @@
                   color="primary"
                 />
               </th>
-              <th>用户</th>
-              <th>邮箱</th>
-              <th>角色</th>
-              <th>状态</th>
-              <th>最近登录</th>
-              <th class="th-actions">操作</th>
+              <th scope="col">用户</th>
+              <th scope="col">邮箱</th>
+              <th scope="col">角色</th>
+              <th scope="col">状态</th>
+              <th scope="col">最近登录</th>
+              <th scope="col" class="th-actions">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -131,7 +144,7 @@
                 </td>
                 <td>
                   <div class="user-cell">
-                    <span class="avatar" [style.background]="u.avatarColor">{{
+                    <span class="avatar" [style.background]="u.avatarColor" aria-hidden="true">{{
                       initials(u.name)
                     }}</span>
                     <span class="user-name">{{ u.name }}</span>
@@ -156,10 +169,10 @@
                   </div>
                 </td>
                 <td>
-                  <span class="status-badge {{ statusMeta[u.status].cls }}">
-                    <span class="status-dot"></span>
-                    {{ statusMeta[u.status].label }}
-                  </span>
+                  <app-status-badge
+                    [label]="statusMeta[u.status].label"
+                    [tone]="statusMeta[u.status].tone"
+                  />
                 </td>
                 <td class="cell-tertiary">
                   @if (u.lastLogin) {
@@ -174,11 +187,11 @@
                       type="button"
                       class="row-btn"
                       (click)="onEdit(u)"
-                      title="编辑用户"
+                      matTooltip="编辑用户"
                       [attr.aria-label]="'编辑用户 ' + u.name"
                       [disabled]="busy()"
                     >
-                      <mat-icon>edit</mat-icon>
+                      <mat-icon aria-hidden="true">edit</mat-icon>
                     </button>
                   }
                   @if (canResetPassword()) {
@@ -186,11 +199,11 @@
                       type="button"
                       class="row-btn"
                       (click)="onResetPassword(u)"
-                      title="重置密码"
+                      matTooltip="重置密码"
                       [attr.aria-label]="'重置用户密码 ' + u.name"
                       [disabled]="busy()"
                     >
-                      <mat-icon>lock_reset</mat-icon>
+                      <mat-icon aria-hidden="true">lock_reset</mat-icon>
                     </button>
                   }
                   @if (canManageStatus() && !isCurrentUser(u)) {
@@ -199,13 +212,13 @@
                       class="row-btn status-action"
                       [class.is-activate]="u.status !== 'active'"
                       (click)="onToggleStatus(u)"
-                      [title]="u.status === 'active' ? '停用用户' : '启用用户'"
+                      [matTooltip]="u.status === 'active' ? '停用用户' : '启用用户'"
                       [attr.aria-label]="
                         (u.status === 'active' ? '停用用户 ' : '启用用户 ') + u.name
                       "
                       [disabled]="busy()"
                     >
-                      <mat-icon>{{
+                      <mat-icon aria-hidden="true">{{
                         u.status === 'active' ? 'person_off' : 'person_check'
                       }}</mat-icon>
                     </button>
@@ -215,11 +228,11 @@
                       type="button"
                       class="row-btn danger"
                       (click)="onDelete(u)"
-                      title="删除"
+                      matTooltip="删除用户"
                       [attr.aria-label]="'删除用户 ' + u.name"
                       [disabled]="busy()"
                     >
-                      <mat-icon>delete</mat-icon>
+                      <mat-icon aria-hidden="true">delete</mat-icon>
                     </button>
                   }
                 </td>
@@ -227,10 +240,15 @@
             } @empty {
               <tr>
                 <td colspan="7">
-                  <div class="empty-state">
-                    <mat-icon>search_off</mat-icon>
-                    <p>没有匹配的用户</p>
-                  </div>
+                  <app-empty-state
+                    icon="search_off"
+                    [message]="hasActiveFilters() ? '没有匹配的用户' : '暂无用户数据'"
+                    [description]="hasActiveFilters() ? '尝试调整搜索关键词或筛选条件。' : null"
+                    [actionLabel]="hasActiveFilters() ? '清空筛选' : null"
+                    [actionIcon]="hasActiveFilters() ? 'filter_alt_off' : null"
+                    [compact]="true"
+                    (action)="resetFilters()"
+                  />
                 </td>
               </tr>
             }
@@ -239,13 +257,22 @@
       </div>
 
       <!-- 批量操作 + 分页 -->
-      <div class="table-footer" [class.batch-active]="selectedCount() > 0">
-        <div class="batch-actions">
+      <app-pagination-bar
+        mode="numbered"
+        [page]="page()"
+        [pageSize]="pageSize"
+        [total]="total()"
+        [itemCount]="users().length"
+        [highlight]="selectedCount() > 0"
+        [disabled]="loading() || busy()"
+        (pageChange)="goToPage($event)"
+      >
+        <div paginationLeading class="batch-actions">
           <span class="batch-count"
             >已选择 <b>{{ selectedCount() }}</b> 个用户</span
           >
           @if (selectedCount() > 0) {
-            <span class="batch-divider"></span>
+            <span class="batch-divider" aria-hidden="true"></span>
             @if (canDeactivate()) {
               <button
                 type="button"
@@ -253,7 +280,7 @@
                 (click)="deleteSelected()"
                 [disabled]="busy()"
               >
-                <mat-icon>delete</mat-icon>删除所选用户
+                <mat-icon aria-hidden="true">delete</mat-icon>删除所选用户
               </button>
             }
             @if (canManageRoles()) {
@@ -263,69 +290,17 @@
                 (click)="changeSelectedRoles()"
                 [disabled]="busy()"
               >
-                <mat-icon>rule</mat-icon>修改角色
+                <mat-icon aria-hidden="true">rule</mat-icon>修改角色
               </button>
             }
           }
         </div>
-        <div class="pagination">
-          <span class="page-info"
-            >显示第 {{ pageStart() }}-{{ pageEnd() }} 条，共 {{ total() }} 条</span
-          >
-          <div class="page-btns">
-            <button
-              type="button"
-              class="page-btn"
-              [disabled]="page() === 1"
-              (click)="goToPage(page() - 1)"
-              aria-label="上一页"
-            >
-              <mat-icon>chevron_left</mat-icon>
-            </button>
-            @for (p of pageNumbers(); track p) {
-              @if ($index > 0 && p > pageNumbers()[$index - 1] + 1) {
-                <span class="page-ellipsis" aria-hidden="true">…</span>
-              }
-              <button
-                type="button"
-                class="page-num"
-                [class.active]="p === page()"
-                [attr.aria-current]="p === page() ? 'page' : null"
-                [attr.aria-label]="'第 ' + p + ' 页'"
-                (click)="goToPage(p)"
-              >
-                {{ p }}
-              </button>
-            }
-            <button
-              type="button"
-              class="page-btn"
-              [disabled]="page() === totalPages()"
-              (click)="goToPage(page() + 1)"
-              aria-label="下一页"
-            >
-              <mat-icon>chevron_right</mat-icon>
-            </button>
-          </div>
-        </div>
-      </div>
+      </app-pagination-bar>
     }
   </div>
 
   <!-- 统计卡片(Bento Grid) -->
-  <div class="stats-grid">
-    @for (s of stats(); track s.label) {
-      <div class="stat-card">
-        <p class="stat-label">{{ s.label }}</p>
-        <div class="stat-value-row">
-          <h3>{{ s.value }}</h3>
-          @if (s.trend) {
-            <span class="stat-trend {{ s.trendTone ?? '' }}">{{ s.trend }}</span>
-          } @else if (s.pulse) {
-            <span class="stat-pulse"></span>
-          }
-        </div>
-      </div>
-    }
-  </div>
+  @if (stats().length > 0) {
+    <app-stats-grid [items]="stats()" ariaLabel="用户统计概览" />
+  }
 </div>

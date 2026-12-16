@@ -90,17 +90,20 @@ describe('RolePermissionsPage', () => {
     await fixture.whenStable();
   });
 
-  it('loads rows and handles load errors with retry', async () => {
+  it('loads rows, renders empty state when no roles exist, and handles load errors with retry', async () => {
     expect(page.rows()).toEqual(ROWS);
     expect(page.canCreateRole()).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('editor');
 
     roleApi.getRolePermissionRows.mockRejectedValueOnce(new HttpErrorResponse({ status: 500 }));
     page.retry();
     await vi.waitFor(() => expect(page.error()).toBe('角色权限数据加载失败，请稍后重试'));
 
-    roleApi.getRolePermissionRows.mockResolvedValueOnce(ROWS);
+    roleApi.getRolePermissionRows.mockResolvedValueOnce([]);
     page.retry();
     await vi.waitFor(() => expect(page.error()).toBeNull());
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('暂无可配置的角色');
   });
 
   it('edits role permissions after assignment and step-up confirmation', async () => {

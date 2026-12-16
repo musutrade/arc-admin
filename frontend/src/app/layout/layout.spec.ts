@@ -105,10 +105,25 @@ describe('LayoutComponent', () => {
     const userGroup = APP_NAVIGATION[0] as NavigationGroup;
     component.toggleNavigationGroup(userGroup);
     expect(component.collapsed()).toBe(false);
+    expect(component.isGroupExpanded(userGroup.id)).toBe(true);
+
+    component.toggleNavigationGroup(userGroup);
     expect(component.isGroupExpanded(userGroup.id)).toBe(false);
 
     component.toggleNavigationGroup(userGroup);
     expect(component.isGroupExpanded(userGroup.id)).toBe(true);
+  });
+
+  it('tracks current section label for topbar breadcrumb across routes', async () => {
+    expect(component.currentSectionLabel()).toBe('用户列表');
+
+    await router.navigateByUrl('/departments');
+    await fixture.whenStable();
+    expect(component.currentSectionLabel()).toBe('部门管理');
+
+    await router.navigateByUrl('/security');
+    await fixture.whenStable();
+    expect(component.currentSectionLabel()).toBe('账号安全');
   });
 
   it('sets aria-expanded to false on navigation groups while sidebar is collapsed', async () => {

@@ -195,15 +195,23 @@ body {
     'opsz' 24;
 }
 
-/* Material 菜单/对话框圆角贴近 Arco */
-.mat-mdc-menu-panel,
-.mat-mdc-dialog-surface {
-  border-radius: var(--mat-sys-corner-medium) !important;
+/* Material 菜单/对话框圆角与容器样式贴近 Arco */
+:root {
+  --mat-dialog-container-shape: var(--mat-sys-corner-medium);
+  --mat-dialog-container-color: var(--ui-color-surface-panel);
+  --mat-menu-container-shape: var(--mat-sys-corner-medium);
+  --mat-menu-container-color: var(--ui-color-surface-panel);
 }
 
-/* 自定义分配权限对话框:去掉 Material 默认内边距,由组件内自行控制 */
+.mat-mdc-menu-panel,
+.mat-mdc-dialog-surface {
+  border: 1px solid var(--ui-color-border);
+  box-shadow: var(--ui-shadow-lg);
+}
+
+/* 自定义分配权限对话框:由组件内自行控制内边距与滚动 */
 .assign-dialog-panel .mat-mdc-dialog-surface {
-  padding: 0 !important;
+  padding: 0;
   overflow: hidden;
 }
 
@@ -213,6 +221,8 @@ body {
 
   .mdc-snackbar__surface {
     background-color: var(--ui-color-surface-panel);
+    border: 1px solid var(--ui-color-border);
+    box-shadow: var(--ui-shadow-md);
   }
 
   .mat-mdc-snack-bar-label {
@@ -289,6 +299,10 @@ body {
     height: 20px;
   }
 
+  mat-progress-spinner {
+    --mdc-circular-progress-active-indicator-color: currentColor;
+  }
+
   &:hover:not(:disabled) {
     background: var(--ui-color-primary-hover);
     color: var(--ui-color-on-primary);
@@ -296,6 +310,52 @@ body {
   }
   &:active:not(:disabled) {
     background: var(--ui-color-primary-active);
+    transform: translateY(1px);
+  }
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
+
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-space-2);
+  min-height: var(--ui-control-md);
+  padding: 0 var(--ui-space-5);
+  border: none;
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-color-error);
+  color: var(--ui-color-on-error);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-ease-standard),
+    box-shadow var(--ui-duration-fast) var(--ui-ease-standard),
+    transform var(--ui-duration-fast) var(--ui-ease-standard);
+  box-shadow: var(--ui-shadow-sm);
+
+  mat-icon {
+    font-size: 20px;
+    width: 20px;
+    height: 20px;
+  }
+
+  mat-progress-spinner {
+    --mdc-circular-progress-active-indicator-color: currentColor;
+  }
+
+  &:hover:not(:disabled) {
+    background: var(--ui-color-error-hover);
+    color: var(--ui-color-on-error);
+    box-shadow: var(--ui-shadow-md);
+  }
+  &:active:not(:disabled) {
+    background: var(--ui-color-error-active);
     transform: translateY(1px);
   }
   &:disabled {
@@ -492,9 +552,12 @@ body {
     &:focus {
       border-color: var(--ui-color-primary);
       box-shadow: var(--ui-focus-ring);
+      outline: none;
     }
     &:focus-visible {
-      outline-color: var(--ui-color-primary);
+      border-color: var(--ui-color-primary);
+      box-shadow: var(--ui-focus-ring);
+      outline: none;
     }
   }
 }
@@ -524,9 +587,12 @@ body {
   &:focus {
     border-color: var(--ui-color-primary);
     box-shadow: var(--ui-focus-ring);
+    outline: none;
   }
   &:focus-visible {
-    outline-color: var(--ui-color-primary);
+    border-color: var(--ui-color-primary);
+    box-shadow: var(--ui-focus-ring);
+    outline: none;
   }
 }
 
@@ -596,6 +662,61 @@ body {
     tr:last-child td {
       border-bottom: none;
     }
+  }
+}
+
+.data-table.sticky-actions {
+  .th-actions,
+  .td-actions {
+    position: sticky;
+    right: 0;
+    white-space: nowrap;
+    box-shadow: -1px 0 0 var(--ui-color-border);
+  }
+
+  .th-actions {
+    z-index: 2;
+    background: var(--mat-sys-surface-container-low);
+  }
+
+  .td-actions {
+    z-index: 1;
+    background: var(--ui-color-surface-panel);
+  }
+
+  tbody tr:hover .td-actions {
+    background: var(--ui-color-hover);
+  }
+
+  tbody tr.selected .td-actions {
+    background: var(--ui-color-selected);
+  }
+}
+
+.table-refresh-bar {
+  height: 3px;
+  width: 100%;
+  background: var(--ui-color-primary-soft);
+  overflow: hidden;
+  position: relative;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 38%;
+    background: var(--ui-color-primary);
+    border-radius: var(--ui-radius-pill);
+    animation: arco-indeterminate 1.1s var(--ui-ease-standard) infinite;
+  }
+}
+
+@keyframes arco-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(320%);
   }
 }
 

@@ -1,8 +1,8 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormField, form, required, submit, validate } from '@angular/forms/signals';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { AlertBannerComponent, DialogShellComponent, PasswordFieldComponent } from '../shared/ui';
 import { apiErrorMessage } from './api-error';
 import { AuthService } from './auth.service';
 import { authenticatorCodeError } from './authenticator-code';
@@ -21,83 +21,69 @@ export interface StepUpCredentials {
 @Component({
   selector: 'app-step-up-dialog',
   imports: [
+    AlertBannerComponent,
     AuthenticatorCodeField,
+    DialogShellComponent,
     FormField,
     MatDialogModule,
-    MatIconModule,
     MatProgressSpinnerModule,
+    PasswordFieldComponent,
   ],
   template: `
-    <form
-      class="editor-dialog compact-dialog"
-      (submit)="confirm(); $event.preventDefault()"
-      novalidate
-    >
-      <div class="dialog-title-row">
-        <mat-icon>verified_user</mat-icon>
-        <h2>{{ data.title }}</h2>
-      </div>
-      <p class="dialog-message">{{ data.message }}</p>
-
-      <div class="form-grid">
-        <div class="form-field">
-          <label for="step-up-current-password">当前密码</label>
-          <input
-            id="step-up-current-password"
-            type="password"
-            [formField]="stepUpForm.currentPassword"
+    <form (submit)="confirm(); $event.preventDefault()" novalidate>
+      <app-dialog-shell
+        [title]="data.title"
+        [subtitle]="data.message"
+        icon="verified_user"
+        size="compact"
+        [busy]="submitting()"
+      >
+        <div class="step-up-fields">
+          <app-password-field
+            controlId="step-up-current-password"
+            label="当前密码"
             autocomplete="current-password"
+            [autoFocus]="true"
+            [formField]="stepUpForm.currentPassword"
           />
-          @if (
-            stepUpForm.currentPassword().touched() && stepUpForm.currentPassword().errors().length
-          ) {
-            <small>{{ stepUpForm.currentPassword().errors()[0].message }}</small>
+
+          @if (mfaLoading()) {
+            <app-alert-banner tone="loading" message="正在读取账户安全状态" />
+          } @else if (mfaError()) {
+            <app-alert-banner tone="error" [message]="mfaError()" />
+          } @else if (requiresEnrollment()) {
+            <app-alert-banner
+              tone="warning"
+              message="当前账户必须先在“账号安全”中启用身份验证器，才能继续此操作。"
+            />
+          } @else if (requiresTotp()) {
+            <app-authenticator-code-field
+              controlId="step-up-totp"
+              [formField]="stepUpForm.totpCode"
+            />
           }
         </div>
-        @if (mfaLoading()) {
-          <div class="dialog-inline-status" role="status">
-            <mat-progress-spinner diameter="18" mode="indeterminate" />
-            <span>正在读取账户安全状态</span>
-          </div>
-        } @else if (mfaError()) {
-          <div class="dialog-error" role="alert">{{ mfaError() }}</div>
-        } @else if (requiresEnrollment()) {
-          <div class="dialog-warning" role="alert">
-            当前账户必须先在“账号安全”中启用身份验证器，才能继续此操作。
-          </div>
-        } @else if (requiresTotp()) {
-          <app-authenticator-code-field
-            controlId="step-up-totp"
-            [formField]="stepUpForm.totpCode"
-          />
-        }
-      </div>
 
-      <div class="dialog-actions">
-        <button type="button" class="btn-outline" mat-dialog-close [disabled]="submitting()">
-          取消
-        </button>
-        <button
-          type="submit"
-          class="btn-primary"
-          [disabled]="
-            stepUpForm().invalid() ||
-            submitting() ||
-            mfaLoading() ||
-            !!mfaError() ||
-            requiresEnrollment()
-          "
-          [attr.aria-busy]="submitting()"
-        >
-          @if (submitting()) {
-            <mat-progress-spinner diameter="18" mode="indeterminate" />
-          }
-          <span>继续</span>
-        </button>
-      </div>
+        <ng-container dialogFooter>
+          <button type="button" class="btn-outline" mat-dialog-close [disabled]="submitting()">
+            取消
+          </button>
+          <button
+            type="submit"
+            class="btn-primary"
+            [disabled]="submitDisabled()"
+            [attr.aria-busy]="submitting()"
+          >
+            @if (submitting()) {
+              <mat-progress-spinner diameter="18" mode="indeterminate" aria-hidden="true" />
+            }
+            <span>{{ submitting() ? '正在验证' : '继续' }}</span>
+          </button>
+        </ng-container>
+      </app-dialog-shell>
     </form>
   `,
-  styleUrls: ['./editor-dialog.scss', './step-up.dialog.scss'],
+  styleUrl: './step-up.dialog.scss',
 })
 export class StepUpDialog {
   readonly data = inject<StepUpDialogData>(MAT_DIALOG_DATA);
@@ -116,13 +102,21 @@ export class StepUpDialog {
     required(path.currentPassword, { message: '请输入当前密码' });
     validate(path.totpCode, ({ value }) => authenticatorCodeError(value(), this.requiresTotp()));
   });
+  readonly confirmBlocked = computed(
+    () =>
+      this.submitting() ||
+      this.mfaLoading() ||
+      Boolean(this.mfaError()) ||
+      this.requiresEnrollment(),
+  );
+  readonly submitDisabled = computed(() => this.stepUpForm().invalid() || this.confirmBlocked());
 
   constructor() {
     void this.loadMfaStatus();
   }
 
   confirm(): void {
-    if (this.submitting() || this.mfaLoading() || this.mfaError() || this.requiresEnrollment()) {
+    if (this.confirmBlocked()) {
       return;
     }
     submit(this.stepUpForm, async () => {

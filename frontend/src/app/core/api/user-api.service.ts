@@ -12,7 +12,7 @@ import { UpdateUserRequest } from '../../generated/api/models/update-user-reques
 import { UserResponse } from '../../generated/api/models/user-response';
 import { User } from '../models';
 
-const AVATAR_COLORS = ['#165dff', '#00b42a', '#ff7d00', '#f53f3f', '#722ed1'];
+const AVATAR_COLORS = ['#165dff', '#067647', '#b54708', '#b42318', '#6941c6'];
 
 export type UserListQuery = ListUsers$Params &
   Required<Pick<ListUsers$Params, 'page' | 'pageSize' | 'sortBy' | 'sortDirection'>>;

@@ -1,27 +1,50 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { firstValueFrom } from 'rxjs';
 import { apiErrorMessage } from '../../core/api-error';
 import { AuthService, StepUpScope } from '../../core/auth.service';
 import { ConfirmDialog } from '../../core/confirm.dialog';
+import { StatCard } from '../../core/models';
 import { StepUpCredentials, StepUpDialog } from '../../core/step-up.dialog';
 import { DepartmentApiService } from '../../features/departments/data-access/department-api.service';
 import { DEPARTMENT_PERMISSIONS } from '../../features/departments/departments.permissions';
 import { Department } from '../../features/departments/models/department.model';
 import { DepartmentEditorDialog, DepartmentEditorResult } from './department-editor.dialog';
+import {
+  CodeBadgeComponent,
+  EmptyStateComponent,
+  PageHeaderComponent,
+  SearchInputComponent,
+  StatsGridComponent,
+  StatusBadgeComponent,
+  TableSkeletonComponent,
+} from '../../shared/ui';
 
 @Component({
   selector: 'app-departments',
-  imports: [MatDialogModule, MatIconModule, MatProgressSpinnerModule, MatSnackBarModule],
+  imports: [
+    MatDialogModule,
+    MatIconModule,
+    MatSnackBarModule,
+    MatTooltipModule,
+    PageHeaderComponent,
+    SearchInputComponent,
+    TableSkeletonComponent,
+    EmptyStateComponent,
+    StatusBadgeComponent,
+    CodeBadgeComponent,
+    StatsGridComponent,
+  ],
   templateUrl: './departments.html',
   styleUrl: './departments.scss',
 })
 export class DepartmentsPage implements OnInit {
   readonly departments = signal<Department[]>([]);
   readonly loading = signal(true);
+  readonly hasLoaded = signal(false);
   readonly error = signal<string | null>(null);
   readonly search = signal('');
   readonly statusFilter = signal<'all' | Department['status']>('all');
@@ -41,6 +64,11 @@ export class DepartmentsPage implements OnInit {
   readonly memberCount = computed(() =>
     this.departments().reduce((total, department) => total + department.memberCount, 0),
   );
+  readonly statCards = computed<StatCard[]>(() => [
+    { label: '部门总数', value: String(this.departments().length) },
+    { label: '启用部门', value: String(this.activeCount()), pulse: true },
+    { label: '部门成员', value: String(this.memberCount()) },
+  ]);
   readonly isFiltering = computed(
     () => this.search().trim().length > 0 || this.statusFilter() !== 'all',
   );
@@ -66,6 +94,11 @@ export class DepartmentsPage implements OnInit {
 
   setStatus(value: string): void {
     this.statusFilter.set(value as 'all' | Department['status']);
+  }
+
+  resetFilters(): void {
+    this.search.set('');
+    this.statusFilter.set('all');
   }
 
   toggle(department: Department): void {
@@ -147,6 +180,7 @@ export class DepartmentsPage implements OnInit {
         return;
       }
       this.departments.set(departments);
+      this.hasLoaded.set(true);
     } catch (error) {
       if (requestSequence === this.requestSequence) {
         this.error.set(apiErrorMessage(error, '部门数据加载失败，请稍后重试'));
@@ -162,7 +196,6 @@ export class DepartmentsPage implements OnInit {
     const result = (await firstValueFrom(
       this.dialog
         .open(DepartmentEditorDialog, {
-          width: '640px',
           maxWidth: 'calc(100vw - 32px)',
           data: { department, departments: this.departments(), parentId },
         })
