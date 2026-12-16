@@ -26,7 +26,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: 缓存 GateHouse v0.14.1 二进制
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.local/bin/harness-gate
           key: gatehouse-v0.14.1-${{ runner.os }}-${{ runner.arch }}
@@ -82,7 +82,7 @@ jobs:
         working-directory: frontend
         run: npm ci
       - name: 缓存 GateHouse v0.14.1 二进制
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.local/bin/harness-gate
           key: gatehouse-v0.14.1-${{ runner.os }}-${{ runner.arch }}
@@ -117,7 +117,7 @@ jobs:
           sudo -u postgres psql -v ON_ERROR_STOP=1 -tc "SELECT 1 FROM pg_database WHERE datname = 'arc_admin_test'" | grep -q 1 || sudo -u postgres createdb -O arc_admin_test arc_admin_test
           pg_isready -h 127.0.0.1 -p 5432 -U arc_admin_test -d arc_admin_test
       - name: 缓存 GateHouse v0.14.1 二进制
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.local/bin/harness-gate
           key: gatehouse-v0.14.1-${{ runner.os }}-${{ runner.arch }}
@@ -128,7 +128,7 @@ jobs:
       - name: 确认 Rust 工具链（默认最新 stable）
         run: rustc --version && cargo --version
       - name: 缓存后端 Cargo 依赖与构建产物
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -168,7 +168,7 @@ jobs:
         working-directory: frontend
         run: npm ci
       - name: 缓存 GateHouse v0.14.1 二进制
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.local/bin/harness-gate
           key: gatehouse-v0.14.1-${{ runner.os }}-${{ runner.arch }}
@@ -187,7 +187,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: 缓存 Playwright Chromium 浏览器
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
@@ -234,7 +234,7 @@ jobs:
         working-directory: frontend
         run: npm ci
       - name: 缓存 GateHouse v0.14.1 二进制
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.local/bin/harness-gate
           key: gatehouse-v0.14.1-${{ runner.os }}-${{ runner.arch }}
@@ -245,7 +245,7 @@ jobs:
       - name: 确认 Rust 工具链（默认最新 stable）
         run: rustc --version && cargo --version
       - name: 缓存后端 Cargo 依赖与构建产物
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -274,7 +274,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: 缓存 Playwright Chromium 浏览器
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
