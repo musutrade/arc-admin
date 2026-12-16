@@ -8,9 +8,13 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   # 变更范围检测：以 .harness-gate/flow.toml 的 scope 规则为单一事实来源
@@ -25,15 +29,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: 缓存 GateHouse v0.14.1 二进制
-        uses: actions/cache@v6
-        with:
-          path: ~/.local/bin/harness-gate
-          key: gatehouse-v0.14.1-${{ runner.os }}-${{ runner.arch }}
-      - name: 安装并校验 GateHouse v0.14.1
-        run: |
-          ./scripts/install-gatehouse.sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-gatehouse
       - name: Detect verification scope
         id: detect
         env:
@@ -80,16 +76,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install frontend dependencies (for template TypeScript check)
         working-directory: frontend
-        run: npm ci
-      - name: 缓存 GateHouse v0.14.1 二进制
-        uses: actions/cache@v6
-        with:
-          path: ~/.local/bin/harness-gate
-          key: gatehouse-v0.14.1-${{ runner.os }}-${{ runner.arch }}
-      - name: 安装并校验 GateHouse v0.14.1
-        run: |
-          ./scripts/install-gatehouse.sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - uses: ./.github/actions/setup-gatehouse
       - name: Verify development workflow
         run: harness-gate verify --components workflow
       - name: Upload quality reports
@@ -109,35 +97,16 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: 启动 Runner 原生 PostgreSQL（免拉取镜像）
-        run: |
-          set -euo pipefail
-          sudo systemctl start postgresql
-          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'arc_admin_test') THEN CREATE ROLE arc_admin_test LOGIN SUPERUSER PASSWORD 'arc_admin_test'; END IF; END \$\$;"
-          sudo -u postgres psql -v ON_ERROR_STOP=1 -tc "SELECT 1 FROM pg_database WHERE datname = 'arc_admin_test'" | grep -q 1 || sudo -u postgres createdb -O arc_admin_test arc_admin_test
-          pg_isready -h 127.0.0.1 -p 5432 -U arc_admin_test -d arc_admin_test
-      - name: 缓存 GateHouse v0.14.1 二进制
-        uses: actions/cache@v6
-        with:
-          path: ~/.local/bin/harness-gate
-          key: gatehouse-v0.14.1-${{ runner.os }}-${{ runner.arch }}
-      - name: 安装并校验 GateHouse v0.14.1
-        run: |
-          ./scripts/install-gatehouse.sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-test-postgres
+      - uses: ./.github/actions/setup-gatehouse
       - name: 确认 Rust 工具链（默认最新 stable）
         run: rustc --version && cargo --version
       - name: 缓存后端 Cargo 依赖与构建产物
-        uses: actions/cache@v6
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            backend/target
-          key: backend-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock') }}
-          restore-keys: |
-            backend-${{ runner.os }}-
+          workspaces: backend -> target
+          cache-bin: false
+          cache-on-failure: true
       - name: Run backend checks and tests
         env:
           TEST_DATABASE_URL: postgres://arc_admin_test:arc_admin_test@127.0.0.1:5432/arc_admin_test
@@ -166,39 +135,12 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install frontend dependencies
         working-directory: frontend
-        run: npm ci
-      - name: 缓存 GateHouse v0.14.1 二进制
-        uses: actions/cache@v6
-        with:
-          path: ~/.local/bin/harness-gate
-          key: gatehouse-v0.14.1-${{ runner.os }}-${{ runner.arch }}
-      - name: 安装并校验 GateHouse v0.14.1
-        run: |
-          ./scripts/install-gatehouse.sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - uses: ./.github/actions/setup-gatehouse
       - name: Audit production dependencies
         working-directory: frontend
         run: npm audit --omit=dev --audit-level=high
-      - name: 解析 Playwright 版本
-        id: playwright-version
-        working-directory: frontend
-        run: |
-          VERSION="$(node -p "require('./node_modules/@playwright/test/package.json').version")"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      - name: 缓存 Playwright Chromium 浏览器
-        id: playwright-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
-      - name: 准备 Playwright Chromium
-        working-directory: frontend
-        run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
-            npx playwright install-deps chromium
-          else
-            npx playwright install --with-deps chromium
-          fi
+      - uses: ./.github/actions/setup-playwright
       - name: Run frontend checks and tests
         run: harness-gate verify --components frontend
       - name: Upload frontend report
@@ -218,13 +160,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: 启动 Runner 原生 PostgreSQL（免拉取镜像）
-        run: |
-          set -euo pipefail
-          sudo systemctl start postgresql
-          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'arc_admin_test') THEN CREATE ROLE arc_admin_test LOGIN SUPERUSER PASSWORD 'arc_admin_test'; END IF; END \$\$;"
-          sudo -u postgres psql -v ON_ERROR_STOP=1 -tc "SELECT 1 FROM pg_database WHERE datname = 'arc_admin_test'" | grep -q 1 || sudo -u postgres createdb -O arc_admin_test arc_admin_test
-          pg_isready -h 127.0.0.1 -p 5432 -U arc_admin_test -d arc_admin_test
+      - uses: ./.github/actions/setup-test-postgres
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
@@ -232,29 +168,16 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install frontend dependencies
         working-directory: frontend
-        run: npm ci
-      - name: 缓存 GateHouse v0.14.1 二进制
-        uses: actions/cache@v6
-        with:
-          path: ~/.local/bin/harness-gate
-          key: gatehouse-v0.14.1-${{ runner.os }}-${{ runner.arch }}
-      - name: 安装并校验 GateHouse v0.14.1
-        run: |
-          ./scripts/install-gatehouse.sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - uses: ./.github/actions/setup-gatehouse
       - name: 确认 Rust 工具链（默认最新 stable）
         run: rustc --version && cargo --version
       - name: 缓存后端 Cargo 依赖与构建产物
-        uses: actions/cache@v6
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            backend/target
-          key: backend-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock') }}
-          restore-keys: |
-            backend-${{ runner.os }}-
+          workspaces: backend -> target
+          cache-bin: false
+          cache-on-failure: true
       - name: Prepare Doctor prerequisites
         run: |
           cp backend/.env.example backend/.env
@@ -266,28 +189,9 @@ jobs:
         run: |
           set -o pipefail
           harness-gate doctor --strict --json | tee .harness-gate/reports/doctor.json
-      - name: 解析 Playwright 版本
-        id: playwright-version
-        working-directory: frontend
-        run: |
-          VERSION="$(node -p "require('./node_modules/@playwright/test/package.json').version")"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      - name: 缓存 Playwright Chromium 浏览器
-        id: playwright-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
-      - name: 准备 Playwright Chromium
-        working-directory: frontend
-        run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
-            npx playwright install-deps chromium
-          else
-            npx playwright install --with-deps chromium
-          fi
-      - name: 预编译全栈冒烟所需后端二进制
-        run: cargo build --locked --manifest-path backend/Cargo.toml --bin migrate --bin bootstrap_admin --bin arc-admin-backend
+      - uses: ./.github/actions/setup-playwright
+      - name: 预编译全栈冒烟与契约校验所需后端二进制
+        run: cargo build --locked --manifest-path backend/Cargo.toml --bin migrate --bin bootstrap_admin --bin arc-admin-backend --bin export_openapi
       - name: Run fullstack contract and smoke verification
         env:
           TEST_DATABASE_URL: postgres://arc_admin_test:arc_admin_test@127.0.0.1:5432/arc_admin_test

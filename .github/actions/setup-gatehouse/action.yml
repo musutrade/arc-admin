@@ -1,0 +1,16 @@
+name: Setup GateHouse
+description: 缓存并安装经 SHA-256 校验的 GateHouse (harness-gate) 二进制
+
+runs:
+  using: composite
+  steps:
+    - name: 缓存 GateHouse 二进制
+      uses: actions/cache@v6
+      with:
+        path: ~/.local/bin/harness-gate
+        key: gatehouse-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-gatehouse.sh') }}
+    - name: 安装并校验 GateHouse 二进制
+      shell: bash
+      run: |
+        ./scripts/install-gatehouse.sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"

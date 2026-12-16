@@ -3,7 +3,17 @@
 FROM rust:1-bookworm AS builder
 WORKDIR /build
 COPY backend ./backend
-RUN cargo build --locked --release --manifest-path backend/Cargo.toml --bins
+RUN --mount=type=cache,id=arc-admin-cargo-registry,target=/usr/local/cargo/registry/cache,sharing=locked \
+    --mount=type=cache,id=arc-admin-cargo-index,target=/usr/local/cargo/registry/index,sharing=locked \
+    --mount=type=cache,id=arc-admin-cargo-git,target=/usr/local/cargo/git/db,sharing=locked \
+    --mount=type=cache,id=arc-admin-cargo-target,target=/build/backend/target,sharing=locked \
+    cargo build --locked --release --manifest-path backend/Cargo.toml --bins \
+    && mkdir -p /out \
+    && cp /build/backend/target/release/arc-admin-backend \
+          /build/backend/target/release/migrate \
+          /build/backend/target/release/bootstrap_admin \
+          /build/backend/target/release/archive_audit_logs \
+          /out/
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
@@ -13,10 +23,10 @@ RUN apt-get update \
     && groupadd --gid 10001 arc-admin \
     && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin arc-admin
 WORKDIR /app
-COPY --from=builder /build/backend/target/release/arc-admin-backend /app/arc-admin-backend
-COPY --from=builder /build/backend/target/release/migrate /app/migrate
-COPY --from=builder /build/backend/target/release/bootstrap_admin /app/bootstrap_admin
-COPY --from=builder /build/backend/target/release/archive_audit_logs /app/archive_audit_logs
+COPY --from=builder /out/arc-admin-backend /app/arc-admin-backend
+COPY --from=builder /out/migrate /app/migrate
+COPY --from=builder /out/bootstrap_admin /app/bootstrap_admin
+COPY --from=builder /out/archive_audit_logs /app/archive_audit_logs
 USER 10001:10001
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
