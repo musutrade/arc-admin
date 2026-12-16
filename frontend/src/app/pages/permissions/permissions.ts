@@ -1,11 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  OnInit,
-  computed,
-  inject,
-  signal,
-} from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { PermissionApiService } from '../../core/api/permission-api.service';
@@ -26,7 +19,6 @@ interface FilteredGroup extends PermissionGroup {
   imports: [MatIconModule, MatProgressSpinnerModule],
   templateUrl: './permissions.html',
   styleUrl: './permissions.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PermissionsPage implements OnInit {
   readonly groups = signal<PermissionGroup[]>([]);

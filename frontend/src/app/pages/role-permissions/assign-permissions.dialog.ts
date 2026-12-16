@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDialogRef, MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
@@ -15,7 +15,6 @@ export interface AssignPermissionsData {
   imports: [MatIconModule, MatCheckboxModule, MatDialogModule],
   templateUrl: './assign-permissions.dialog.html',
   styleUrl: './assign-permissions.dialog.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AssignPermissionsDialog {
   readonly data = inject<AssignPermissionsData>(MAT_DIALOG_DATA);

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormField, form, required, submit, validate } from '@angular/forms/signals';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
@@ -98,7 +98,6 @@ export interface StepUpCredentials {
     </form>
   `,
   styleUrls: ['./editor-dialog.scss', './step-up.dialog.scss'],
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class StepUpDialog {
   readonly data = inject<StepUpDialogData>(MAT_DIALOG_DATA);

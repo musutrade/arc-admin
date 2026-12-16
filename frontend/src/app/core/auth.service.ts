@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Service, inject, signal } from '@angular/core';
 import {
   browserSupportsWebAuthn,
   startAuthentication,
@@ -45,7 +45,7 @@ export type StepUpScope =
   | 'departments.write'
   | 'departments.delete';
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class AuthService {
   private readonly api = inject(Api);
   private readonly userState = signal<UserResponse | null>(null);

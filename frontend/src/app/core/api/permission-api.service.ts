@@ -1,11 +1,9 @@
-import { Injectable, inject } from '@angular/core';
+import { Service, inject } from '@angular/core';
 import { Api } from '../../generated/api/api';
 import { listPermissionGroups } from '../../generated/api/fn/permissions/list-permission-groups';
 import { PermissionGroup } from '../models';
 
-@Injectable({
-  providedIn: 'root',
-})
+@Service()
 export class PermissionApiService {
   private readonly api = inject(Api);
 

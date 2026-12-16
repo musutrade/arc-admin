@@ -1,11 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  OnInit,
-  computed,
-  inject,
-  signal,
-} from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -25,7 +18,6 @@ import { DepartmentEditorDialog, DepartmentEditorResult } from './department-edi
   imports: [MatDialogModule, MatIconModule, MatProgressSpinnerModule, MatSnackBarModule],
   templateUrl: './departments.html',
   styleUrl: './departments.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DepartmentsPage implements OnInit {
   readonly departments = signal<Department[]>([]);

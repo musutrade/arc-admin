@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, Router } from '@angular/router';
 
@@ -9,7 +9,6 @@ type ErrorStatus = 403 | 404 | 500;
   imports: [MatIconModule],
   templateUrl: './error-page.html',
   styleUrl: './error-page.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ErrorPage {
   private readonly route = inject(ActivatedRoute);

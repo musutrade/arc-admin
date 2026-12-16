@@ -1,11 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  OnInit,
-  computed,
-  inject,
-  signal,
-} from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDialog } from '@angular/material/dialog';
@@ -26,7 +19,6 @@ import { RoleEditorDialog, RoleEditorResult } from '../roles/role-editor.dialog'
   imports: [MatIconModule, MatProgressSpinnerModule, MatSnackBarModule],
   templateUrl: './role-permissions.html',
   styleUrl: './role-permissions.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RolePermissionsPage implements OnInit {
   readonly rows = signal<RolePermissionRow[]>([]);

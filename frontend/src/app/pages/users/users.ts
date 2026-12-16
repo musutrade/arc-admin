@@ -1,12 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  OnDestroy,
-  OnInit,
-  computed,
-  inject,
-  signal,
-} from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -47,7 +39,6 @@ const STATUS_META: Record<UserStatus, { cls: string; label: string }> = {
   ],
   templateUrl: './users.html',
   styleUrl: './users.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class UsersPage implements OnInit, OnDestroy {
   readonly users = signal<User[]>([]);

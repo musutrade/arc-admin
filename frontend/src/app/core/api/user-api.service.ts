@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Service, inject } from '@angular/core';
 import { Api } from '../../generated/api/api';
 import { assignUserRoles } from '../../generated/api/fn/users/assign-user-roles';
 import { batchAssignUserRoles } from '../../generated/api/fn/users/batch-assign-user-roles';
@@ -25,9 +25,7 @@ export interface UserPage {
   roleOptions: string[];
 }
 
-@Injectable({
-  providedIn: 'root',
-})
+@Service()
 export class UserApiService {
   private readonly api = inject(Api);
 

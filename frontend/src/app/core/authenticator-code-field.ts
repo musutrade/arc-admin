@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, model, output } from '@angular/core';
+import { Component, computed, input, model, output } from '@angular/core';
 import { FormValueControl, ValidationError, WithOptionalFieldTree } from '@angular/forms/signals';
 import { MatIconModule } from '@angular/material/icon';
 
@@ -121,7 +121,6 @@ import { MatIconModule } from '@angular/material/icon';
       font-size: 14px;
     }
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AuthenticatorCodeField implements FormValueControl<string> {
   readonly value = model('');

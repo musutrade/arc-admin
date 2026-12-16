@@ -1,5 +1,13 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Component, inject, signal } from '@angular/core';
+import {
+  FormField,
+  disabled,
+  form,
+  maxLength,
+  pattern,
+  required,
+  submit,
+} from '@angular/forms/signals';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
@@ -89,35 +97,45 @@ const DEFAULT_DATA_SCOPE: DataScope = 'self';
 
 @Component({
   selector: 'app-role-editor-dialog',
-  imports: [ReactiveFormsModule, MatDialogModule, MatIconModule, MatSelectModule],
+  imports: [FormField, MatDialogModule, MatIconModule, MatSelectModule],
   templateUrl: './role-editor.dialog.html',
   styleUrl: '../../core/editor-dialog.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RoleEditorDialog {
   readonly role = inject<Role | null>(MAT_DIALOG_DATA);
   private readonly dialogRef = inject(MatDialogRef<RoleEditorDialog>);
-  private readonly fb = inject(FormBuilder);
   readonly iconGroups = ROLE_ICON_GROUPS;
 
-  readonly form = this.fb.nonNullable.group({
-    code: [
-      { value: this.role?.code ?? '', disabled: Boolean(this.role) },
-      [Validators.required, Validators.pattern(/^[a-z][a-z0-9_]{2,63}$/)],
-    ],
-    name: [this.role?.name ?? '', [Validators.required, Validators.maxLength(128)]],
-    category: [this.role?.category ?? '通用', [Validators.required]],
-    icon: [this.role?.icon ?? 'badge', [Validators.required]],
-    color: [this.role?.color ?? ('neutral' as Role['color'])],
-    description: [this.role?.description ?? ''],
-    dataScope: [
-      {
-        value: this.role?.dataScope ?? DEFAULT_DATA_SCOPE,
-        disabled: this.role?.code === 'super_admin',
-      },
-    ],
-    isActive: [{ value: this.role?.isActive ?? true, disabled: this.role?.code === 'super_admin' }],
+  readonly roleModel = signal({
+    code: this.role?.code ?? '',
+    name: this.role?.name ?? '',
+    category: this.role?.category ?? '通用',
+    icon: this.role?.icon ?? 'badge',
+    color: this.role?.color ?? ('neutral' as Role['color']),
+    description: this.role?.description ?? '',
+    dataScope: this.role?.dataScope ?? DEFAULT_DATA_SCOPE,
+    isActive: String(this.role?.isActive ?? true) as 'true' | 'false',
   });
+
+  readonly roleForm = form(this.roleModel, (path) => {
+    if (this.role) {
+      disabled(path.code);
+    }
+    required(path.code);
+    pattern(path.code, /^[a-z][a-z0-9_]{2,63}$/);
+    required(path.name);
+    maxLength(path.name, 128);
+    required(path.category);
+    required(path.icon);
+    if (this.role?.code === 'super_admin') {
+      disabled(path.dataScope);
+      disabled(path.isActive);
+    }
+  });
+
+  onIconChange(icon: string): void {
+    this.roleModel.update((current) => ({ ...current, icon }));
+  }
 
   iconLabel(icon: string): string {
     return ROLE_ICON_LABELS.get(icon) ?? '当前图标';
@@ -128,10 +146,18 @@ export class RoleEditorDialog {
   }
 
   submit(): void {
-    if (this.form.invalid) {
-      this.form.markAllAsTouched();
-      return;
-    }
-    this.dialogRef.close(this.form.getRawValue() satisfies RoleEditorResult);
+    void submit(this.roleForm, async () => {
+      const value = this.roleModel();
+      this.dialogRef.close({
+        code: value.code,
+        name: value.name,
+        category: value.category,
+        icon: value.icon,
+        color: value.color,
+        description: value.description,
+        dataScope: value.dataScope,
+        isActive: value.isActive === 'true',
+      } satisfies RoleEditorResult);
+    });
   }
 }

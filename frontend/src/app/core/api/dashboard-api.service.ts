@@ -1,11 +1,9 @@
-import { Injectable, inject } from '@angular/core';
+import { Service, inject } from '@angular/core';
 import { Api } from '../../generated/api/api';
 import { getDashboardStats } from '../../generated/api/fn/dashboard/get-dashboard-stats';
 import { StatCard } from '../models';
 
-@Injectable({
-  providedIn: 'root',
-})
+@Service()
 export class DashboardApiService {
   private readonly api = inject(Api);
 
