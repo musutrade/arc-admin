@@ -2,6 +2,10 @@ name: CodeQL
 
 on:
   pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - ".github/workflows/codeql.yml"
   push:
     branches: [main]
   schedule:

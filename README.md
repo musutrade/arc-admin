@@ -38,13 +38,13 @@
 ## 技术栈
 
 - Angular `22.1`、Angular Material `22.1`、TypeScript、SCSS；
-- Rust `1.97.1`、Axum、SQLX、utoipa；
+- Rust（最新 `stable`）、Axum、SQLX、utoipa；
 - PostgreSQL `16`；
 - Node.js `24.18.0`；
 - Vitest、Playwright、Clippy、ESLint、Prettier；
 - Docker Compose、Nginx、Prometheus、Loki、Alloy、Grafana，可选 OpenTelemetry/Tempo。
 
-工具链版本由 `.node-version` 和 `rust-toolchain.toml` 固定。升级依赖前先阅读 [开发指南](docs/development.md) 和 [框架升级说明](docs/framework-upgrades.md)。
+Node 版本由 `.node-version` 固定，Rust 默认跟随最新 `stable` 工具链。升级依赖前先阅读 [开发指南](docs/development.md) 和 [框架升级说明](docs/framework-upgrades.md)。
 
 ## 目录结构
 

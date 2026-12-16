@@ -15,13 +15,13 @@ concurrency:
 jobs:
   # 变更范围检测：以 .arc-flow/flow.toml 的 scope 规则为单一事实来源
   # （cargo flow scope --base <ref>），把检测到的组件集下发给各验证 job。
-  # 只改文档/单端代码的提交不再触发全量验证。
   scope:
     name: Detect change scope
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       components: ${{ steps.detect.outputs.components }}
+      fullstack: ${{ steps.detect.outputs.fullstack }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,8 +29,19 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
-      - name: 安装项目固定 Rust 工具链
-        run: rustup show active-toolchain
+      - name: 确认 Rust 工具链（默认最新 stable）
+        run: rustc --version && cargo --version
+      - name: 缓存 arc-flow 构建产物
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            codex-audit-pipeline/tools/arc-flow/target
+          key: arc-flow-${{ runner.os }}-${{ hashFiles('codex-audit-pipeline/tools/arc-flow/Cargo.lock') }}
+          restore-keys: |
+            arc-flow-${{ runner.os }}-
       - name: Detect verification scope
         id: detect
         env:
@@ -50,8 +61,27 @@ jobs:
             cargo flow scope --all --json > scope-output.json
           fi
           COMPONENTS="$(node -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync("scope-output.json","utf8"));process.stdout.write(d.components.join(","))')"
+          FULLSTACK="$(node -e '
+            const fs = require("fs");
+            const d = JSON.parse(fs.readFileSync("scope-output.json", "utf8"));
+            if (d.mode === "all") {
+              process.stdout.write("true");
+              process.exit(0);
+            }
+            const patterns = [
+              /^backend\/src\/(handlers\/|models\.rs$|openapi\.rs$|bin\/(export_openapi|migrate|bootstrap_admin)\.rs$|lib\.rs$|auth\.rs$|mfa\.rs$)/,
+              /^backend\/(migrations\/|Cargo\.(toml|lock)$)/,
+              /^docs\/openapi\.json$/,
+              /^frontend\/(e2e\/fullstack-smoke\.spec\.ts$|playwright\.fullstack\.config\.ts$|proxy\.fullstack\.conf\.json$|ng-openapi-gen\.json$|src\/app\/generated\/api\/|src\/app\/core\/(api\/|auth)|package(-lock)?\.json$)/,
+              /^scripts\/(start-fullstack-smoke\.sh|check-api-generation\.mjs|test-db\.sh)$/,
+              /^(\.arc-flow\/|codex-audit-pipeline\/(tools\/arc-flow\/|hooks\/)|\.cargo\/config\.toml$|\.github\/workflows\/ci\.yml$|\.node-version$)/,
+            ];
+            const hit = (d.changed_files || []).some((file) => patterns.some((re) => re.test(file)));
+            process.stdout.write(hit ? "true" : "false");
+          ')"
           echo "components=$COMPONENTS" >> "$GITHUB_OUTPUT"
-          echo "scope: $COMPONENTS"
+          echo "fullstack=$FULLSTACK" >> "$GITHUB_OUTPUT"
+          echo "scope: $COMPONENTS (fullstack=$FULLSTACK)"
       - name: Upload scope report
         if: always()
         uses: actions/upload-artifact@v7
@@ -73,17 +103,21 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
-      - name: 安装项目固定 Rust 工具链
-        run: rustup show active-toolchain
+      - name: 确认 Rust 工具链（默认最新 stable）
+        run: rustc --version && cargo --version
+      - name: 缓存 arc-flow 构建产物
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            codex-audit-pipeline/tools/arc-flow/target
+          key: arc-flow-${{ runner.os }}-${{ hashFiles('codex-audit-pipeline/tools/arc-flow/Cargo.lock') }}
+          restore-keys: |
+            arc-flow-${{ runner.os }}-
       - name: Verify development workflow
-        run: cargo flow verify --components workflow
-      - name: 验证原生采集器契约
-        run: python3 -m unittest discover -s scripts/quality -p 'test_*.py'
+        run: cargo flow verify --components workflow --profile workflow-fast
       - name: Upload quality reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -98,25 +132,30 @@ jobs:
     needs: scope
     if: ${{ contains(needs.scope.outputs.components, 'backend') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: arc_admin_test
-          POSTGRES_PASSWORD: arc_admin_test
-          POSTGRES_DB: arc_admin_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U arc_admin_test -d arc_admin_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: 安装项目固定 Rust 工具链
-        run: rustup show active-toolchain
+      - name: 启动 Runner 原生 PostgreSQL（免拉取镜像）
+        run: |
+          set -euo pipefail
+          sudo systemctl start postgresql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'arc_admin_test') THEN CREATE ROLE arc_admin_test LOGIN SUPERUSER PASSWORD 'arc_admin_test'; END IF; END \$\$;"
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -tc "SELECT 1 FROM pg_database WHERE datname = 'arc_admin_test'" | grep -q 1 || sudo -u postgres createdb -O arc_admin_test arc_admin_test
+          pg_isready -h 127.0.0.1 -p 5432 -U arc_admin_test -d arc_admin_test
+      - name: 确认 Rust 工具链（默认最新 stable）
+        run: rustc --version && cargo --version
+      - name: 缓存 Cargo 与构建产物
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            backend/target
+            codex-audit-pipeline/tools/arc-flow/target
+          key: backend-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock', 'codex-audit-pipeline/tools/arc-flow/Cargo.lock') }}
+          restore-keys: |
+            backend-${{ runner.os }}-
       - name: Run backend checks and tests
         env:
           TEST_DATABASE_URL: postgres://arc_admin_test:arc_admin_test@127.0.0.1:5432/arc_admin_test
@@ -135,21 +174,7 @@ jobs:
     needs: scope
     if: ${{ contains(needs.scope.outputs.components, 'frontend') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: arc_admin_test
-          POSTGRES_PASSWORD: arc_admin_test
-          POSTGRES_DB: arc_admin_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U arc_admin_test -d arc_admin_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -160,8 +185,90 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
-      - name: 安装项目固定 Rust 工具链
-        run: rustup show active-toolchain
+      - name: 确认 Rust 工具链（默认最新 stable）
+        run: rustc --version && cargo --version
+      - name: 缓存 arc-flow 构建产物
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            codex-audit-pipeline/tools/arc-flow/target
+          key: arc-flow-${{ runner.os }}-${{ hashFiles('codex-audit-pipeline/tools/arc-flow/Cargo.lock') }}
+          restore-keys: |
+            arc-flow-${{ runner.os }}-
+      - name: Audit production dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+      - name: 解析 Playwright 版本
+        id: playwright-version
+        working-directory: frontend
+        run: |
+          VERSION="$(node -p "require('./node_modules/@playwright/test/package.json').version")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: 缓存 Playwright Chromium 浏览器
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+      - name: 准备 Playwright Chromium
+        working-directory: frontend
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
+      - name: Run frontend checks and tests
+        run: cargo flow verify --components frontend --profile frontend-unit
+      - name: Upload frontend report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-report
+          path: codex-audit-pipeline/.codex/reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  fullstack:
+    name: Fullstack verification
+    needs: scope
+    if: ${{ needs.scope.outputs.fullstack == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - name: 启动 Runner 原生 PostgreSQL（免拉取镜像）
+        run: |
+          set -euo pipefail
+          sudo systemctl start postgresql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'arc_admin_test') THEN CREATE ROLE arc_admin_test LOGIN SUPERUSER PASSWORD 'arc_admin_test'; END IF; END \$\$;"
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -tc "SELECT 1 FROM pg_database WHERE datname = 'arc_admin_test'" | grep -q 1 || sudo -u postgres createdb -O arc_admin_test arc_admin_test
+          pg_isready -h 127.0.0.1 -p 5432 -U arc_admin_test -d arc_admin_test
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: 确认 Rust 工具链（默认最新 stable）
+        run: rustc --version && cargo --version
+      - name: 缓存 Cargo 与构建产物
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            backend/target
+            codex-audit-pipeline/tools/arc-flow/target
+          key: backend-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock', 'codex-audit-pipeline/tools/arc-flow/Cargo.lock') }}
+          restore-keys: |
+            backend-${{ runner.os }}-
       - name: Prepare Doctor prerequisites
         run: |
           cp backend/.env.example backend/.env
@@ -173,22 +280,38 @@ jobs:
         run: |
           set -o pipefail
           cargo flow doctor --strict --json | tee codex-audit-pipeline/.codex/reports/doctor.json
-      - name: Audit production dependencies
+      - name: 解析 Playwright 版本
+        id: playwright-version
         working-directory: frontend
-        run: npm audit --omit=dev --audit-level=high
-      - name: Install Playwright browser
+        run: |
+          VERSION="$(node -p "require('./node_modules/@playwright/test/package.json').version")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: 缓存 Playwright Chromium 浏览器
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+      - name: 准备 Playwright Chromium
         working-directory: frontend
-        # GitHub 托管 runner 是临时环境，浏览器与系统依赖都需安装。
-        run: npx playwright install --with-deps chromium
-      - name: Run frontend checks and tests
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
+      - name: 预编译全栈冒烟所需后端二进制
+        run: cargo build --locked --manifest-path backend/Cargo.toml --bin migrate --bin bootstrap_admin --bin arc-admin-backend
+      - name: Run fullstack contract and smoke verification
         env:
           TEST_DATABASE_URL: postgres://arc_admin_test:arc_admin_test@127.0.0.1:5432/arc_admin_test
-        run: cargo flow verify --components frontend
-      - name: Upload frontend report
+          BACKEND_BIN_DIR: ${{ github.workspace }}/backend/target/debug
+        run: cargo flow verify --all --profile fullstack
+      - name: Upload fullstack report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: frontend-report
+          name: fullstack-report
           path: codex-audit-pipeline/.codex/reports/
           if-no-files-found: ignore
           retention-days: 14

@@ -1,7 +1,9 @@
+mod common;
+
 use arc_admin_backend::auth::{self, AuthSessionConfig};
 use arc_admin_backend::mfa::MfaConfig;
 use arc_admin_backend::models::{NullablePatch, UpdateUserRequest};
-use arc_admin_backend::{build_router, db, repositories, services, AppState};
+use arc_admin_backend::{build_router, repositories, services, AppState};
 use axum::body::Body;
 use axum::extract::connect_info::MockConnectInfo;
 use axum::http::header::{CONTENT_TYPE, COOKIE, SET_COOKIE};
@@ -451,10 +453,8 @@ async fn decode_login_response(
 
 #[tokio::test]
 async fn login_and_user_crud_flow() {
-    let database_url = std::env::var("TEST_DATABASE_URL")
-        .expect("TEST_DATABASE_URL must point to an isolated test database");
-    let pool = db::init_pool(&database_url).await.expect("test pool");
-    db::run_migrations(&pool).await.expect("test migrations");
+    let test_db = common::IsolatedTestDb::create().await;
+    let pool = test_db.pool().clone();
 
     let app = build_router(AppState {
         pool: pool.clone(),
@@ -2182,4 +2182,8 @@ async fn login_and_user_crud_flow() {
         .await
         .expect("delete exported audit row through retention repository");
     assert_eq!(deleted, 1);
+
+    drop(app);
+    drop(pool);
+    test_db.cleanup().await;
 }

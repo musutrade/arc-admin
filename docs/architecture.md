@@ -97,7 +97,7 @@ Service；这些规则与 SQL 写入位置一起由 auditor 强制检查。新�
 
 ## 契约与测试
 
-- `API_ROUTE_CONTRACT` 和 `backend/tests/openapi_contract.rs` 校验生成路径与实际路由一致，`workflow.api-generation` 校验 OpenAPI 与 Angular Client 没有漂移。
+- `API_ROUTE_CONTRACT` 和 `backend/tests/openapi_contract.rs` 校验生成路径与实际路由一致，`fullstack.api-generation` 校验 OpenAPI 与 Angular Client 没有漂移。
 - `backend/tests/api_flow.rs` 使用真实迁移和 PostgreSQL，覆盖安全初始化、默认密码失效、Cookie/CSRF、登录限流、会话撤销、权限拒绝、事务回滚和超级管理员保护。
 - `/healthz` 仅表示进程存活；`/readyz` 检查 PostgreSQL，可用于负载均衡就绪探针。服务收到 Ctrl+C 或 SIGTERM 后执行优雅停机。
 - Angular 单测使用 Vitest/jsdom；Playwright 使用拦截 API 的确定性数据，在 Desktop Chrome 和 Pixel 7 视口覆盖登录、权限导航、用户操作、部门、角色授权、审计、安全设置、错误页及未认证重定向；真实全栈 smoke 连接 Angular、Axum 与隔离 PostgreSQL。
