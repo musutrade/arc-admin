@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1.7
 
-FROM rust:1.97.1-bookworm AS builder
+FROM rust:1-bookworm AS builder
 WORKDIR /build
-COPY rust-toolchain.toml ./
 COPY backend ./backend
 RUN cargo build --locked --release --manifest-path backend/Cargo.toml --bins
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install --no-install-recommends -y ca-certificates curl libpcre2-8-0 perl-base \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 arc-admin \

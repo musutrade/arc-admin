@@ -16,8 +16,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 普通业务/文档 PR 不重复拉取基础镜像与全量重编容器；
+  # 仅在改动依赖/Dockerfile/安全配置，或合入 main / 定时 / 手动触发时执行重型扫描。
+  changes:
+    name: Detect security scan scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      rust_deps: ${{ steps.detect.outputs.rust_deps }}
+      backend_image: ${{ steps.detect.outputs.backend_image }}
+      frontend_image: ${{ steps.detect.outputs.frontend_image }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Classify changed paths
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ] || [ -z "${PR_BASE:-}" ]; then
+            echo "rust_deps=true" >> "$GITHUB_OUTPUT"
+            echo "backend_image=true" >> "$GITHUB_OUTPUT"
+            echo "frontend_image=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED="$(git diff --name-only "$PR_BASE...HEAD")"
+          rust_deps=false
+          backend_image=false
+          frontend_image=false
+
+          if printf '%s\n' "$CHANGED" | grep -Eq '^(backend/Cargo\.(toml|lock)|deny\.toml|\.github/workflows/security\.yml)$'; then
+            rust_deps=true
+          fi
+          if printf '%s\n' "$CHANGED" | grep -Eq '^(backend/Dockerfile|backend/Cargo\.(toml|lock)|compose\.production\.yaml|\.dockerignore|\.github/workflows/security\.yml)$'; then
+            backend_image=true
+          fi
+          if printf '%s\n' "$CHANGED" | grep -Eq '^(frontend/Dockerfile|frontend/package(-lock)?\.json|deployment/nginx/|compose\.production\.yaml|\.dockerignore|\.github/workflows/security\.yml)$'; then
+            frontend_image=true
+          fi
+
+          echo "rust_deps=$rust_deps" >> "$GITHUB_OUTPUT"
+          echo "backend_image=$backend_image" >> "$GITHUB_OUTPUT"
+          echo "frontend_image=$frontend_image" >> "$GITHUB_OUTPUT"
+
   rust-dependencies:
     name: Rust dependency policy
+    needs: changes
+    if: needs.changes.outputs.rust_deps == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -45,24 +94,51 @@ jobs:
 
   container-images:
     name: Container scan and SBOM
+    needs: changes
+    if: needs.changes.outputs.backend_image == 'true' || needs.changes.outputs.frontend_image == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - image: arc-admin-backend:ci
+          - scope: backend
+            image: arc-admin-backend:ci
             dockerfile: backend/Dockerfile
             artifact: arc-admin-backend.spdx.json
-          - image: arc-admin-frontend:ci
+          - scope: frontend
+            image: arc-admin-frontend:ci
             dockerfile: frontend/Dockerfile
             artifact: arc-admin-frontend.spdx.json
     steps:
+      - name: Check image build trigger
+        id: guard
+        run: |
+          if [ "${{ matrix.scope }}" = "backend" ] && [ "${{ needs.changes.outputs.backend_image }}" = "true" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ matrix.scope }}" = "frontend" ] && [ "${{ needs.changes.outputs.frontend_image }}" = "true" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v7
+        if: steps.guard.outputs.run == 'true'
+      - name: Set up Docker Buildx
+        if: steps.guard.outputs.run == 'true'
+        uses: docker/setup-buildx-action@v3
       - name: Build production image
         id: build-image
-        run: docker build --file "${{ matrix.dockerfile }}" --tag "${{ matrix.image }}" .
+        if: steps.guard.outputs.run == 'true'
+        run: |
+          docker buildx build \
+            --load \
+            --file "${{ matrix.dockerfile }}" \
+            --tag "${{ matrix.image }}" \
+            --cache-from "type=gha,scope=image-${{ matrix.scope }}" \
+            --cache-to "type=gha,mode=max,scope=image-${{ matrix.scope }}" \
+            .
       - name: Scan high and critical vulnerabilities
+        if: steps.guard.outputs.run == 'true'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ matrix.image }}
@@ -72,7 +148,7 @@ jobs:
           vuln-type: os,library
           severity: HIGH,CRITICAL
       - name: Generate SPDX JSON SBOM
-        if: ${{ always() && steps.build-image.outcome == 'success' }}
+        if: ${{ steps.guard.outputs.run == 'true' && always() && steps.build-image.outcome == 'success' }}
         uses: anchore/sbom-action@v0.24.3
         with:
           image: ${{ matrix.image }}
@@ -81,7 +157,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: Upload SBOM
-        if: always()
+        if: ${{ steps.guard.outputs.run == 'true' && always() }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}

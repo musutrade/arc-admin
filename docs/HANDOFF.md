@@ -6,7 +6,7 @@
 
 | 领域     | 当前状态                                                                                               |
 | -------- | ------------------------------------------------------------------------------------------------------ |
-| 版本     | 框架 `v2.3.0`；Node.js `24.18.0`；Rust `1.97.1`；Angular/Material `22.1`；PostgreSQL `16`              |
+| 版本     | 框架 `v2.3.0`；Node.js `24.18.0`；Rust `stable`；Angular/Material `22.1`；PostgreSQL `16`              |
 | 工作流   | `cargo flow` 统一范围检测、Secret Scan、架构审计、格式、lint、编译、测试、构建和报告                   |
 | 后端分层 | Handler → Service → Repository → PostgreSQL；SQL 写入位置和反向依赖由 auditor 阻断                     |
 | 认证     | HttpOnly Cookie 服务端会话、CSRF、三维登录限流、会话上限、即时撤销和安全审计                           |

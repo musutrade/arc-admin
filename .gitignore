@@ -1,5 +1,6 @@
 # 根级忽略（供未来 git init 使用）
 node_modules/
+.angular/
 dist/
 target/
 .env

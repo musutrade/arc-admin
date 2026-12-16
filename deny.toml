@@ -7,8 +7,12 @@ version = 2
 yanked = "deny"
 unmaintained = "workspace"
 unsound = "workspace"
-# SQLx 0.8 records its inactive MySQL driver in Cargo.lock. The application only enables PostgreSQL.
-ignore = ["RUSTSEC-2023-0071"]
+# SQLx records its inactive MySQL driver in Cargo.lock. The application only enables PostgreSQL.
+# RUSTSEC-2026-0543 is an informational unmaintained notice for chrono (used by backend models, sqlx, and utoipa).
+ignore = [
+  "RUSTSEC-2023-0071",
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained informational advisory; tracked separately from CI/gate refactoring" },
+]
 
 [licenses]
 confidence-threshold = 0.93

@@ -2,12 +2,12 @@
 
 ## 环境准备
 
-工具链版本由仓库固定：Node 读取 `.node-version`，Rust 读取 `rust-toolchain.toml`。还需要 Git 和 Docker；若显式提供隔离的 `TEST_DATABASE_URL`，后端测试可以不使用 Docker。
+Node 版本读取 `.node-version`，Rust 默认使用最新 `stable` 工具链（不再固定旧版 `rust-toolchain.toml`）。推荐通过本地常驻 PostgreSQL 实例提供 `TEST_DATABASE_URL`（测试会自动创建并清理临时逻辑库，无需每次拉取镜像或重建容器）：
 
 ```bash
 cd frontend && npm ci && cd ..
 [[ -f backend/.env ]] || cp backend/.env.example backend/.env
-docker pull postgres:16-alpine
+export TEST_DATABASE_URL="$(./scripts/test-db.sh up)"
 git config core.hooksPath codex-audit-pipeline/hooks
 cargo flow doctor
 ```
@@ -65,16 +65,18 @@ cd frontend
 VISUAL_REVIEW=1 npm run e2e -- --project=chromium --project=mobile-chromium
 ```
 
-后端集成测试仅允许使用临时容器或显式的隔离测试库：
+后端集成测试与全栈冒烟均基于 `TEST_DATABASE_URL` 自动创建并清理临时隔离逻辑库；本地可复用常驻测试实例：
 
 ```bash
-TEST_DATABASE_URL=postgres://user:password@127.0.0.1:5432/arc_admin_test \
+export TEST_DATABASE_URL="$(./scripts/test-db.sh up)"
 cargo flow verify --components backend
+cargo flow verify --components fullstack
 ```
 
-测试库名称必须以 `_test` 或 `-test` 结尾，且不得与 `DATABASE_URL` 指向同一数据库。
+`TEST_DATABASE_URL` 数据库名必须以 `_test` 或 `-test` 结尾，且不得与 `DATABASE_URL` 指向同一数据库。
 默认只接受本机回环地址；使用已确认隔离的远程测试库时，还需显式设置
 `ARC_FLOW_ALLOW_REMOTE_TEST_DATABASE=1`。
+本地也可以随时执行 `./scripts/test-db.sh status` 或 `./scripts/test-db.sh down` 管理常驻测试库；若未设置 `TEST_DATABASE_URL`，`cargo flow` 仍支持回退到一次性容器。
 
 前端依赖的 CI 门禁只阻断生产依赖的 high/critical 漏洞：
 
@@ -87,11 +89,11 @@ npm audit --omit=dev --audit-level=high
 
 - HTTPS remote 不能包含用户名、token 或密码；优先使用 `gh auth login` 与 `gh auth setup-git` 管理凭据。
 - 自动化默认只允许本地提交；只有仓库维护者在当前任务中明确授权时，才能推送非受保护分支并创建 PR。禁止直接推送 `main`。
-- 在 GitHub 仓库设置中保护 `main`，要求 `Quality gate`、`Backend verification`、`Frontend verification` 通过并至少一人审核。
+- 在 GitHub 仓库设置中保护 `main`，要求 `Quality gate`、`Backend verification`、`Frontend verification`、`Fullstack verification` 按需通过并至少一人审核。
 - 启用 secret scanning、push protection 和 Dependabot alerts。公共仓库会额外运行 `Dependency review`；私有仓库是否可用取决于 GitHub 计划。
 - 禁止 force push 和直接删除受保护分支。
 
-CI 使用与本地相同的 `cargo flow` 命令。Frontend verification job 会在干净 checkout 中生成仅供 runner 使用的 `backend/.env`、配置 Git hooks，并使用隔离的 PostgreSQL service 执行 `cargo flow doctor --strict --json`；Doctor 结果随其他报告以 Actions artifact 保留 14 天。任何 warning 都会阻断该 job。
+CI 使用与本地相同的 `cargo flow` 命令，按组件拆分为 `Quality gate`（纯配置/脚本检查）、`Backend verification`、`Frontend verification`（纯前端，不依赖 Rust 后端与数据库）和 `Fullstack verification`（OpenAPI 契约与真实全栈冒烟）。后端与全栈 job 直接复用 `ubuntu-24.04` Runner 预装的本地 PostgreSQL，不再在测试阶段拉取数据库镜像；`Fullstack verification` 会在干净 checkout 中执行 `cargo flow doctor --strict --json`，任何 warning 都会阻断该 job。
 
 ## 框架升级
 
