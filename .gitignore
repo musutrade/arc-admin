@@ -9,7 +9,7 @@ target/
 /deployment/audit-archives/
 
 # 运行时产物
-codex-audit-pipeline/.codex/reports/
+.harness-gate/reports/
 /observability/logs/*.jsonl
 
 # 本地设计参考（不纳入版本控制）

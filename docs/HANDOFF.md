@@ -7,7 +7,7 @@
 | 领域     | 当前状态                                                                                               |
 | -------- | ------------------------------------------------------------------------------------------------------ |
 | 版本     | 框架 `v2.3.0`；Node.js `24.18.0`；Rust `stable`；Angular/Material `22.1`；PostgreSQL `16`              |
-| 工作流   | `cargo flow` 统一范围检测、Secret Scan、架构审计、格式、lint、编译、测试、构建和报告                   |
+| 工作流   | `harness-gate`（GateHouse）统一范围检测、Secret Scan、架构审计、格式、lint、编译、测试、构建和报告     |
 | 后端分层 | Handler → Service → Repository → PostgreSQL；SQL 写入位置和反向依赖由 auditor 阻断                     |
 | 认证     | HttpOnly Cookie 服务端会话、CSRF、三维登录限流、会话上限、即时撤销和安全审计                           |
 | MFA      | `super_admin` 强制 TOTP；支持通行密钥、恢复码、敏感操作 step-up 和会话撤销                             |
@@ -24,10 +24,12 @@
 ## 常用命令
 
 ```bash
-cargo flow doctor
-cargo flow scope
-cargo flow verify
-cargo flow verify --all
+./scripts/install-gatehouse.sh
+export TEST_DATABASE_URL="$(./scripts/test-db.sh up)"
+harness-gate doctor
+harness-gate scope
+harness-gate verify
+harness-gate verify --all
 ```
 
 前端视觉复核：
@@ -57,4 +59,4 @@ VISUAL_REVIEW=1 npm run e2e -- --project=chromium --project=mobile-chromium
 - 同一 Docker 环境中的 Blackbox 和 Tempo 无法覆盖整机或区域故障，也不是不可变证据库；
 - 数据库触发器、宿主机卷和本机日志都受其管理员控制，高合规证据必须外置；
 - 前端权限只改善体验，所有新增 API 与行级数据范围仍必须在后端强制执行；
-- `arc-flow` auditor 是确定性补充门禁，不能替代语言解析器、Clippy、ESLint、CodeQL 或人工安全评审。
+- `harness-gate` auditor 是确定性补充门禁，不能替代语言解析器、Clippy、ESLint、CodeQL 或人工安全评审。

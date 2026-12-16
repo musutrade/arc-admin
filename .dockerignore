@@ -7,6 +7,6 @@
 **/node_modules
 **/dist
 **/target
-codex-audit-pipeline/.codex/reports
+.harness-gate/reports
 observability/logs
 deployment/tls

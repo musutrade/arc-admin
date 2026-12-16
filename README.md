@@ -58,7 +58,8 @@ Node 版本由 `.node-version` 固定，Rust 默认跟随最新 `stable` 工具�
 ├── docs/                      # 架构、UI、安全、部署与运维文档
 ├── deployment/                # 生产环境示例配置和 TLS 挂载目录
 ├── observability/             # Prometheus、Blackbox、Loki、Alloy、Grafana、Tempo
-├── codex-audit-pipeline/      # arc-flow 工作流与架构审计工具
+├── .harness-gate/             # GateHouse (harness-gate) 工作流与架构审计配置
+├── templates/                 # 项目业务代码模板
 ├── scripts/                   # 项目初始化、框架升级和质量检查脚本
 ├── compose.production.yaml    # 最小生产部署
 ├── FRAMEWORK_VERSION          # 当前框架版本
@@ -74,8 +75,10 @@ Node 版本由 `.node-version` 固定，Rust 默认跟随最新 `stable` 工具�
 cd frontend && npm ci && cd ..
 [[ -f backend/.env ]] || cp backend/.env.example backend/.env
 docker pull postgres:16-alpine
-git config core.hooksPath codex-audit-pipeline/hooks
-cargo flow doctor
+./scripts/install-gatehouse.sh
+export TEST_DATABASE_URL="$(./scripts/test-db.sh up)"
+git config core.hooksPath .harness-gate/hooks
+harness-gate doctor
 
 # 前后端一键启动；Ctrl+C 会同时停止两个服务
 ./start.sh
@@ -98,17 +101,17 @@ BOOTSTRAP_ADMIN_PASSWORD='replace-with-a-strong-password' \
 
 ## 开发与验证
 
-所有 `cargo flow` 命令从仓库根执行：
+所有 `harness-gate` 命令从仓库根执行：
 
 ```bash
 # 查看工作区变更影响范围
-cargo flow scope
+harness-gate scope
 
 # 验证受影响组件
-cargo flow verify
+harness-gate verify
 
 # 合并或创建 PR 前执行全部组件
-cargo flow verify --all
+harness-gate verify --all
 ```
 
 前端定向检查：
@@ -122,7 +125,7 @@ npm run e2e
 npm run build
 ```
 
-`cargo flow verify --all` 固定先执行凭据扫描和架构审计，再运行格式、lint、编译、单元/集成测试、桌面与移动端 E2E、真实全栈 smoke 和生产构建。后端测试默认使用一次性 PostgreSQL 容器；如提供 `TEST_DATABASE_URL`，它必须指向明确隔离且以 `_test` 或 `-test` 结尾的测试库。
+`harness-gate verify --all` 固定先执行凭据扫描和架构审计，再运行格式、lint、编译、单元/集成测试、桌面与移动端 E2E、真实全栈 smoke 和生产构建。后端与全栈测试统一使用显式隔离的 `TEST_DATABASE_URL`（本地可用 `./scripts/test-db.sh up` 启动常驻测试库，测试按次自动创建并销毁临时逻辑库），数据库名必须以 `_test` 或 `-test` 结尾且不得与 `DATABASE_URL` 相同。
 
 ## API 契约
 
@@ -178,7 +181,7 @@ window.__ARC_ADMIN_CONFIG__ = {
 - [高合规部署基线](docs/high-compliance.md)：需要在项目层补齐的独立控制；
 - [框架版本与派生项目升级](docs/framework-upgrades.md)：版本标签、三方合并和冲突处理；
 - [当前项目状态](docs/HANDOFF.md)：最新能力、验证基线和剩余生产事项；
-- [arc-flow 操作手册](codex-audit-pipeline/README.md) 与 [schema v2 参考](codex-audit-pipeline/docs/configuration.md)。
+- [GateHouse 官方文档](https://github.com/musutrade/GateHouse) 与本地配置 [.harness-gate/flow.toml](.harness-gate/flow.toml)。
 
 <!-- ARC_TEMPLATE_USAGE_START -->
 

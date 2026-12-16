@@ -51,8 +51,8 @@ git -C ../arc-admin-framework checkout v2.4.0
 3. 读取两个版本的框架管理清单；
 4. 对框架变更执行三方合并，并在写入前汇总所有冲突；
 5. 更新 `FRAMEWORK_VERSION` 和 `.arc-project.json`；
-6. 执行 `cargo flow doctor`；
-7. 执行 `cargo flow verify --all`。
+6. 执行 `harness-gate doctor`；
+7. 执行 `harness-gate verify --all`。
 
 命令不会提交或推送。验证通过后检查 `git diff`，再由开发者提交升级结果。
 
@@ -77,7 +77,7 @@ git -C ../arc-admin-framework diff v2.3.0 v2.4.0 -- <冲突文件>
 如果完整验证因环境暂时不可用，可显式使用 `--skip-verify`，但提交前仍必须运行：
 
 ```bash
-cargo flow verify --all
+harness-gate verify --all
 ```
 
 ## 发布新框架版本
@@ -91,7 +91,7 @@ cargo flow verify --all
 3. 在 `CHANGELOG.md` 增加同名版本、日期、变更和人工升级说明；
 4. 新增数据库迁移时使用 UTC 时间戳版本，禁止修改旧迁移；
 5. 增加或更新升级测试；
-6. 执行 `cargo flow verify --all`；
+6. 执行 `harness-gate verify --all`；
 7. 提交发布内容后创建同名不可移动标签；
 8. 人工推送提交和标签。
 

@@ -17,6 +17,7 @@ const CHECKS = [
 ];
 
 const SHELL_SCRIPTS = [
+  "scripts/install-gatehouse.sh",
   "scripts/start-fullstack-smoke.sh",
   "scripts/test-db.sh",
 ];

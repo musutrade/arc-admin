@@ -157,7 +157,7 @@ rg 'e2f39c0d-ef21-4bed-9c8b-b67e8f71a743' application.jsonl
 也可以生成同一请求的紧凑错误上下文：
 
 ```bash
-cargo flow parse-logs \
+harness-gate parse-logs \
   --input application.jsonl \
   --output /tmp/error-context.json
 ```

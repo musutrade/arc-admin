@@ -461,7 +461,7 @@ function main() {
     } else if (result.doctorStatus === "failed") {
       console.warn("项目已初始化，但环境体检未通过，请修复提示的问题。");
     }
-    console.log("下一步: cd frontend && npm ci && cd .. && cargo flow doctor");
+    console.log("下一步: cd frontend && npm ci && cd .. && ./scripts/install-gatehouse.sh && harness-gate doctor");
   } catch (error) {
     console.error(
       `初始化失败: ${error instanceof Error ? error.message : String(error)}`,

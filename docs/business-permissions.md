@@ -8,7 +8,7 @@
 | `rust_permissions.rs.tmpl`      | `backend/src/permissions/<resource>.rs`                                      | 声明 `RequirePermission` 使用的类型化权限 |
 | `angular_permissions.ts.tmpl`   | `frontend/src/app/features/<domain>/<resource>.permissions.ts`               | 声明路由、导航和按钮共用的权限常量        |
 
-模板位于 `codex-audit-pipeline/.codex/templates/`。权限码统一采用：
+模板位于 `templates/`。权限码统一采用：
 
 ```text
 <permission-prefix>:<resource>:<action>
@@ -42,13 +42,13 @@
 3. Handler 的读接口使用 `RequirePermission<...Read>`，写接口使用 `RequirePermission<...Write>`。CRUD Handler 模板已默认采用此方式。
 4. 复制 Angular 模板，路由 `data.permissions` 和导航项引用同一个 `ROUTE_ACCESS` 常量。
 5. 按钮使用 `AuthService.hasPermission(PERMISSIONS.write)` 控制显示，但后端仍必须重复校验。
-6. 更新 Rust DTO 与 `backend/src/openapi.rs`，运行 `npm run generate:api:all`，再补业务测试并执行 `cargo flow verify --all`。
+6. 更新 Rust DTO 与 `backend/src/openapi.rs`，运行 `npm run generate:api:all`，再补业务测试并执行 `harness-gate verify --all`。
 
 SQL 模板只自动把新权限授予 `super_admin`。其他角色应在权限分配页面显式授权；若产品必须提供内置业务角色，应在同一个 migration 中按明确角色代码列出权限，禁止按前缀批量授权。
 
 ## 模板质量门禁
 
-`codex-audit-pipeline/.codex/templates/manifest.json` 是业务模板的唯一登记清单。新增、删除或重命名 `.tmpl` 文件时必须同步更新清单，并为每个占位符提供示例值。
+`templates/manifest.json` 是业务模板的唯一登记清单。新增、删除或重命名 `.tmpl` 文件时必须同步更新清单，并为每个占位符提供示例值。
 
 门禁会检查模板是否完整登记、占位符与示例值是否一致、是否残留冲突标记或禁用模式，并分别使用 TypeScript 编译器、`rustfmt` 和 SQL 结构扫描器验证渲染结果。
 
@@ -57,7 +57,7 @@ SQL 模板只自动把新权限授予 `super_admin`。其他角色应在权限�
 ```bash
 node scripts/check-templates.mjs
 node --test scripts/check-templates.test.mjs
-cargo flow verify --components workflow
+harness-gate verify --components workflow
 ```
 
 该门禁已加入 `hook` 和 `full` 验证流程，提交钩子与交付前完整验证都会执行。

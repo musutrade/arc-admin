@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+if ! command -v harness-gate >/dev/null 2>&1; then
+  echo "未找到 harness-gate 命令，请先执行 ./scripts/install-gatehouse.sh 安装门禁工具。" >&2
+  exit 1
+fi
+
+exec harness-gate hook

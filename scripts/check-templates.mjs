@@ -13,12 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const REPO_ROOT = resolve(dirname(SCRIPT_PATH), "..");
-const DEFAULT_TEMPLATE_DIR = join(
-  REPO_ROOT,
-  "codex-audit-pipeline",
-  ".codex",
-  "templates",
-);
+const DEFAULT_TEMPLATE_DIR = join(REPO_ROOT, "templates");
 const DEFAULT_MANIFEST_PATH = join(DEFAULT_TEMPLATE_DIR, "manifest.json");
 const PLACEHOLDER_PATTERN = /{{([A-Za-z][A-Za-z0-9_]*)}}/g;
 const PLACEHOLDER_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]*$/;

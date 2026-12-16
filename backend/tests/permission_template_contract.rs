@@ -2,14 +2,10 @@ use arc_admin_backend::auth::PermissionRequirement;
 use arc_admin_backend::permissions::{AuditLogRead, UserRead};
 use std::collections::BTreeSet;
 
-const SQL_TEMPLATE: &str =
-    include_str!("../../codex-audit-pipeline/.codex/templates/business_permissions.sql.tmpl");
-const RUST_TEMPLATE: &str =
-    include_str!("../../codex-audit-pipeline/.codex/templates/rust_permissions.rs.tmpl");
-const ANGULAR_TEMPLATE: &str =
-    include_str!("../../codex-audit-pipeline/.codex/templates/angular_permissions.ts.tmpl");
-const HANDLER_TEMPLATE: &str =
-    include_str!("../../codex-audit-pipeline/.codex/templates/rust_handler.rs.tmpl");
+const SQL_TEMPLATE: &str = include_str!("../../templates/business_permissions.sql.tmpl");
+const RUST_TEMPLATE: &str = include_str!("../../templates/rust_permissions.rs.tmpl");
+const ANGULAR_TEMPLATE: &str = include_str!("../../templates/angular_permissions.ts.tmpl");
+const HANDLER_TEMPLATE: &str = include_str!("../../templates/rust_handler.rs.tmpl");
 
 const READ_CODE: &str = "{{PERMISSION_PREFIX}}:{{RESOURCE_NAME}}:read";
 const WRITE_CODE: &str = "{{PERMISSION_PREFIX}}:{{RESOURCE_NAME}}:write";
