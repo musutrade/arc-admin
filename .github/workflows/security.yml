@@ -149,7 +149,7 @@ jobs:
           severity: HIGH,CRITICAL
       - name: Generate SPDX JSON SBOM
         if: ${{ steps.guard.outputs.run == 'true' && always() && steps.build-image.outcome == 'success' }}
-        uses: anchore/sbom-action@v0.24.3
+        uses: anchore/sbom-action@v0.24.4
         with:
           image: ${{ matrix.image }}
           format: spdx-json
