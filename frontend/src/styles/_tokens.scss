@@ -82,6 +82,9 @@
   --ui-color-warning-soft: #fffaeb;
   --ui-color-warning-border: #fedf89;
   --ui-color-error: #b42318;
+  --ui-color-error-hover: #912018;
+  --ui-color-error-active: #7a271a;
+  --ui-color-on-error: #ffffff;
   --ui-color-error-soft: #fef3f2;
   --ui-color-error-border: #fecdca;
   --ui-color-info: #2563eb;
@@ -109,9 +112,9 @@
   --mat-sys-on-surface-variant: var(--ui-color-text-secondary);
   --mat-sys-surface-container-lowest: var(--ui-color-surface-panel);
   --mat-sys-surface-container-low: var(--ui-color-surface-subtle);
-  --mat-sys-surface-container: var(--ui-color-surface-panel);
-  --mat-sys-surface-container-high: var(--ui-color-surface-strong);
-  --mat-sys-surface-container-highest: var(--ui-color-surface-muted);
+  --mat-sys-surface-container: var(--ui-color-surface-muted);
+  --mat-sys-surface-container-high: var(--ui-color-surface-panel);
+  --mat-sys-surface-container-highest: var(--ui-color-surface-strong);
   --mat-sys-secondary: var(--ui-color-text-secondary);
   --mat-sys-on-secondary: #ffffff;
   --mat-sys-secondary-container: var(--ui-color-surface-muted);
@@ -166,6 +169,9 @@
   --ui-color-warning-soft: #432f16;
   --ui-color-warning-border: #73501d;
   --ui-color-error: #f97066;
+  --ui-color-error-hover: #fda29b;
+  --ui-color-error-active: #f04438;
+  --ui-color-on-error: #35110e;
   --ui-color-error-soft: #4a2421;
   --ui-color-error-border: #7a3631;
   --ui-color-info: #93b4ff;
@@ -198,9 +204,9 @@
   --mat-sys-on-surface-variant: var(--ui-color-text-secondary);
   --mat-sys-surface-container-lowest: var(--ui-color-surface-panel);
   --mat-sys-surface-container-low: var(--ui-color-surface-subtle);
-  --mat-sys-surface-container: var(--ui-color-surface-panel);
-  --mat-sys-surface-container-high: var(--ui-color-surface-strong);
-  --mat-sys-surface-container-highest: var(--ui-color-surface-muted);
+  --mat-sys-surface-container: var(--ui-color-surface-muted);
+  --mat-sys-surface-container-high: var(--ui-color-surface-panel);
+  --mat-sys-surface-container-highest: var(--ui-color-surface-strong);
   --mat-sys-inverse-surface: #e5e5e5;
   --mat-sys-inverse-on-surface: #272727;
   --mat-sys-secondary: var(--ui-color-text-secondary);

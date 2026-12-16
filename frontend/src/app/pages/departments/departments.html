@@ -1,29 +1,26 @@
 <div class="page">
-  <div class="page-header">
-    <div>
-      <h1>部门管理</h1>
-      <p>维护组织层级、部门状态及用户归属。</p>
-    </div>
+  <app-page-header title="部门管理" description="维护组织层级、部门状态及用户归属。">
     @if (canWrite()) {
-      <button class="btn-primary" type="button" (click)="onCreate()" [disabled]="busy()">
-        <mat-icon>add_circle</mat-icon>
+      <button
+        pageHeaderActions
+        class="btn-primary"
+        type="button"
+        (click)="onCreate()"
+        [disabled]="busy()"
+      >
+        <mat-icon aria-hidden="true">add_circle</mat-icon>
         <span>新建部门</span>
       </button>
     }
-  </div>
+  </app-page-header>
 
   <div class="filter-bar">
-    <label class="filter-search" for="department-search">
-      <mat-icon>search</mat-icon>
-      <input
-        id="department-search"
-        type="search"
-        placeholder="搜索部门名称或编码"
-        aria-label="搜索部门名称或编码"
-        [value]="search()"
-        (input)="setSearch($any($event.target).value)"
-      />
-    </label>
+    <app-search-input
+      [value]="search()"
+      placeholder="搜索部门名称或编码"
+      ariaLabel="搜索部门名称或编码"
+      (valueChange)="setSearch($event)"
+    />
     <div class="filter-right">
       <label class="filter-select-group" for="department-status-filter">
         <span>状态：</span>
@@ -39,38 +36,52 @@
           <option value="inactive">停用</option>
         </select>
       </label>
-      <div class="filter-divider"></div>
-      <span class="filter-count"
+      <button
+        type="button"
+        class="reset-filters"
+        (click)="resetFilters()"
+        [disabled]="!isFiltering()"
+        aria-label="重置部门筛选条件"
+      >
+        <mat-icon aria-hidden="true">filter_list_off</mat-icon>
+        <span>重置筛选</span>
+      </button>
+      <div class="filter-divider" aria-hidden="true"></div>
+      <span class="filter-count" aria-live="polite"
         >显示 <b>{{ visibleDepartments().length }}</b> 个部门</span
       >
     </div>
   </div>
 
-  @if (error()) {
-    <div class="empty-state" role="alert">
-      <mat-icon>error</mat-icon>
-      <p>{{ error() }}</p>
-      <button type="button" class="btn-outline" (click)="retry()">重新加载</button>
-    </div>
-  } @else if (loading()) {
-    <div class="loading-wrap" role="status" aria-live="polite" aria-label="正在加载部门">
-      <mat-progress-spinner diameter="32" mode="indeterminate" />
-    </div>
-  } @else {
-    <div class="table-card">
+  <div class="table-card">
+    @if (error()) {
+      <app-empty-state
+        icon="error"
+        tone="error"
+        [message]="error()!"
+        actionLabel="重新加载"
+        actionIcon="refresh"
+        (action)="retry()"
+      />
+    } @else if (loading() && !hasLoaded()) {
+      <app-table-skeleton [rows]="5" [columns]="6" ariaLabel="正在加载部门" />
+    } @else {
+      @if (loading()) {
+        <div class="table-refresh-bar" role="status" aria-label="正在刷新部门列表"></div>
+      }
       <div class="table-scroll" role="region" tabindex="0" aria-label="部门列表，可横向滚动">
-        <table class="data-table department-table">
+        <table class="data-table sticky-actions department-table">
           <caption class="visually-hidden">
             组织部门列表
           </caption>
           <thead>
             <tr>
-              <th>部门</th>
-              <th>编码</th>
-              <th>成员</th>
-              <th>下级部门</th>
-              <th>状态</th>
-              <th class="th-actions">操作</th>
+              <th scope="col">部门</th>
+              <th scope="col">编码</th>
+              <th scope="col">成员</th>
+              <th scope="col">下级部门</th>
+              <th scope="col">状态</th>
+              <th scope="col" class="th-actions">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -82,17 +93,9 @@
                     [style.padding-left.px]="12 + department.depth * 28"
                   >
                     @if (department.childCount > 0) {
-                      <button
-                        type="button"
-                        class="tree-toggle"
-                        (click)="toggle(department)"
-                        [disabled]="isFiltering()"
-                        [attr.aria-expanded]="isFiltering() || !collapsed().has(department.id)"
-                        [attr.aria-label]="
-                          (isFiltering() || !collapsed().has(department.id) ? '收起 ' : '展开 ') +
-                          department.name
-                        "
-                        [title]="
+                      <span
+                        class="action-tooltip-wrap"
+                        [matTooltip]="
                           isFiltering()
                             ? '筛选期间已展开匹配路径'
                             : collapsed().has(department.id)
@@ -100,20 +103,34 @@
                               : '收起下级部门'
                         "
                       >
-                        <mat-icon>{{
-                          isFiltering() || !collapsed().has(department.id)
-                            ? 'expand_more'
-                            : 'chevron_right'
-                        }}</mat-icon>
-                      </button>
+                        <button
+                          type="button"
+                          class="tree-toggle"
+                          (click)="toggle(department)"
+                          [disabled]="isFiltering()"
+                          [attr.aria-expanded]="isFiltering() || !collapsed().has(department.id)"
+                          [attr.aria-label]="
+                            (isFiltering() || !collapsed().has(department.id) ? '收起 ' : '展开 ') +
+                            department.name
+                          "
+                        >
+                          <mat-icon aria-hidden="true">{{
+                            isFiltering() || !collapsed().has(department.id)
+                              ? 'expand_more'
+                              : 'chevron_right'
+                          }}</mat-icon>
+                        </button>
+                      </span>
                     } @else {
                       <span class="tree-spacer"></span>
                     }
                     <span class="department-icon" [class.root]="isRoot(department)">
-                      <mat-icon>{{ isRoot(department) ? 'domain' : 'account_tree' }}</mat-icon>
+                      <mat-icon aria-hidden="true">{{
+                        isRoot(department) ? 'domain' : 'account_tree'
+                      }}</mat-icon>
                     </span>
                     <span class="department-identity">
-                      <strong>{{ department.name }}</strong>
+                      <strong [matTooltip]="department.name">{{ department.name }}</strong>
                       @if (isRoot(department)) {
                         <small>组织根部门</small>
                       }
@@ -121,34 +138,36 @@
                   </div>
                 </td>
                 <td>
-                  <code>{{ department.code }}</code>
+                  <app-code-badge [value]="department.code" copyLabel="复制部门编码" />
                 </td>
                 <td>{{ department.memberCount }}</td>
                 <td>{{ department.childCount }}</td>
                 <td>
-                  <span
-                    class="status-badge"
-                    [class.st-active]="department.status === 'active'"
-                    [class.st-suspended]="department.status !== 'active'"
-                  >
-                    <span class="status-dot"></span>
-                    {{ department.status === 'active' ? '启用' : '停用' }}
-                  </span>
+                  <app-status-badge
+                    [label]="department.status === 'active' ? '启用' : '停用'"
+                    [tone]="department.status === 'active' ? 'active' : 'inactive'"
+                  />
                 </td>
                 <td class="td-actions">
                   @if (canWrite()) {
-                    <button
-                      type="button"
-                      class="row-btn"
-                      (click)="onCreate(department)"
-                      [disabled]="busy()"
-                      [attr.aria-label]="'在 ' + department.name + ' 下新建部门'"
-                      [title]="
-                        department.status === 'active' ? '新建下级部门' : '停用部门不能新增下级'
+                    <span
+                      class="action-tooltip-wrap"
+                      [matTooltip]="
+                        department.status === 'active'
+                          ? '新建下级部门'
+                          : '停用部门不能新增下级部门，请先启用'
                       "
                     >
-                      <mat-icon>add</mat-icon>
-                    </button>
+                      <button
+                        type="button"
+                        class="row-btn"
+                        (click)="onCreate(department)"
+                        [disabled]="busy() || department.status !== 'active'"
+                        [attr.aria-label]="'在 ' + department.name + ' 下新建部门'"
+                      >
+                        <mat-icon aria-hidden="true">add</mat-icon>
+                      </button>
+                    </span>
                     @if (!isRoot(department)) {
                       <button
                         type="button"
@@ -156,60 +175,56 @@
                         (click)="onEdit(department)"
                         [disabled]="busy()"
                         [attr.aria-label]="'编辑部门 ' + department.name"
-                        title="编辑部门"
+                        matTooltip="编辑部门"
                       >
-                        <mat-icon>edit</mat-icon>
+                        <mat-icon aria-hidden="true">edit</mat-icon>
                       </button>
-                      <button
-                        type="button"
-                        class="row-btn danger"
-                        (click)="onDelete(department)"
-                        [disabled]="busy()"
-                        [attr.aria-label]="'删除部门 ' + department.name"
-                        [title]="
+                      <span
+                        class="action-tooltip-wrap"
+                        [matTooltip]="
                           department.childCount > 0 || department.memberCount > 0
-                            ? '请先迁移下级部门和成员'
+                            ? '存在下级部门或成员，请先迁移后再删除'
                             : '删除部门'
                         "
                       >
-                        <mat-icon>delete</mat-icon>
-                      </button>
+                        <button
+                          type="button"
+                          class="row-btn danger"
+                          (click)="onDelete(department)"
+                          [disabled]="
+                            busy() || department.childCount > 0 || department.memberCount > 0
+                          "
+                          [attr.aria-label]="'删除部门 ' + department.name"
+                        >
+                          <mat-icon aria-hidden="true">delete</mat-icon>
+                        </button>
+                      </span>
                     }
                   }
                 </td>
               </tr>
             } @empty {
               <tr>
-                <td colspan="6" class="table-empty">没有符合条件的部门</td>
+                <td colspan="6">
+                  <app-empty-state
+                    icon="account_tree"
+                    [message]="isFiltering() ? '没有符合条件的部门' : '暂无部门数据'"
+                    [description]="isFiltering() ? '尝试调整搜索关键词或状态筛选。' : null"
+                    [actionLabel]="isFiltering() ? '清空筛选' : null"
+                    [actionIcon]="isFiltering() ? 'filter_alt_off' : null"
+                    [compact]="true"
+                    (action)="resetFilters()"
+                  />
+                </td>
               </tr>
             }
           </tbody>
         </table>
       </div>
-    </div>
-  }
+    }
+  </div>
 
-  @if (!loading() && !error()) {
-    <section class="stats-grid" aria-label="部门概览">
-      <article class="stat-card">
-        <p class="stat-label">部门总数</p>
-        <div class="stat-value-row">
-          <h3>{{ departments().length }}</h3>
-        </div>
-      </article>
-      <article class="stat-card">
-        <p class="stat-label">启用部门</p>
-        <div class="stat-value-row">
-          <h3>{{ activeCount() }}</h3>
-          <span class="stat-pulse" aria-hidden="true"></span>
-        </div>
-      </article>
-      <article class="stat-card">
-        <p class="stat-label">部门成员</p>
-        <div class="stat-value-row">
-          <h3>{{ memberCount() }}</h3>
-        </div>
-      </article>
-    </section>
+  @if (hasLoaded() && !error()) {
+    <app-stats-grid [items]="statCards()" ariaLabel="部门概览" />
   }
 </div>

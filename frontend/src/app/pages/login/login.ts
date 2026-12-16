@@ -11,17 +11,31 @@ import { AuthenticatorCodeField } from '../../core/authenticator-code-field';
 import { APP_CONFIG } from '../../core/runtime-config';
 import { LoginResponse } from '../../generated/api/models/login-response';
 import { MfaMethodSchema } from '../../generated/api/models/mfa-method-schema';
+import {
+  AlertBannerComponent,
+  CodeBadgeComponent,
+  PasswordFieldComponent,
+  RecoveryCodesPanelComponent,
+} from '../../shared/ui';
 
 type LoginStep = 'password' | 'totp' | 'recovery' | 'recoveryCodes';
 
 @Component({
   selector: 'app-login',
-  imports: [AuthenticatorCodeField, FormField, MatIconModule, MatProgressSpinnerModule],
+  imports: [
+    AlertBannerComponent,
+    AuthenticatorCodeField,
+    CodeBadgeComponent,
+    FormField,
+    MatIconModule,
+    MatProgressSpinnerModule,
+    PasswordFieldComponent,
+    RecoveryCodesPanelComponent,
+  ],
   templateUrl: './login.html',
   styleUrl: './login.scss',
 })
 export class LoginPage {
-  readonly hidePassword = signal(true);
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
   readonly step = signal<LoginStep>('password');
@@ -48,10 +62,6 @@ export class LoginPage {
   readonly recoveryForm = form(this.recoveryModel, (path) => {
     required(path.code, { message: '请输入恢复码' });
   });
-
-  togglePassword(): void {
-    this.hidePassword.update((value) => !value);
-  }
 
   onPasswordSubmit(): void {
     submit(this.loginForm, async () => {
@@ -110,15 +120,6 @@ export class LoginPage {
     this.totpForm().reset({ code: '' });
     this.recoveryForm().reset({ code: '' });
     this.error.set(null);
-  }
-
-  downloadRecoveryCodes(): void {
-    const blob = new Blob([`${this.recoveryCodes().join('\n')}\n`], { type: 'text/plain' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = 'arc-admin-recovery-codes.txt';
-    link.click();
-    URL.revokeObjectURL(link.href);
   }
 
   async enterApplication(): Promise<void> {

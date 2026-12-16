@@ -1,8 +1,4 @@
-.editor-dialog {
-  background: var(--ui-color-surface-panel);
-}
-
-.form-grid {
-  grid-template-columns: 1fr;
-  margin-top: var(--ui-space-4);
+.step-up-fields {
+  display: grid;
+  gap: var(--ui-space-4);
 }

@@ -1,7 +1,7 @@
 <div class="login-page">
   <main class="login-card">
     <div class="login-header">
-      <div class="logo-badge"><mat-icon class="filled">shield</mat-icon></div>
+      <div class="logo-badge"><mat-icon class="filled" aria-hidden="true">shield</mat-icon></div>
       <h1>
         @switch (step()) {
           @case ('password') {
@@ -45,67 +45,60 @@
                   loginForm.username().touched() && loginForm.username().invalid()
                 "
               >
-                <mat-icon>person</mat-icon>
+                <mat-icon aria-hidden="true">person</mat-icon>
                 <input
                   id="username"
                   type="text"
                   [formField]="loginForm.username"
                   placeholder="请输入用户名"
                   autocomplete="username"
+                  [attr.aria-invalid]="
+                    loginForm.username().touched() && loginForm.username().invalid()
+                  "
+                  [attr.aria-describedby]="
+                    loginForm.username().touched() && loginForm.username().invalid()
+                      ? 'username-error'
+                      : null
+                  "
                 />
               </div>
               @if (loginForm.username().touched() && loginForm.username().invalid()) {
-                <p class="field-error">{{ loginForm.username().errors()[0].message }}</p>
+                <p id="username-error" class="field-error" role="alert">
+                  {{ loginForm.username().errors()[0].message }}
+                </p>
               }
             </div>
 
-            <div class="field">
-              <label for="password">密码</label>
-              <div
-                class="input-wrap"
-                [class.input-error]="
-                  loginForm.password().touched() && loginForm.password().invalid()
-                "
-              >
-                <mat-icon>lock</mat-icon>
-                <input
-                  id="password"
-                  [type]="hidePassword() ? 'password' : 'text'"
-                  [formField]="loginForm.password"
-                  placeholder="请输入密码"
-                  autocomplete="current-password"
-                />
-                <button
-                  type="button"
-                  class="eye-btn"
-                  (click)="togglePassword()"
-                  [attr.aria-label]="hidePassword() ? '显示密码' : '隐藏密码'"
-                >
-                  <mat-icon>{{ hidePassword() ? 'visibility' : 'visibility_off' }}</mat-icon>
-                </button>
-              </div>
-              @if (loginForm.password().touched() && loginForm.password().invalid()) {
-                <p class="field-error">{{ loginForm.password().errors()[0].message }}</p>
-              }
-            </div>
+            <app-password-field
+              appearance="login"
+              [showPrefixIcon]="true"
+              controlId="login-password"
+              label="密码"
+              placeholder="请输入密码"
+              autocomplete="current-password"
+              [formField]="loginForm.password"
+            />
 
             <label class="remember-option">
               <input type="checkbox" [formField]="loginForm.remember" />
               <span>记住登录状态</span>
             </label>
 
-            @if (error()) {
-              <div class="login-error">
-                <mat-icon>error</mat-icon><span>{{ error() }}</span>
-              </div>
+            @if (error(); as errorMessage) {
+              <app-alert-banner tone="error" [message]="errorMessage" />
             }
 
-            <button type="submit" class="submit-btn" [disabled]="loading()">
+            <button
+              type="submit"
+              class="submit-btn"
+              [disabled]="loading()"
+              [attr.aria-busy]="loading()"
+            >
               @if (loading()) {
-                <mat-progress-spinner diameter="18" mode="indeterminate" />
+                <mat-progress-spinner diameter="18" mode="indeterminate" aria-hidden="true" />
                 <span>正在登录...</span>
               } @else {
-                <span>登录</span><mat-icon>arrow_forward</mat-icon>
+                <span>登录</span><mat-icon aria-hidden="true">arrow_forward</mat-icon>
               }
             </button>
           </form>
@@ -116,15 +109,17 @@
             @if (enrollmentSecret()) {
               <div class="enrollment-block">
                 @if (enrollmentQrCode()) {
-                  <img
-                    class="totp-qr"
-                    [src]="'data:image/png;base64,' + enrollmentQrCode()"
-                    alt="身份验证器二维码"
-                  />
+                  <div class="totp-qr-frame">
+                    <img
+                      class="totp-qr"
+                      [src]="'data:image/png;base64,' + enrollmentQrCode()"
+                      alt="身份验证器二维码"
+                    />
+                  </div>
                 }
                 <div class="secret-value">
                   <span>设置密钥</span>
-                  <code>{{ enrollmentSecret() }}</code>
+                  <app-code-badge [value]="enrollmentSecret()" copyLabel="复制密钥" />
                 </div>
               </div>
             }
@@ -136,18 +131,21 @@
               [formField]="totpForm.code"
             />
 
-            @if (error()) {
-              <div class="login-error">
-                <mat-icon>error</mat-icon><span>{{ error() }}</span>
-              </div>
+            @if (error(); as errorMessage) {
+              <app-alert-banner tone="error" [message]="errorMessage" />
             }
 
-            <button type="submit" class="submit-btn" [disabled]="loading()">
+            <button
+              type="submit"
+              class="submit-btn"
+              [disabled]="loading()"
+              [attr.aria-busy]="loading()"
+            >
               @if (loading()) {
-                <mat-progress-spinner diameter="18" mode="indeterminate" />
+                <mat-progress-spinner diameter="18" mode="indeterminate" aria-hidden="true" />
                 <span>正在验证...</span>
               } @else {
-                <span>验证</span><mat-icon>arrow_forward</mat-icon>
+                <span>验证</span><mat-icon aria-hidden="true">arrow_forward</mat-icon>
               }
             </button>
 
@@ -160,7 +158,7 @@
                     (click)="usePasskey()"
                     [disabled]="loading() || !auth.supportsPasskeys()"
                   >
-                    <mat-icon>passkey</mat-icon><span>使用通行密钥</span>
+                    <mat-icon aria-hidden="true">passkey</mat-icon><span>使用通行密钥</span>
                   </button>
                 }
                 @if (methods().includes('recoveryCode')) {
@@ -193,30 +191,43 @@
                 class="input-wrap"
                 [class.input-error]="recoveryForm.code().touched() && recoveryForm.code().invalid()"
               >
-                <mat-icon>key</mat-icon>
+                <mat-icon aria-hidden="true">key</mat-icon>
                 <input
                   id="recovery-code"
                   type="text"
                   [formField]="recoveryForm.code"
                   placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"
                   autocomplete="off"
+                  [attr.aria-invalid]="
+                    recoveryForm.code().touched() && recoveryForm.code().invalid()
+                  "
+                  [attr.aria-describedby]="
+                    recoveryForm.code().touched() && recoveryForm.code().invalid()
+                      ? 'recovery-code-error'
+                      : null
+                  "
                 />
               </div>
               @if (recoveryForm.code().touched() && recoveryForm.code().invalid()) {
-                <p class="field-error">{{ recoveryForm.code().errors()[0].message }}</p>
+                <p id="recovery-code-error" class="field-error" role="alert">
+                  {{ recoveryForm.code().errors()[0].message }}
+                </p>
               }
             </div>
-            @if (error()) {
-              <div class="login-error">
-                <mat-icon>error</mat-icon><span>{{ error() }}</span>
-              </div>
+            @if (error(); as errorMessage) {
+              <app-alert-banner tone="error" [message]="errorMessage" />
             }
-            <button type="submit" class="submit-btn" [disabled]="loading()">
+            <button
+              type="submit"
+              class="submit-btn"
+              [disabled]="loading()"
+              [attr.aria-busy]="loading()"
+            >
               @if (loading()) {
-                <mat-progress-spinner diameter="18" mode="indeterminate" />
+                <mat-progress-spinner diameter="18" mode="indeterminate" aria-hidden="true" />
                 <span>正在验证...</span>
               } @else {
-                <span>验证恢复码</span><mat-icon>arrow_forward</mat-icon>
+                <span>验证恢复码</span><mat-icon aria-hidden="true">arrow_forward</mat-icon>
               }
             </button>
             <button type="button" class="text-btn" (click)="chooseTotp()" [disabled]="loading()">
@@ -226,23 +237,12 @@
         }
 
         @case ('recoveryCodes') {
-          <div class="recovery-codes-panel">
-            <div class="recovery-warning">
-              <mat-icon>warning</mat-icon>
-              <span>请存放在密码管理器等安全位置，遗失后无法再次查看。</span>
-            </div>
-            <div class="recovery-code-grid">
-              @for (code of recoveryCodes(); track code) {
-                <code>{{ code }}</code>
-              }
-            </div>
-            <button type="button" class="secondary-btn" (click)="downloadRecoveryCodes()">
-              <mat-icon>download</mat-icon><span>下载恢复码</span>
-            </button>
-            <button type="button" class="submit-btn" (click)="enterApplication()">
-              <span>进入系统</span><mat-icon>arrow_forward</mat-icon>
-            </button>
-          </div>
+          <app-recovery-codes-panel
+            [codes]="recoveryCodes()"
+            warningText="请存放在密码管理器等安全位置，遗失后无法再次查看。"
+            primaryLabel="进入系统"
+            (primaryAction)="enterApplication()"
+          />
         }
       }
     </div>

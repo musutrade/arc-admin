@@ -41,6 +41,17 @@ describe('ChangePasswordDialog', () => {
     await fixture.whenStable();
   });
 
+  it('focuses #current-password initially via cdkFocusInitial and renders password fields in DialogShell', () => {
+    const currentPassword = fixture.nativeElement.querySelector(
+      '#current-password',
+    ) as HTMLInputElement;
+    expect(currentPassword).not.toBeNull();
+    expect(currentPassword.hasAttribute('cdkFocusInitial')).toBe(true);
+    expect(fixture.nativeElement.querySelector('#new-password')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('#confirm-password')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-dialog-shell')).not.toBeNull();
+  });
+
   it('rejects a confirmation that does not match the new password', async () => {
     component.passwordModel.set({
       currentPassword: 'current-password',
@@ -53,6 +64,21 @@ describe('ChangePasswordDialog', () => {
     expect(component.passwordForm.confirmPassword().invalid()).toBe(true);
     expect(component.passwordForm.confirmPassword().errors()[0].message).toBe(
       '两次输入的新密码不一致',
+    );
+  });
+
+  it('rejects a new password that equals the current password', async () => {
+    component.passwordModel.set({
+      currentPassword: 'same-password-12',
+      newPassword: 'same-password-12',
+      confirmPassword: 'same-password-12',
+      totpCode: '123456',
+    });
+    await fixture.whenStable();
+
+    expect(component.passwordForm.newPassword().invalid()).toBe(true);
+    expect(component.passwordForm.newPassword().errors()[0].message).toBe(
+      '新密码不能与当前密码相同',
     );
   });
 
@@ -87,6 +113,53 @@ describe('ChangePasswordDialog', () => {
 
     expect(component.passwordForm.totpCode().valid()).toBe(true);
     expect(fixture.nativeElement.querySelector('#totp-code')).toBeNull();
+  });
+
+  it('shows warning alert and blocks submission when MFA enrollment is required', async () => {
+    auth.mfaStatus.set({
+      passkeys: [],
+      recoveryCodesRemaining: 0,
+      required: true,
+      totpEnabled: false,
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(component.requiresEnrollment()).toBe(true);
+    expect(fixture.nativeElement.querySelector('app-alert-banner .tone-warning')).not.toBeNull();
+
+    component.submitPassword();
+    expect(auth.issueStepUp).not.toHaveBeenCalled();
+  });
+
+  it('shows error alert when loading MFA status fails', async () => {
+    TestBed.resetTestingModule();
+    const mfaStatus = signal(null);
+    auth = {
+      changePassword: vi.fn(),
+      ensureMfaStatus: vi.fn().mockRejectedValue(
+        new HttpErrorResponse({
+          status: 500,
+          error: { error: { message: '状态加载失败' } },
+        }),
+      ),
+      issueStepUp: vi.fn(),
+      mfaStatus,
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: AuthService, useValue: auth },
+        { provide: MatDialogRef, useValue: dialogRef },
+      ],
+    });
+    fixture = TestBed.createComponent(ChangePasswordDialog);
+    component = fixture.componentInstance;
+    await fixture.whenStable();
+
+    expect(component.mfaError()).toBe('状态加载失败');
+    expect(
+      fixture.nativeElement.querySelector('app-alert-banner .tone-error')?.textContent,
+    ).toContain('状态加载失败');
   });
 
   it('submits valid passwords and closes the dialog', async () => {

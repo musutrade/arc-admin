@@ -1,47 +1,70 @@
-<div class="assign-dialog">
-  <!-- Header -->
-  <div class="dialog-header">
-    <div>
-      <h2>分配权限 - {{ data.role.roleName }}</h2>
-      <p>为当前角色配置功能访问权限。</p>
-    </div>
-    <button type="button" class="close-btn" (click)="onCancel()" aria-label="关闭">
-      <mat-icon>close</mat-icon>
-    </button>
-  </div>
-
-  <!-- Search & Actions -->
-  <div class="dialog-toolbar">
-    <div class="toolbar-search">
-      <mat-icon>search</mat-icon>
-      <input
-        type="text"
-        placeholder="搜索权限名称或编码，例如 audit、user..."
-        aria-label="搜索权限名称或编码"
-        [value]="search()"
-        (input)="searchPermissions($any($event.target).value)"
-      />
-    </div>
+<app-dialog-shell
+  [title]="'分配权限 - ' + data.role.roleName"
+  subtitle="为当前角色配置功能访问权限。"
+  icon="shield"
+  size="wide"
+>
+  <div class="assign-toolbar" dialogToolbar>
+    <app-search-input
+      [value]="search()"
+      (searchChange)="searchPermissions($event)"
+      placeholder="搜索权限名称或编码，例如 audit、user..."
+      ariaLabel="搜索权限名称或编码"
+      [compact]="true"
+    />
     <div class="toolbar-actions">
-      <button type="button" class="toolbar-link" (click)="selectAll()">
-        <mat-icon>done_all</mat-icon>
-        全选
+      <button
+        type="button"
+        class="toolbar-link"
+        [disabled]="visibleCount() === 0 || allVisibleChecked()"
+        (click)="selectAll()"
+      >
+        <mat-icon aria-hidden="true">done_all</mat-icon>
+        <span>全选</span>
       </button>
-      <span class="toolbar-divider"></span>
-      <button type="button" class="toolbar-link" (click)="invertSelection()">
-        <mat-icon>swap_horiz</mat-icon>
-        反选
+      <span class="toolbar-divider" aria-hidden="true"></span>
+      <button
+        type="button"
+        class="toolbar-link"
+        [disabled]="visibleCount() === 0"
+        (click)="invertSelection()"
+      >
+        <mat-icon aria-hidden="true">swap_horiz</mat-icon>
+        <span>反选</span>
+      </button>
+      <span class="toolbar-divider" aria-hidden="true"></span>
+      <button
+        type="button"
+        class="toolbar-link danger"
+        [disabled]="selectedVisibleCount() === 0"
+        (click)="clearSelection()"
+      >
+        <mat-icon aria-hidden="true">deselect</mat-icon>
+        <span>清空</span>
       </button>
     </div>
   </div>
 
-  <!-- Scrollable Content -->
-  <div class="dialog-body custom-scrollbar">
+  <div class="assign-body">
     @for (group of filteredGroups(); track group.id) {
-      <div class="perm-group">
-        <div class="group-title">
-          <mat-icon class="filled">{{ group.icon }}</mat-icon>
-          <h3>{{ group.name }}</h3>
+      <section class="perm-group">
+        <div class="group-header">
+          <div class="group-title">
+            <mat-icon class="filled" aria-hidden="true">{{ group.icon }}</mat-icon>
+            <h3>{{ group.name }}</h3>
+            <span class="group-count">
+              {{ groupSelectedCount(group) }} / {{ group.permissions.length }}
+            </span>
+          </div>
+          <mat-checkbox
+            class="group-toggle"
+            [checked]="isGroupAllChecked(group)"
+            [indeterminate]="isGroupSomeChecked(group)"
+            (change)="toggleGroup(group, $event.checked)"
+            color="primary"
+          >
+            本组全选
+          </mat-checkbox>
         </div>
         <div class="perm-grid">
           @for (p of group.permissions; track p.id) {
@@ -53,24 +76,40 @@
                 color="primary"
               >
                 <div class="perm-text">
-                  <div class="perm-name">{{ p.name }}</div>
-                  <div class="perm-desc">{{ p.description }}</div>
+                  <div class="perm-head">
+                    <span class="perm-name">{{ p.name }}</span>
+                    <app-status-badge
+                      [label]="permissionTypeLabel(p.type)"
+                      [tone]="permissionTypeTone(p.type)"
+                      [dot]="false"
+                      size="sm"
+                    />
+                  </div>
+                  <div class="perm-code">
+                    <app-code-badge [value]="p.code" [copyable]="false" />
+                  </div>
+                  @if (p.description) {
+                    <div class="perm-desc">{{ p.description }}</div>
+                  }
                 </div>
               </mat-checkbox>
             </div>
           }
         </div>
-      </div>
+      </section>
     } @empty {
-      <div class="empty-state">
-        <mat-icon>search_off</mat-icon>
-        <p>没有匹配的权限</p>
-      </div>
+      <app-empty-state
+        icon="search_off"
+        message="没有匹配的权限"
+        description="请尝试调整搜索关键词。"
+        [compact]="true"
+        [actionLabel]="search() ? '清空搜索' : null"
+        (action)="searchPermissions('')"
+      />
     }
   </div>
 
-  <!-- Footer -->
-  <div class="dialog-footer">
+  <div class="assign-footer" dialogFooter>
     <span class="footer-count">
       已选择 <b>{{ selectedCount() }}</b> 项（当前可见 {{ selectedVisibleCount() }} /
       {{ visibleCount() }}）
@@ -80,4 +119,4 @@
       <button type="button" class="btn-primary" (click)="onSave()">保存修改</button>
     </div>
   </div>
-</div>
+</app-dialog-shell>

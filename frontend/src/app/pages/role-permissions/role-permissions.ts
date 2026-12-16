@@ -1,8 +1,8 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { firstValueFrom } from 'rxjs';
 import { PermissionApiService } from '../../core/api/permission-api.service';
 import { RoleApiService } from '../../core/api/role-api.service';
@@ -13,16 +13,33 @@ import { PermissionGroup, RolePermissionRow } from '../../core/models';
 import { StepUpCredentials, StepUpDialog } from '../../core/step-up.dialog';
 import { AssignPermissionsDialog } from './assign-permissions.dialog';
 import { RoleEditorDialog, RoleEditorResult } from '../roles/role-editor.dialog';
+import {
+  CodeBadgeComponent,
+  EmptyStateComponent,
+  PageHeaderComponent,
+  StatusBadgeComponent,
+  TableSkeletonComponent,
+} from '../../shared/ui';
 
 @Component({
   selector: 'app-role-permissions',
-  imports: [MatIconModule, MatProgressSpinnerModule, MatSnackBarModule],
+  imports: [
+    MatIconModule,
+    MatSnackBarModule,
+    MatTooltipModule,
+    PageHeaderComponent,
+    TableSkeletonComponent,
+    EmptyStateComponent,
+    StatusBadgeComponent,
+    CodeBadgeComponent,
+  ],
   templateUrl: './role-permissions.html',
   styleUrl: './role-permissions.scss',
 })
 export class RolePermissionsPage implements OnInit {
   readonly rows = signal<RolePermissionRow[]>([]);
   readonly loading = signal(true);
+  readonly hasLoaded = signal(false);
   readonly error = signal<string | null>(null);
   readonly busy = signal(false);
   private requestSequence = 0;
@@ -53,6 +70,7 @@ export class RolePermissionsPage implements OnInit {
         return;
       }
       this.rows.set(rows);
+      this.hasLoaded.set(true);
     } catch (error) {
       if (requestSequence === this.requestSequence) {
         this.error.set(apiErrorMessage(error, '角色权限数据加载失败，请稍后重试'));

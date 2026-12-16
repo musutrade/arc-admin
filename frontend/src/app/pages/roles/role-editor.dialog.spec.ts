@@ -25,8 +25,16 @@ describe('RoleEditorDialog', () => {
     await fixture.whenStable();
   }
 
-  it('shows a friendly label and preview for the default icon', async () => {
+  it('shows a friendly label and preview for the default icon inside DialogShell', async () => {
     await createDialog();
+
+    expect(fixture.nativeElement.querySelector('app-dialog-shell')).not.toBeNull();
+    const iconLabel = fixture.nativeElement.querySelector('#role-icon-label') as HTMLElement;
+    expect(iconLabel.getAttribute('for')).toBeNull();
+    expect(iconLabel.textContent?.trim()).toBe('角色图标');
+    const iconSelect = fixture.nativeElement.querySelector('#role-icon') as HTMLElement;
+    expect(iconSelect.getAttribute('aria-labelledby')).toBe('role-icon-label');
+    expect(iconSelect.getAttribute('aria-label')).toBe('角色图标');
 
     const selection = fixture.nativeElement.querySelector('.icon-select-value');
     expect(selection.textContent).toContain('badge');
@@ -65,7 +73,7 @@ describe('RoleEditorDialog', () => {
     );
   });
 
-  it('hides status field in create mode, shows it in edit mode, and renders validation errors', async () => {
+  it('hides status field in create mode, shows it in edit mode, and renders accessible alert errors', async () => {
     await createDialog(null);
     expect(fixture.nativeElement.querySelector('form')?.noValidate).toBe(true);
     expect(fixture.nativeElement.querySelector('#role-active')).toBeNull();
@@ -73,7 +81,15 @@ describe('RoleEditorDialog', () => {
     dialog.roleModel.update((current) => ({ ...current, name: '', category: '' }));
     dialog.submit();
     await fixture.whenStable();
-    expect(fixture.nativeElement.textContent).toContain('请输入不超过 128 个字符的角色名称。');
+
+    const nameInput = fixture.nativeElement.querySelector('#role-name') as HTMLInputElement;
+    const nameError = fixture.nativeElement.querySelector('#role-name-error') as HTMLElement;
+    expect(nameInput.getAttribute('aria-invalid')).toBe('true');
+    expect(nameError.getAttribute('role')).toBe('alert');
+    expect(nameError.textContent).toContain('请输入不超过 128 个字符的角色名称。');
+    expect(fixture.nativeElement.querySelector('#role-category-error')?.getAttribute('role')).toBe(
+      'alert',
+    );
     expect(fixture.nativeElement.textContent).toContain('请输入角色分类。');
 
     await createDialog({ code: 'viewer', name: '只读', category: '通用', isActive: true } as Role);

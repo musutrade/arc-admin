@@ -1,8 +1,8 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { firstValueFrom } from 'rxjs';
 import { PermissionApiService } from '../../core/api/permission-api.service';
 import { RoleApiService } from '../../core/api/role-api.service';
@@ -14,16 +14,36 @@ import { StepUpDialog } from '../../core/step-up.dialog';
 import { DataScope, PermissionGroup, Role, RolePermissionRow } from '../../core/models';
 import { AssignPermissionsDialog } from '../role-permissions/assign-permissions.dialog';
 import { RoleEditorDialog, RoleEditorResult } from './role-editor.dialog';
+import {
+  CodeBadgeComponent,
+  EmptyStateComponent,
+  PageHeaderComponent,
+  PaginationBarComponent,
+  StatusBadgeComponent,
+  TableSkeletonComponent,
+} from '../../shared/ui';
 
 @Component({
   selector: 'app-roles',
-  imports: [MatIconModule, MatProgressSpinnerModule, MatDialogModule, MatSnackBarModule],
+  imports: [
+    MatIconModule,
+    MatDialogModule,
+    MatSnackBarModule,
+    MatTooltipModule,
+    PageHeaderComponent,
+    TableSkeletonComponent,
+    EmptyStateComponent,
+    StatusBadgeComponent,
+    CodeBadgeComponent,
+    PaginationBarComponent,
+  ],
   templateUrl: './roles.html',
   styleUrl: './roles.scss',
 })
 export class RolesPage implements OnInit {
   readonly roles = signal<Role[]>([]);
   readonly loading = signal(true);
+  readonly hasLoaded = signal(false);
   readonly error = signal<string | null>(null);
   readonly view = signal<'grid' | 'list'>('grid');
   readonly busy = signal(false);
@@ -38,6 +58,10 @@ export class RolesPage implements OnInit {
 
   readonly canWrite = computed(() => this.auth.hasPermission('role:write'));
   readonly canAssign = computed(() => this.auth.hasPermission('role:permissions:write'));
+  readonly activeRoleCount = computed(() => this.roles().filter((role) => role.isActive).length);
+  readonly roleSummaryText = computed(
+    () => `共 ${this.roles().length} 个角色，已启用 ${this.activeRoleCount()} 个`,
+  );
 
   dataScopeLabel(dataScope: DataScope): string {
     return {
@@ -67,6 +91,7 @@ export class RolesPage implements OnInit {
         return;
       }
       this.roles.set(roles);
+      this.hasLoaded.set(true);
     } catch (error) {
       if (requestSequence === this.requestSequence) {
         this.error.set(apiErrorMessage(error, '角色数据加载失败，请稍后重试'));

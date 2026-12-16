@@ -83,10 +83,23 @@ describe('PermissionsPage', () => {
     expect(page.filteredGroups()[0].permissions[0].id).toBe('3');
   });
 
-  it('toggles collapsed group state', () => {
+  it('toggles collapsed group state and auto-expands matching groups while searching', async () => {
     expect(page.filteredGroups()[0].collapsed).toBe(false);
     page.toggleGroup('users');
     expect(page.filteredGroups()[0].collapsed).toBe(true);
+
+    page.searchPermissions('user:write');
+    await fixture.whenStable();
+    expect(page.isSearching()).toBe(true);
+    expect(page.filteredGroups()[0].collapsed).toBe(false);
+
+    page.toggleGroup('users');
+    expect(page.filteredGroups()[0].collapsed).toBe(false);
+
+    page.resetFilters();
+    expect(page.isFiltering()).toBe(false);
+    expect(page.filteredGroups()[0].collapsed).toBe(true);
+
     page.toggleGroup('users');
     expect(page.filteredGroups()[0].collapsed).toBe(false);
   });

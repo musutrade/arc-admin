@@ -1,109 +1,131 @@
-<form class="editor-dialog" (submit)="submit(); $event.preventDefault()" novalidate>
-  <div class="dialog-title-row">
-    <mat-icon>{{ role ? 'edit' : 'add_circle' }}</mat-icon>
-    <h2>{{ role ? '编辑角色' : '创建角色' }}</h2>
-  </div>
-
-  <div class="form-grid">
-    <div class="form-field">
-      <label for="role-code">角色编码</label>
-      <input id="role-code" [formField]="roleForm.code" autocomplete="off" />
-      @if (roleForm.code().touched() && roleForm.code().invalid()) {
-        <small>请输入 3-64 位小写字母、数字或下划线。</small>
-      }
-    </div>
-    <div class="form-field">
-      <label for="role-name">角色名称</label>
-      <input id="role-name" [formField]="roleForm.name" />
-      @if (roleForm.name().touched() && roleForm.name().invalid()) {
-        <small>请输入不超过 128 个字符的角色名称。</small>
-      }
-    </div>
-    <div class="form-field">
-      <label for="role-category">角色分类</label>
-      <input id="role-category" [formField]="roleForm.category" />
-      @if (roleForm.category().touched() && roleForm.category().invalid()) {
-        <small>请输入角色分类。</small>
-      }
-    </div>
-    <div class="form-field">
-      <label for="role-icon">图标</label>
-      <mat-select
-        id="role-icon"
-        class="icon-select"
-        [value]="roleModel().icon"
-        (valueChange)="onIconChange($event)"
-        aria-label="角色图标"
-      >
-        <mat-select-trigger>
-          <span class="icon-select-value">
-            <mat-icon>{{ roleModel().icon }}</mat-icon>
-            <span>{{ iconLabel(roleModel().icon) }}</span>
-          </span>
-        </mat-select-trigger>
-        @if (role?.icon && !isKnownIcon(role!.icon)) {
-          <mat-option [value]="role!.icon">
-            <mat-icon>{{ role!.icon }}</mat-icon>
-            <span>当前图标</span>
-          </mat-option>
-        }
-        @for (group of iconGroups; track group.label) {
-          <mat-optgroup [label]="group.label">
-            @for (option of group.options; track option.value) {
-              <mat-option [value]="option.value">
-                <mat-icon>{{ option.value }}</mat-icon>
-                <span>{{ option.label }}</span>
-              </mat-option>
-            }
-          </mat-optgroup>
-        }
-      </mat-select>
-    </div>
-    <div class="form-field">
-      <label for="role-color">颜色</label>
-      <select id="role-color" [formField]="roleForm.color">
-        <option value="primary">主色</option>
-        <option value="success">成功</option>
-        <option value="warning">警告</option>
-        <option value="danger">危险</option>
-        <option value="neutral">中性</option>
-      </select>
-    </div>
-    @if (role) {
+<form (submit)="submit(); $event.preventDefault()" novalidate>
+  <app-dialog-shell [title]="role ? '编辑角色' : '创建角色'" icon="badge" size="editor">
+    <div class="form-grid">
       <div class="form-field">
-        <label for="role-active">状态</label>
-        <select
-          id="role-active"
-          [formField]="roleForm.isActive"
-          [title]="role.code === 'super_admin' ? '内置超级管理员角色不可停用' : '角色状态'"
+        <label for="role-code">角色编码</label>
+        <input
+          id="role-code"
+          [formField]="roleForm.code"
+          autocomplete="off"
+          [attr.aria-invalid]="roleForm.code().touched() && roleForm.code().invalid()"
+          [attr.aria-describedby]="
+            roleForm.code().touched() && roleForm.code().invalid() ? 'role-code-error' : null
+          "
+        />
+        @if (roleForm.code().touched() && roleForm.code().invalid()) {
+          <small id="role-code-error" role="alert">请输入 3-64 位小写字母、数字或下划线。</small>
+        }
+      </div>
+      <div class="form-field">
+        <label for="role-name">角色名称</label>
+        <input
+          id="role-name"
+          [formField]="roleForm.name"
+          [attr.aria-invalid]="roleForm.name().touched() && roleForm.name().invalid()"
+          [attr.aria-describedby]="
+            roleForm.name().touched() && roleForm.name().invalid() ? 'role-name-error' : null
+          "
+        />
+        @if (roleForm.name().touched() && roleForm.name().invalid()) {
+          <small id="role-name-error" role="alert">请输入不超过 128 个字符的角色名称。</small>
+        }
+      </div>
+      <div class="form-field">
+        <label for="role-category">角色分类</label>
+        <input
+          id="role-category"
+          [formField]="roleForm.category"
+          [attr.aria-invalid]="roleForm.category().touched() && roleForm.category().invalid()"
+          [attr.aria-describedby]="
+            roleForm.category().touched() && roleForm.category().invalid()
+              ? 'role-category-error'
+              : null
+          "
+        />
+        @if (roleForm.category().touched() && roleForm.category().invalid()) {
+          <small id="role-category-error" role="alert">请输入角色分类。</small>
+        }
+      </div>
+      <div class="form-field">
+        <span id="role-icon-label" class="field-label">角色图标</span>
+        <mat-select
+          id="role-icon"
+          class="icon-select"
+          [value]="roleModel().icon"
+          (valueChange)="onIconChange($event)"
+          aria-labelledby="role-icon-label"
+          aria-label="角色图标"
         >
-          <option value="true">启用</option>
-          <option value="false">停用</option>
+          <mat-select-trigger>
+            <span class="icon-select-value">
+              <mat-icon>{{ roleModel().icon }}</mat-icon>
+              <span>{{ iconLabel(roleModel().icon) }}</span>
+            </span>
+          </mat-select-trigger>
+          @if (role?.icon && !isKnownIcon(role!.icon)) {
+            <mat-option [value]="role!.icon">
+              <mat-icon>{{ role!.icon }}</mat-icon>
+              <span>当前图标</span>
+            </mat-option>
+          }
+          @for (group of iconGroups; track group.label) {
+            <mat-optgroup [label]="group.label">
+              @for (option of group.options; track option.value) {
+                <mat-option [value]="option.value">
+                  <mat-icon>{{ option.value }}</mat-icon>
+                  <span>{{ option.label }}</span>
+                </mat-option>
+              }
+            </mat-optgroup>
+          }
+        </mat-select>
+      </div>
+      <div class="form-field">
+        <label for="role-color">颜色</label>
+        <select id="role-color" [formField]="roleForm.color">
+          <option value="primary">主色</option>
+          <option value="success">成功</option>
+          <option value="warning">警告</option>
+          <option value="danger">危险</option>
+          <option value="neutral">中性</option>
         </select>
       </div>
-    }
-    <div class="form-field">
-      <label for="role-data-scope">数据范围</label>
-      <select
-        id="role-data-scope"
-        [formField]="roleForm.dataScope"
-        [title]="role?.code === 'super_admin' ? '内置超级管理员固定为全部数据' : '角色数据范围'"
-      >
-        <option value="all">全部数据</option>
-        <option value="organization">当前组织</option>
-        <option value="department_and_children">当前部门及下级</option>
-        <option value="department">当前部门</option>
-        <option value="self">仅本人</option>
-      </select>
+      @if (role) {
+        <div class="form-field">
+          <label for="role-active">状态</label>
+          <select
+            id="role-active"
+            [formField]="roleForm.isActive"
+            [title]="role.code === 'super_admin' ? '内置超级管理员角色不可停用' : '角色状态'"
+          >
+            <option value="true">启用</option>
+            <option value="false">停用</option>
+          </select>
+        </div>
+      }
+      <div class="form-field">
+        <label for="role-data-scope">数据范围</label>
+        <select
+          id="role-data-scope"
+          [formField]="roleForm.dataScope"
+          [title]="role?.code === 'super_admin' ? '内置超级管理员固定为全部数据' : '角色数据范围'"
+        >
+          <option value="all">全部数据</option>
+          <option value="organization">当前组织</option>
+          <option value="department_and_children">当前部门及下级</option>
+          <option value="department">当前部门</option>
+          <option value="self">仅本人</option>
+        </select>
+      </div>
+      <div class="form-field full-width">
+        <label for="role-description">描述</label>
+        <textarea id="role-description" [formField]="roleForm.description"></textarea>
+      </div>
     </div>
-    <div class="form-field full-width">
-      <label for="role-description">描述</label>
-      <textarea id="role-description" [formField]="roleForm.description"></textarea>
-    </div>
-  </div>
 
-  <div class="dialog-actions">
-    <button type="button" class="btn-outline" mat-dialog-close>取消</button>
-    <button type="submit" class="btn-primary">保存角色</button>
-  </div>
+    <ng-container dialogFooter>
+      <button type="button" class="btn-outline" mat-dialog-close>取消</button>
+      <button type="submit" class="btn-primary">保存角色</button>
+    </ng-container>
+  </app-dialog-shell>
 </form>

@@ -1,11 +1,45 @@
 /* ============ 层级权限表格 ============ */
+.reset-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-height: var(--ui-control-md);
+  padding: 0 var(--ui-space-3);
+  border: none;
+  border-radius: var(--ui-radius-lg);
+  background: transparent;
+  color: var(--mat-sys-primary);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-ease-standard),
+    opacity var(--ui-duration-fast) var(--ui-ease-standard);
+
+  mat-icon {
+    width: 20px;
+    height: 20px;
+    font-size: 20px;
+  }
+
+  &:hover:not(:disabled) {
+    background: var(--mat-sys-surface-container);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
 .perm-table {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
 
   thead th {
-    padding: 12px 24px;
+    padding: var(--ui-space-3) var(--ui-space-6);
     background: var(--mat-sys-surface-container-low);
     border-bottom: 1px solid var(--ui-color-border);
     font-size: 12px;
@@ -17,11 +51,15 @@
   }
 
   .col-name {
-    width: 32%;
+    width: 28%;
   }
 
-  .col-actions {
-    text-align: right;
+  .col-code {
+    width: 26%;
+  }
+
+  .col-type {
+    width: 112px;
     white-space: nowrap;
   }
 
@@ -40,12 +78,17 @@
     }
   }
 
+  .group-tooltip-wrap {
+    display: block;
+    width: 100%;
+  }
+
   .group-toggle {
     width: 100%;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 10px 24px;
+    gap: var(--ui-space-2);
+    padding: 10px var(--ui-space-6);
     border: 0;
     background: transparent;
     color: inherit;
@@ -53,28 +96,29 @@
     text-align: left;
     cursor: pointer;
 
-    &:hover {
+    &:hover:not(:disabled) {
       background: var(--ui-color-hover);
     }
 
-    .group-caret {
-      color: var(--mat-sys-primary);
-      font-size: 20px;
-      width: 20px;
-      height: 20px;
+    &:disabled {
+      cursor: default;
     }
+
+    .group-caret,
     .group-icon {
       color: var(--mat-sys-primary);
       font-size: 20px;
       width: 20px;
       height: 20px;
     }
+
     .group-name {
       color: var(--ui-color-text-primary);
     }
+
     .root-tag {
-      margin-left: 8px;
-      padding: 2px 8px;
+      margin-left: var(--ui-space-2);
+      padding: 2px var(--ui-space-2);
       border-radius: var(--ui-radius-sm);
       font-size: 10px;
       font-weight: 600;
@@ -93,7 +137,7 @@
     }
 
     td {
-      padding: 16px 24px;
+      padding: var(--ui-space-4) var(--ui-space-6);
       font-size: 14px;
       vertical-align: middle;
     }
@@ -102,16 +146,17 @@
   .perm-name-cell {
     display: flex;
     align-items: center;
-    gap: 16px;
-    padding-left: 32px;
+    gap: var(--ui-space-4);
+    padding-left: var(--ui-space-8);
 
     .dot {
       flex-shrink: 0;
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: var(--ui-color-border);
+      background: var(--ui-color-border-strong);
     }
+
     .perm-name {
       font-weight: 500;
       color: var(--ui-color-text-primary);
@@ -119,51 +164,43 @@
     }
   }
 
-  .perm-code {
-    padding: 4px 8px;
-    border-radius: var(--ui-radius-sm);
-    background: var(--ui-color-hover);
-    font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-    font-size: 13px;
-    color: var(--mat-sys-primary);
-    white-space: nowrap;
-  }
-
   .perm-desc {
     color: var(--ui-color-text-secondary);
   }
 }
 
-/* 类型徽章(Arco 语义色) */
-.type-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 10px;
-  border-radius: var(--ui-radius-pill);
-  font-size: 13px;
-  font-weight: 500;
-  border: 1px solid;
+@media (max-width: 768px) {
+  .perm-table {
+    min-width: 640px;
 
-  mat-icon {
-    font-size: 14px;
-    width: 14px;
-    height: 14px;
+    thead th {
+      padding: var(--ui-space-3) var(--ui-space-3);
+    }
+
+    .col-name {
+      width: 24%;
+    }
+
+    .col-code {
+      width: 30%;
+    }
+
+    .col-type {
+      width: 96px;
+    }
+
+    .group-toggle {
+      padding: 10px var(--ui-space-3);
+    }
+
+    .perm-row td {
+      padding: var(--ui-space-3) var(--ui-space-3);
+      font-size: 13px;
+    }
+
+    .perm-name-cell {
+      gap: var(--ui-space-2);
+      padding-left: var(--ui-space-3);
+    }
   }
-}
-
-.badge-menu {
-  color: var(--ui-color-info);
-  background: var(--ui-color-info-soft);
-  border-color: var(--ui-color-info-border);
-}
-.badge-button {
-  color: var(--ui-color-warning);
-  background: var(--ui-color-warning-soft);
-  border-color: var(--ui-color-warning-border);
-}
-.badge-api {
-  color: var(--ui-color-feature);
-  background: var(--ui-color-feature-soft);
-  border-color: var(--ui-color-feature-border);
 }

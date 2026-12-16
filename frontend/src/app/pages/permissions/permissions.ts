@@ -1,13 +1,22 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { PermissionApiService } from '../../core/api/permission-api.service';
-import { PermissionGroup, PermissionType } from '../../core/models';
+import { Permission, PermissionGroup, PermissionType } from '../../core/models';
+import {
+  CodeBadgeComponent,
+  EmptyStateComponent,
+  PageHeaderComponent,
+  SearchInputComponent,
+  StatusBadgeComponent,
+  StatusBadgeTone,
+  TableSkeletonComponent,
+} from '../../shared/ui';
 
-const TYPE_META: Record<PermissionType, { icon: string; cls: string; label: string }> = {
-  menu: { icon: 'table_chart', cls: 'badge-menu', label: '菜单' },
-  button: { icon: 'smart_button', cls: 'badge-button', label: '按钮' },
-  api: { icon: 'api', cls: 'badge-api', label: 'API' },
+const TYPE_META: Record<PermissionType, { icon: string; tone: StatusBadgeTone; label: string }> = {
+  menu: { icon: 'table_chart', tone: 'info', label: '菜单' },
+  button: { icon: 'smart_button', tone: 'warning', label: '按钮' },
+  api: { icon: 'api', tone: 'feature', label: 'API' },
 };
 
 interface FilteredGroup extends PermissionGroup {
@@ -16,13 +25,23 @@ interface FilteredGroup extends PermissionGroup {
 
 @Component({
   selector: 'app-permissions',
-  imports: [MatIconModule, MatProgressSpinnerModule],
+  imports: [
+    MatIconModule,
+    MatTooltipModule,
+    PageHeaderComponent,
+    SearchInputComponent,
+    TableSkeletonComponent,
+    EmptyStateComponent,
+    CodeBadgeComponent,
+    StatusBadgeComponent,
+  ],
   templateUrl: './permissions.html',
   styleUrl: './permissions.scss',
 })
 export class PermissionsPage implements OnInit {
   readonly groups = signal<PermissionGroup[]>([]);
   readonly loading = signal(true);
+  readonly hasLoaded = signal(false);
   readonly error = signal<string | null>(null);
   readonly search = signal('');
   readonly typeFilter = signal<'all' | PermissionType>('all');
@@ -36,25 +55,22 @@ export class PermissionsPage implements OnInit {
 
   private readonly permissionApi = inject(PermissionApiService);
 
+  readonly isSearching = computed(() => this.search().trim().length > 0);
+  readonly isFiltering = computed(() => this.isSearching() || this.typeFilter() !== 'all');
+
   readonly filteredGroups = computed<FilteredGroup[]>(() => {
     const term = this.search().trim().toLowerCase();
     const type = this.typeFilter();
     const collapsedIds = this.collapsed();
     return this.groups()
-      .map((g) => ({
-        ...g,
-        collapsed: collapsedIds.has(g.id),
-        permissions: g.permissions.filter((p) => {
-          const matchType = type === 'all' || p.type === type;
-          const matchTerm =
-            !term ||
-            p.name.toLowerCase().includes(term) ||
-            p.code.toLowerCase().includes(term) ||
-            p.description.toLowerCase().includes(term);
-          return matchType && matchTerm;
-        }),
+      .map((group) => ({
+        ...group,
+        collapsed: term.length === 0 && collapsedIds.has(group.id),
+        permissions: group.permissions.filter((permission) =>
+          matchesPermission(permission, term, type),
+        ),
       }))
-      .filter((g) => g.permissions.length > 0);
+      .filter((group) => group.permissions.length > 0);
   });
 
   /** 当前筛选结果中的权限总数 */
@@ -80,6 +96,7 @@ export class PermissionsPage implements OnInit {
         return;
       }
       this.groups.set(groups);
+      this.hasLoaded.set(true);
     } catch {
       if (requestSequence === this.requestSequence) {
         this.error.set('权限数据加载失败，请稍后重试');
@@ -92,6 +109,9 @@ export class PermissionsPage implements OnInit {
   }
 
   toggleGroup(id: string): void {
+    if (this.isSearching()) {
+      return;
+    }
     this.collapsed.update((s) => {
       const next = new Set(s);
       if (next.has(id)) {
@@ -110,4 +130,23 @@ export class PermissionsPage implements OnInit {
   applyTypeFilter(value: string): void {
     this.typeFilter.set(value as 'all' | PermissionType);
   }
+
+  resetFilters(): void {
+    this.search.set('');
+    this.typeFilter.set('all');
+  }
+}
+
+function matchesPermission(
+  permission: Permission,
+  term: string,
+  type: 'all' | PermissionType,
+): boolean {
+  const matchType = type === 'all' || permission.type === type;
+  const matchTerm =
+    !term ||
+    permission.name.toLowerCase().includes(term) ||
+    permission.code.toLowerCase().includes(term) ||
+    permission.description.toLowerCase().includes(term);
+  return matchType && matchTerm;
 }

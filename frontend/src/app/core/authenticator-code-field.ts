@@ -12,7 +12,7 @@ import { MatIconModule } from '@angular/material/icon';
     <div class="authenticator-code-field">
       <label [for]="controlId()">{{ label() }}</label>
       <div class="input-wrap" [class.input-error]="touched() && invalid()">
-        <mat-icon>verified_user</mat-icon>
+        <mat-icon aria-hidden="true">verified_user</mat-icon>
         <input
           [id]="controlId()"
           type="text"
@@ -48,6 +48,7 @@ import { MatIconModule } from '@angular/material/icon';
     label {
       color: var(--ui-color-text-secondary);
       font-size: 13px;
+      font-weight: 600;
     }
 
     .input-wrap {
@@ -80,9 +81,11 @@ import { MatIconModule } from '@angular/material/icon';
       font: inherit;
     }
 
-    input:focus {
+    input:focus,
+    input:focus-visible {
       border-color: var(--ui-color-primary);
       box-shadow: var(--ui-focus-ring);
+      outline: none;
     }
 
     input:disabled {
@@ -94,8 +97,11 @@ import { MatIconModule } from '@angular/material/icon';
       border-color: var(--mat-sys-error);
     }
 
-    .input-error input:focus {
+    .input-error input:focus,
+    .input-error input:focus-visible {
+      border-color: var(--mat-sys-error);
       box-shadow: var(--ui-error-focus-ring);
+      outline: none;
     }
 
     small {

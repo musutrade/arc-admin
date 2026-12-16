@@ -435,7 +435,7 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await expect(auditList.getByText('audit-trace-e2e', { exact: true })).toBeVisible();
   const copyTraceId = auditList.getByRole('button', { name: '复制追踪号 audit-trace-e2e' });
   await copyTraceId.click();
-  await expect(copyTraceId).toHaveAttribute('title', '已复制');
+  await expect(auditList.getByRole('button', { name: '已复制' })).toBeVisible();
   if (process.env['VISUAL_REVIEW']) {
     await page.screenshot({ path: testInfo.outputPath('audit-logs.png'), fullPage: true });
   }
@@ -458,7 +458,7 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await userNavigationGroup.click();
   await page.getByRole('link', { name: '用户列表' }).click();
   await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: '按用户名或邮箱搜索用户' })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: '按用户名或邮箱搜索用户' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: '按角色筛选用户' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: '按创建时间或姓名排序用户' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: '按状态筛选用户' })).toBeVisible();

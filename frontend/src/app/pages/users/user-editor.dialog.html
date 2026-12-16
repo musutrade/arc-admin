@@ -1,95 +1,129 @@
-<form class="editor-dialog" (submit)="submit(); $event.preventDefault()" novalidate>
-  <div class="dialog-title-row">
-    <mat-icon>{{ data.user ? 'edit' : 'person_add' }}</mat-icon>
-    <h2>{{ data.user ? '编辑用户' : '新增用户' }}</h2>
-  </div>
-
-  <div class="form-grid">
-    <div class="form-field">
-      <label for="user-username">用户名</label>
-      <input id="user-username" [formField]="userForm.username" autocomplete="off" />
-      @if (userForm.username().touched() && userForm.username().invalid()) {
-        <small>请输入 3-64 位字母、数字、下划线或连字符。</small>
-      }
-    </div>
-
-    @if (!data.user || data.canResetPassword) {
+<form (submit)="submit(); $event.preventDefault()" novalidate>
+  <app-dialog-shell
+    [title]="data.user ? '编辑用户' : '新增用户'"
+    [icon]="data.user ? 'edit' : 'person_add'"
+    size="editor"
+  >
+    <div class="form-grid">
       <div class="form-field">
-        <label for="user-password">{{ data.user ? '新密码（选填）' : '密码' }}</label>
+        <label for="user-username">用户名</label>
         <input
-          id="user-password"
-          type="password"
-          [formField]="userForm.password"
-          autocomplete="new-password"
+          id="user-username"
+          [formField]="userForm.username"
+          autocomplete="off"
+          [attr.aria-invalid]="userForm.username().touched() && userForm.username().invalid()"
+          [attr.aria-describedby]="
+            userForm.username().touched() && userForm.username().invalid()
+              ? 'user-username-error'
+              : null
+          "
         />
-        @if (userForm.password().touched() && userForm.password().invalid()) {
-          <small>密码长度需在 12-128 个字符之间。</small>
+        @if (userForm.username().touched() && userForm.username().invalid()) {
+          <small id="user-username-error" role="alert">
+            请输入 3-64 位字母、数字、下划线或连字符。
+          </small>
         }
       </div>
-    }
 
-    <div class="form-field">
-      <label for="user-display-name">显示名称</label>
-      <input id="user-display-name" [formField]="userForm.displayName" />
-      @if (userForm.displayName().touched() && userForm.displayName().invalid()) {
-        <small>请输入不超过 128 个字符的显示名称。</small>
+      @if (!data.user || data.canResetPassword) {
+        <app-password-field
+          controlId="user-password"
+          [label]="data.user ? '新密码（选填）' : '密码'"
+          autocomplete="new-password"
+          fallbackError="密码长度需在 12-128 个字符之间。"
+          [formField]="userForm.password"
+        />
+      }
+
+      <div class="form-field">
+        <label for="user-display-name">显示名称</label>
+        <input
+          id="user-display-name"
+          [formField]="userForm.displayName"
+          [attr.aria-invalid]="userForm.displayName().touched() && userForm.displayName().invalid()"
+          [attr.aria-describedby]="
+            userForm.displayName().touched() && userForm.displayName().invalid()
+              ? 'user-display-name-error'
+              : null
+          "
+        />
+        @if (userForm.displayName().touched() && userForm.displayName().invalid()) {
+          <small id="user-display-name-error" role="alert">
+            请输入不超过 128 个字符的显示名称。
+          </small>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="user-email">邮箱</label>
+        <input
+          id="user-email"
+          type="email"
+          [formField]="userForm.email"
+          autocomplete="email"
+          [attr.aria-invalid]="userForm.email().touched() && userForm.email().invalid()"
+          [attr.aria-describedby]="
+            userForm.email().touched() && userForm.email().invalid() ? 'user-email-error' : null
+          "
+        />
+        @if (userForm.email().touched() && userForm.email().invalid()) {
+          <small id="user-email-error" role="alert">请输入有效的邮箱地址。</small>
+        }
+      </div>
+
+      @if (data.canManageDepartment) {
+        <div class="form-field">
+          <label for="user-department">所属部门</label>
+          <select id="user-department" [formField]="userForm.departmentId">
+            @for (department of data.departments; track department.id) {
+              <option
+                [value]="department.id"
+                [disabled]="
+                  department.status !== 'active' && department.id !== data.user?.departmentId
+                "
+              >
+                {{ '　'.repeat(department.depth) }}{{ department.name }}
+                {{ department.status === 'inactive' ? '（已停用）' : '' }}
+              </option>
+            }
+          </select>
+        </div>
+      }
+
+      @if (data.canManageStatus) {
+        <div class="form-field">
+          <label for="user-status">状态</label>
+          <select id="user-status" [formField]="userForm.status">
+            <option value="active">启用</option>
+            <option value="inactive">停用</option>
+            <option value="suspended">已暂停</option>
+          </select>
+        </div>
+      }
+
+      @if (data.canManageRoles) {
+        <div class="form-field">
+          <label for="user-roles">角色</label>
+          <select
+            id="user-roles"
+            multiple
+            aria-describedby="user-roles-hint"
+            (change)="onRoleIdsChange($event)"
+          >
+            @for (role of data.roles; track role.id) {
+              <option [value]="role.id" [selected]="userModel().roleIds.includes(role.id)">
+                {{ role.name }}
+              </option>
+            }
+          </select>
+          <span id="user-roles-hint" class="field-hint">按住 Ctrl/Cmd 可多选角色。</span>
+        </div>
       }
     </div>
 
-    <div class="form-field">
-      <label for="user-email">邮箱</label>
-      <input id="user-email" type="email" [formField]="userForm.email" autocomplete="email" />
-      @if (userForm.email().touched() && userForm.email().invalid()) {
-        <small>请输入有效的邮箱地址。</small>
-      }
-    </div>
-
-    @if (data.canManageDepartment) {
-      <div class="form-field">
-        <label for="user-department">所属部门</label>
-        <select id="user-department" [formField]="userForm.departmentId">
-          @for (department of data.departments; track department.id) {
-            <option
-              [value]="department.id"
-              [disabled]="
-                department.status !== 'active' && department.id !== data.user?.departmentId
-              "
-            >
-              {{ '　'.repeat(department.depth) }}{{ department.name }}
-              {{ department.status === 'inactive' ? '（已停用）' : '' }}
-            </option>
-          }
-        </select>
-      </div>
-    }
-
-    @if (data.canManageStatus) {
-      <div class="form-field">
-        <label for="user-status">状态</label>
-        <select id="user-status" [formField]="userForm.status">
-          <option value="active">启用</option>
-          <option value="inactive">停用</option>
-          <option value="suspended">已暂停</option>
-        </select>
-      </div>
-    }
-
-    @if (data.canManageRoles) {
-      <div class="form-field">
-        <label for="user-roles">角色</label>
-        <select id="user-roles" multiple (change)="onRoleIdsChange($event)">
-          @for (role of data.roles; track role.id) {
-            <option [value]="role.id" [selected]="userModel().roleIds.includes(role.id)">
-              {{ role.name }}
-            </option>
-          }
-        </select>
-      </div>
-    }
-  </div>
-
-  <div class="dialog-actions">
-    <button type="button" class="btn-outline" mat-dialog-close>取消</button>
-    <button type="submit" class="btn-primary">保存用户</button>
-  </div>
+    <ng-container dialogFooter>
+      <button type="button" class="btn-outline" mat-dialog-close>取消</button>
+      <button type="submit" class="btn-primary">保存用户</button>
+    </ng-container>
+  </app-dialog-shell>
 </form>

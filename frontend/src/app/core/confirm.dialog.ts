@@ -1,6 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
-import { MatIconModule } from '@angular/material/icon';
+import { DialogShellComponent } from '../shared/ui';
 
 export interface ConfirmDialogData {
   title: string;
@@ -11,28 +11,37 @@ export interface ConfirmDialogData {
 
 @Component({
   selector: 'app-confirm-dialog',
-  imports: [MatDialogModule, MatIconModule],
+  imports: [DialogShellComponent, MatDialogModule],
   template: `
-    <div class="editor-dialog compact-dialog">
-      <div class="dialog-title-row">
-        <mat-icon>{{ data.danger ? 'warning' : 'help' }}</mat-icon>
-        <h2>{{ data.title }}</h2>
-      </div>
-      <p class="dialog-message">{{ data.message }}</p>
-      <div class="dialog-actions">
+    <app-dialog-shell
+      [title]="data.title"
+      size="compact"
+      [tone]="data.danger ? 'danger' : 'primary'"
+      [icon]="data.danger ? 'warning' : 'help'"
+    >
+      <p class="confirm-message">{{ data.message }}</p>
+
+      <ng-container dialogFooter>
         <button type="button" class="btn-outline" mat-dialog-close>取消</button>
         <button
           type="button"
-          class="btn-primary"
-          [class.danger-action]="data.danger"
+          [class.btn-danger]="data.danger"
+          [class.btn-primary]="!data.danger"
           [mat-dialog-close]="true"
         >
           {{ data.confirmLabel }}
         </button>
-      </div>
-    </div>
+      </ng-container>
+    </app-dialog-shell>
   `,
-  styleUrl: './editor-dialog.scss',
+  styles: `
+    .confirm-message {
+      margin: 0;
+      color: var(--ui-color-text-secondary);
+      font-size: 14px;
+      line-height: 22px;
+    }
+  `,
 })
 export class ConfirmDialog {
   readonly data = inject<ConfirmDialogData>(MAT_DIALOG_DATA);

@@ -9,8 +9,8 @@ import {
   validate,
 } from '@angular/forms/signals';
 import { MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { AlertBannerComponent, DialogShellComponent, PasswordFieldComponent } from '../shared/ui';
 import { apiErrorMessage } from './api-error';
 import { AuthService } from './auth.service';
 import { authenticatorCodeError } from './authenticator-code';
@@ -19,148 +19,87 @@ import { AuthenticatorCodeField } from './authenticator-code-field';
 @Component({
   selector: 'app-change-password-dialog',
   imports: [
+    AlertBannerComponent,
     AuthenticatorCodeField,
+    DialogShellComponent,
     FormField,
     MatDialogModule,
-    MatIconModule,
     MatProgressSpinnerModule,
+    PasswordFieldComponent,
   ],
   template: `
-    <form
-      class="editor-dialog compact-dialog"
-      (submit)="submitPassword(); $event.preventDefault()"
-      novalidate
-    >
-      <div class="dialog-title-row">
-        <mat-icon>password</mat-icon>
-        <h2>修改密码</h2>
-      </div>
-      <p class="dialog-message">修改当前账户的登录密码。</p>
+    <form (submit)="submitPassword(); $event.preventDefault()" novalidate>
+      <app-dialog-shell
+        title="修改密码"
+        subtitle="修改当前账户的登录密码。"
+        icon="password"
+        size="compact"
+        [busy]="submitting()"
+      >
+        <div class="password-fields">
+          <app-password-field
+            controlId="current-password"
+            label="当前密码"
+            autocomplete="current-password"
+            [autoFocus]="true"
+            [formField]="passwordForm.currentPassword"
+          />
 
-      <div class="password-fields">
-        <div class="form-field">
-          <label for="current-password">当前密码</label>
-          <div class="password-input">
-            <input
-              id="current-password"
-              [type]="showCurrentPassword() ? 'text' : 'password'"
-              [formField]="passwordForm.currentPassword"
-              autocomplete="current-password"
+          <app-password-field
+            controlId="new-password"
+            label="新密码"
+            autocomplete="new-password"
+            [formField]="passwordForm.newPassword"
+          />
+
+          <app-password-field
+            controlId="confirm-password"
+            label="确认新密码"
+            autocomplete="new-password"
+            [formField]="passwordForm.confirmPassword"
+          />
+
+          @if (mfaLoading()) {
+            <app-alert-banner tone="loading" message="正在读取账户安全状态" />
+          } @else if (mfaError()) {
+            <app-alert-banner tone="error" [message]="mfaError()" />
+          } @else if (requiresEnrollment()) {
+            <app-alert-banner
+              tone="warning"
+              message="当前账户必须先在“账号安全”中启用身份验证器，才能修改密码。"
             />
-            <button
-              type="button"
-              class="password-toggle"
-              (click)="showCurrentPassword.update(toggle)"
-              [attr.aria-label]="showCurrentPassword() ? '隐藏当前密码' : '显示当前密码'"
-              [title]="showCurrentPassword() ? '隐藏当前密码' : '显示当前密码'"
-            >
-              <mat-icon>{{ showCurrentPassword() ? 'visibility_off' : 'visibility' }}</mat-icon>
-            </button>
-          </div>
-          @if (
-            passwordForm.currentPassword().touched() &&
-            passwordForm.currentPassword().errors().length
-          ) {
-            <small>{{ passwordForm.currentPassword().errors()[0].message }}</small>
+          } @else if (requiresTotp()) {
+            <app-authenticator-code-field
+              controlId="totp-code"
+              [formField]="passwordForm.totpCode"
+            />
           }
         </div>
 
-        <div class="form-field">
-          <label for="new-password">新密码</label>
-          <div class="password-input">
-            <input
-              id="new-password"
-              [type]="showNewPassword() ? 'text' : 'password'"
-              [formField]="passwordForm.newPassword"
-              autocomplete="new-password"
-            />
-            <button
-              type="button"
-              class="password-toggle"
-              (click)="showNewPassword.update(toggle)"
-              [attr.aria-label]="showNewPassword() ? '隐藏新密码' : '显示新密码'"
-              [title]="showNewPassword() ? '隐藏新密码' : '显示新密码'"
-            >
-              <mat-icon>{{ showNewPassword() ? 'visibility_off' : 'visibility' }}</mat-icon>
-            </button>
-          </div>
-          @if (passwordForm.newPassword().touched() && passwordForm.newPassword().errors().length) {
-            <small>{{ passwordForm.newPassword().errors()[0].message }}</small>
-          }
-        </div>
-
-        <div class="form-field">
-          <label for="confirm-password">确认新密码</label>
-          <div class="password-input">
-            <input
-              id="confirm-password"
-              [type]="showConfirmPassword() ? 'text' : 'password'"
-              [formField]="passwordForm.confirmPassword"
-              autocomplete="new-password"
-            />
-            <button
-              type="button"
-              class="password-toggle"
-              (click)="showConfirmPassword.update(toggle)"
-              [attr.aria-label]="showConfirmPassword() ? '隐藏确认密码' : '显示确认密码'"
-              [title]="showConfirmPassword() ? '隐藏确认密码' : '显示确认密码'"
-            >
-              <mat-icon>{{ showConfirmPassword() ? 'visibility_off' : 'visibility' }}</mat-icon>
-            </button>
-          </div>
-          @if (
-            passwordForm.confirmPassword().touched() &&
-            passwordForm.confirmPassword().errors().length
-          ) {
-            <small>{{ passwordForm.confirmPassword().errors()[0].message }}</small>
-          }
-        </div>
-
-        @if (mfaLoading()) {
-          <div class="dialog-inline-status" role="status">
-            <mat-progress-spinner diameter="18" mode="indeterminate" />
-            <span>正在读取账户安全状态</span>
-          </div>
-        } @else if (mfaError()) {
-          <div class="dialog-error" role="alert">{{ mfaError() }}</div>
-        } @else if (requiresEnrollment()) {
-          <div class="dialog-warning" role="alert">
-            当前账户必须先在“账号安全”中启用身份验证器，才能修改密码。
-          </div>
-        } @else if (requiresTotp()) {
-          <app-authenticator-code-field controlId="totp-code" [formField]="passwordForm.totpCode" />
+        @if (errorMessage()) {
+          <app-alert-banner class="submit-error" tone="error" [message]="errorMessage()" />
         }
-      </div>
 
-      @if (errorMessage()) {
-        <div class="dialog-error" role="alert">{{ errorMessage() }}</div>
-      }
-
-      <div class="dialog-actions">
-        <button type="button" class="btn-outline" mat-dialog-close [disabled]="submitting()">
-          取消
-        </button>
-        <button
-          type="submit"
-          class="btn-primary"
-          [disabled]="
-            passwordForm().invalid() ||
-            submitting() ||
-            mfaLoading() ||
-            !!mfaError() ||
-            requiresEnrollment()
-          "
-          [attr.aria-busy]="submitting()"
-        >
-          @if (submitting()) {
-            <mat-progress-spinner diameter="18" mode="indeterminate" />
-          }
-          <span>{{ submitting() ? '正在保存' : '保存修改' }}</span>
-        </button>
-      </div>
+        <ng-container dialogFooter>
+          <button type="button" class="btn-outline" mat-dialog-close [disabled]="submitting()">
+            取消
+          </button>
+          <button
+            type="submit"
+            class="btn-primary"
+            [disabled]="submitDisabled()"
+            [attr.aria-busy]="submitting()"
+          >
+            @if (submitting()) {
+              <mat-progress-spinner diameter="18" mode="indeterminate" aria-hidden="true" />
+            }
+            <span>{{ submitting() ? '正在保存' : '保存修改' }}</span>
+          </button>
+        </ng-container>
+      </app-dialog-shell>
     </form>
   `,
-  styleUrls: ['./editor-dialog.scss', './change-password.dialog.scss'],
+  styleUrl: './change-password.dialog.scss',
 })
 export class ChangePasswordDialog {
   private readonly auth = inject(AuthService);
@@ -175,9 +114,6 @@ export class ChangePasswordDialog {
   readonly requiresEnrollment = computed(
     () => this.mfaStatus()?.required === true && !this.requiresTotp(),
   );
-  readonly showCurrentPassword = signal(false);
-  readonly showNewPassword = signal(false);
-  readonly showConfirmPassword = signal(false);
   readonly passwordModel = signal({
     currentPassword: '',
     newPassword: '',
@@ -202,15 +138,21 @@ export class ChangePasswordDialog {
         : undefined,
     );
   });
-
-  readonly toggle = (visible: boolean): boolean => !visible;
+  readonly submitBlocked = computed(
+    () =>
+      this.submitting() ||
+      this.mfaLoading() ||
+      Boolean(this.mfaError()) ||
+      this.requiresEnrollment(),
+  );
+  readonly submitDisabled = computed(() => this.passwordForm().invalid() || this.submitBlocked());
 
   constructor() {
     void this.loadMfaStatus();
   }
 
   submitPassword(): void {
-    if (this.submitting() || this.mfaLoading() || this.mfaError() || this.requiresEnrollment()) {
+    if (this.submitBlocked()) {
       return;
     }
     submit(this.passwordForm, async () => {

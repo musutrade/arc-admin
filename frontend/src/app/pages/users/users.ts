@@ -1,10 +1,10 @@
-import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
 import { MatCheckboxModule } from '@angular/material/checkbox';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { firstValueFrom } from 'rxjs';
 import { DashboardApiService } from '../../core/api/dashboard-api.service';
 import { RoleApiService } from '../../core/api/role-api.service';
@@ -23,6 +23,16 @@ import { UpdateUserRequest } from '../../generated/api/models/update-user-reques
 import { PasswordDialog } from './password.dialog';
 import { RoleSelectionDialog } from './role-selection.dialog';
 import { UserEditorDialog, UserEditorResult } from './user-editor.dialog';
+import {
+  EmptyStateComponent,
+  PageHeaderComponent,
+  PaginationBarComponent,
+  SearchInputComponent,
+  StatsGridComponent,
+  StatusBadgeComponent,
+  StatusBadgeTone,
+  TableSkeletonComponent,
+} from '../../shared/ui';
 
 interface UserEditorCapabilities {
   canManageRoles: boolean;
@@ -61,10 +71,10 @@ interface UserCreatePlan {
   needsStepUp: boolean;
 }
 
-const STATUS_META: Record<UserStatus, { cls: string; label: string }> = {
-  active: { cls: 'st-active', label: '启用' },
-  inactive: { cls: 'st-inactive', label: '停用' },
-  suspended: { cls: 'st-suspended', label: '已暂停' },
+const STATUS_META: Record<UserStatus, { tone: StatusBadgeTone; label: string }> = {
+  active: { tone: 'active', label: '启用' },
+  inactive: { tone: 'inactive', label: '停用' },
+  suspended: { tone: 'suspended', label: '已暂停' },
 };
 
 @Component({
@@ -72,18 +82,26 @@ const STATUS_META: Record<UserStatus, { cls: string; label: string }> = {
   imports: [
     MatIconModule,
     MatCheckboxModule,
-    MatProgressSpinnerModule,
     MatDialogModule,
     MatSnackBarModule,
+    MatTooltipModule,
     DatePipe,
+    PageHeaderComponent,
+    SearchInputComponent,
+    TableSkeletonComponent,
+    EmptyStateComponent,
+    StatusBadgeComponent,
+    PaginationBarComponent,
+    StatsGridComponent,
   ],
   templateUrl: './users.html',
   styleUrl: './users.scss',
 })
-export class UsersPage implements OnInit, OnDestroy {
+export class UsersPage implements OnInit {
   readonly users = signal<User[]>([]);
   readonly stats = signal<StatCard[]>([]);
   readonly loading = signal(true);
+  readonly hasLoaded = signal(false);
   readonly error = signal<string | null>(null);
   readonly search = signal('');
   readonly roleFilter = signal('all');
@@ -96,7 +114,6 @@ export class UsersPage implements OnInit, OnDestroy {
   readonly roleOptions = signal<string[]>([]);
   readonly busy = signal(false);
 
-  private searchTimer: ReturnType<typeof setTimeout> | undefined;
   private requestSequence = 0;
 
   private readonly dashboardApi = inject(DashboardApiService);
@@ -139,24 +156,18 @@ export class UsersPage implements OnInit, OnDestroy {
     return rows.some((u) => this.selected().has(u.id)) && !this.allChecked();
   });
 
-  /** 当前页首条序号(1-based) */
-  readonly pageStart = computed(() =>
-    this.total() === 0 ? 0 : (this.page() - 1) * this.pageSize + 1,
+  readonly activeFilterCount = computed(
+    () =>
+      [
+        this.search().trim().length > 0,
+        this.roleFilter() !== 'all',
+        this.statusFilter() !== 'all',
+      ].filter(Boolean).length,
   );
 
-  /** 当前页末条序号 */
-  readonly pageEnd = computed(() => Math.min(this.page() * this.pageSize, this.total()));
-
-  /** 页码数组(少于 7 页全部展示,否则首尾+省略) */
-  readonly pageNumbers = computed<number[]>(() => {
-    const total = this.totalPages();
-    if (total <= 7) {
-      return Array.from({ length: total }, (_, i) => i + 1);
-    }
-    const cur = this.page();
-    const pages = new Set<number>([1, total, cur - 1, cur, cur + 1]);
-    return [...pages].filter((p) => p >= 1 && p <= total).sort((a, b) => a - b);
-  });
+  readonly hasActiveFilters = computed(
+    () => this.activeFilterCount() > 0 || this.sortOption() !== 'createdAt:desc',
+  );
 
   retry(): void {
     void this.loadData();
@@ -166,10 +177,6 @@ export class UsersPage implements OnInit, OnDestroy {
   ngOnInit(): void {
     void this.loadData();
     void this.loadStats();
-  }
-
-  ngOnDestroy(): void {
-    this.clearSearchTimer();
   }
 
   private async loadData(): Promise<void> {
@@ -186,6 +193,7 @@ export class UsersPage implements OnInit, OnDestroy {
       this.page.set(result.page);
       this.roleOptions.set(result.roleOptions);
       this.selected.set(new Set());
+      this.hasLoaded.set(true);
     } catch (error) {
       if (requestSequence === this.requestSequence) {
         this.error.set(apiErrorMessage(error, '用户数据加载失败，请稍后重试'));
@@ -212,36 +220,28 @@ export class UsersPage implements OnInit, OnDestroy {
   searchUsers(value: string): void {
     this.search.set(value);
     this.page.set(1);
-    this.clearSearchTimer();
-    this.searchTimer = setTimeout(() => {
-      this.searchTimer = undefined;
-      void this.loadData();
-    }, 300);
+    void this.loadData();
   }
 
   applyRoleFilter(value: string): void {
-    this.clearSearchTimer();
     this.roleFilter.set(value);
     this.page.set(1);
     void this.loadData();
   }
 
   applyStatusFilter(value: string): void {
-    this.clearSearchTimer();
     this.statusFilter.set(value);
     this.page.set(1);
     void this.loadData();
   }
 
   applySort(value: string): void {
-    this.clearSearchTimer();
     this.sortOption.set(value);
     this.page.set(1);
     void this.loadData();
   }
 
   resetFilters(): void {
-    this.clearSearchTimer();
     this.search.set('');
     this.roleFilter.set('all');
     this.statusFilter.set('all');
@@ -253,16 +253,8 @@ export class UsersPage implements OnInit, OnDestroy {
   goToPage(p: number): void {
     const next = Math.min(Math.max(1, p), this.totalPages());
     if (next !== this.page()) {
-      this.clearSearchTimer();
       this.page.set(next);
       void this.loadData();
-    }
-  }
-
-  private clearSearchTimer(): void {
-    if (this.searchTimer !== undefined) {
-      clearTimeout(this.searchTimer);
-      this.searchTimer = undefined;
     }
   }
 

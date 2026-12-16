@@ -1,9 +1,18 @@
 /* ============ 用户管理 ============ */
+.filter-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
 .reset-filters {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 8px 12px;
+  gap: var(--ui-space-1);
+  min-height: var(--ui-control-md);
+  padding: 0 var(--ui-space-3);
   border: none;
   border-radius: var(--ui-radius-lg);
   background: transparent;
@@ -12,15 +21,23 @@
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color var(--ui-duration-fast) var(--ui-ease-standard);
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-ease-standard),
+    opacity var(--ui-duration-fast) var(--ui-ease-standard);
 
   mat-icon {
     font-size: 20px;
     width: 20px;
     height: 20px;
   }
-  &:hover {
+
+  &:hover:not(:disabled) {
     background: var(--mat-sys-surface-container);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 }
 
@@ -28,6 +45,7 @@
   .th-check {
     width: 48px;
   }
+
   .th-actions {
     text-align: right;
   }
@@ -49,6 +67,7 @@
       font-size: 13px;
       font-weight: 600;
     }
+
     .user-name {
       font-weight: 500;
       white-space: nowrap;
@@ -58,6 +77,7 @@
   .cell-secondary {
     color: var(--ui-color-text-secondary);
   }
+
   .cell-tertiary {
     color: var(--ui-color-text-tertiary);
     font-size: 13px;
@@ -93,22 +113,17 @@
 }
 
 /* 批量操作 */
-.table-footer {
-  &.batch-active {
-    background: var(--ui-color-selected);
-  }
-}
-
 .batch-actions {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--ui-space-4);
   flex-wrap: wrap;
 }
 
 .batch-count {
   font-size: 13px;
   color: var(--ui-color-text-secondary);
+
   b {
     color: var(--mat-sys-primary);
   }
@@ -142,62 +157,37 @@
   &.danger {
     color: var(--mat-sys-error);
     background: transparent;
-    &:hover {
+
+    &:hover:not(:disabled) {
       background: var(--ui-color-error-soft);
     }
   }
+
   &.primary {
     color: var(--mat-sys-primary);
     background: transparent;
-    &:hover {
+
+    &:hover:not(:disabled) {
       background: var(--ui-color-primary-soft);
     }
   }
-}
 
-.pagination {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-
-  .page-btns {
-    display: flex;
-    align-items: center;
-    gap: 4px;
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 }
 
 @media (max-width: 1200px) {
   .users-table {
     min-width: 760px;
-
-    .th-actions,
-    .td-actions {
-      position: sticky;
-      right: 0;
-      background: var(--ui-color-surface-panel);
-      box-shadow: -1px 0 0 var(--ui-color-border);
-    }
-
-    .th-actions {
-      background: var(--ui-color-surface-subtle);
-    }
-
-    tbody tr:hover .td-actions {
-      background: var(--ui-color-hover);
-    }
-
-    tbody tr.selected .td-actions {
-      background: var(--ui-color-selected);
-    }
   }
+}
 
-  .table-footer {
-    padding: var(--ui-space-4);
-  }
-
-  .pagination {
+@media (max-width: 768px) {
+  .filter-meta {
     width: 100%;
+    margin-left: 0;
     justify-content: space-between;
   }
 }

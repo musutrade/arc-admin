@@ -55,6 +55,21 @@ describe('ErrorPage', () => {
     expect(harness.routeNativeElement?.textContent).toContain(title);
   });
 
+  it('uses unified .btn-outline for the 404 secondary action and triggers history.back()', async () => {
+    await harness.navigateByUrl('/404', ErrorPage);
+    const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    try {
+      expect(harness.routeNativeElement?.querySelector('.btn-secondary')).toBeNull();
+      const outlineButton =
+        harness.routeNativeElement?.querySelector<HTMLButtonElement>('.btn-outline');
+      expect(outlineButton?.textContent).toContain('返回上一页');
+      outlineButton?.click();
+      expect(backSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      backSpy.mockRestore();
+    }
+  });
+
   it('falls back to the not-found view when route data is missing', async () => {
     const page = await harness.navigateByUrl('/error', ErrorPage);
 

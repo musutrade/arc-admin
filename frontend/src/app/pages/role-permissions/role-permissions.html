@@ -1,42 +1,48 @@
 <div class="page">
   <!-- 页面头部 -->
-  <div class="page-header">
-    <div>
-      <h1>权限分配</h1>
-      <p>按角色配置精细化功能访问权限。</p>
-    </div>
+  <app-page-header title="权限分配" description="按角色配置精细化功能访问权限。">
     @if (canCreateRole()) {
-      <button type="button" class="btn-primary" (click)="onCreateRole()" [disabled]="busy()">
-        <mat-icon>add</mat-icon>
+      <button
+        pageHeaderActions
+        type="button"
+        class="btn-primary"
+        (click)="onCreateRole()"
+        [disabled]="busy()"
+      >
+        <mat-icon aria-hidden="true">add</mat-icon>
         <span>新增角色</span>
       </button>
     }
-  </div>
+  </app-page-header>
 
   <!-- 角色表格 -->
   <div class="table-card">
     @if (error()) {
-      <div class="empty-state" role="alert">
-        <mat-icon>error</mat-icon>
-        <p>{{ error() }}</p>
-        <button type="button" class="btn-outline" (click)="retry()">重新加载</button>
-      </div>
-    } @else if (loading()) {
-      <div class="loading-wrap" role="status" aria-live="polite" aria-label="正在加载权限分配">
-        <mat-progress-spinner diameter="32" mode="indeterminate" />
-      </div>
+      <app-empty-state
+        icon="error"
+        tone="error"
+        [message]="error()!"
+        actionLabel="重新加载"
+        actionIcon="refresh"
+        (action)="retry()"
+      />
+    } @else if (loading() && !hasLoaded()) {
+      <app-table-skeleton [rows]="5" [columns]="4" ariaLabel="正在加载权限分配" />
     } @else {
+      @if (loading()) {
+        <div class="table-refresh-bar" role="status" aria-label="正在刷新角色权限列表"></div>
+      }
       <div class="table-scroll" role="region" tabindex="0" aria-label="权限分配列表，可横向滚动">
-        <table class="data-table role-permission-table">
+        <table class="data-table sticky-actions role-permission-table">
           <caption class="visually-hidden">
             角色权限分配列表
           </caption>
           <thead>
             <tr>
-              <th>角色名称</th>
-              <th>已分配用户</th>
-              <th>状态</th>
-              <th class="th-actions">操作</th>
+              <th scope="col">角色名称</th>
+              <th scope="col">已分配用户</th>
+              <th scope="col">状态</th>
+              <th scope="col" class="th-actions">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -44,20 +50,19 @@
               <tr>
                 <td>
                   <div class="role-name-cell">
-                    <span class="role-avatar"><mat-icon>badge</mat-icon></span>
-                    <span class="role-name">{{ row.roleName }}</span>
+                    <span class="role-avatar"><mat-icon aria-hidden="true">badge</mat-icon></span>
+                    <div class="role-identity">
+                      <span class="role-name">{{ row.roleName }}</span>
+                      <app-code-badge [value]="row.roleCode" copyLabel="复制角色编码" />
+                    </div>
                   </div>
                 </td>
                 <td class="cell-secondary">{{ row.usersAssigned }} 名用户</td>
                 <td>
-                  <span
-                    class="status-badge"
-                    [class.st-active]="row.active"
-                    [class.st-suspended]="!row.active"
-                  >
-                    <span class="status-dot"></span>
-                    {{ row.active ? '启用' : '停用' }}
-                  </span>
+                  <app-status-badge
+                    [label]="row.active ? '启用' : '停用'"
+                    [tone]="row.active ? 'active' : 'inactive'"
+                  />
                 </td>
                 <td class="td-actions">
                   @if (row.roleCode !== 'super_admin') {
@@ -65,13 +70,28 @@
                       type="button"
                       class="edit-link"
                       (click)="onEditPermissions(row)"
+                      matTooltip="配置该角色的功能权限"
                       [attr.aria-label]="'编辑权限 ' + row.roleName"
                       [disabled]="busy()"
                     >
-                      <mat-icon>tune</mat-icon>
+                      <mat-icon aria-hidden="true">tune</mat-icon>
                       编辑权限
                     </button>
                   }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="4">
+                  <app-empty-state
+                    icon="tune"
+                    message="暂无可配置的角色"
+                    [description]="canCreateRole() ? '创建角色后即可在此配置功能访问权限。' : null"
+                    [actionLabel]="canCreateRole() ? '新增角色' : null"
+                    [actionIcon]="canCreateRole() ? 'add' : null"
+                    [compact]="true"
+                    (action)="onCreateRole()"
+                  />
                 </td>
               </tr>
             }

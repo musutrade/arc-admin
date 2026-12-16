@@ -116,18 +116,33 @@ describe('RolesPage', () => {
     expect(page.roles()).toEqual(ROLES);
     expect(page.canWrite()).toBe(true);
     expect(page.canAssign()).toBe(true);
+    expect(page.activeRoleCount()).toBe(1);
+    expect(page.roleSummaryText()).toBe('共 2 个角色，已启用 1 个');
     expect(page.dataScopeLabel('department_and_children')).toBe('部门及下级');
 
     page.setView('list');
+    await fixture.whenStable();
     expect(page.view()).toBe('list');
+    expect(fixture.nativeElement.textContent).toContain('共 2 个角色，已启用 1 个');
+    const deleteEditorBtn = fixture.nativeElement.querySelector(
+      'button[aria-label="删除角色 编辑员"]',
+    ) as HTMLButtonElement;
+    const deleteViewerBtn = fixture.nativeElement.querySelector(
+      'button[aria-label="删除角色 只读访客"]',
+    ) as HTMLButtonElement;
+    expect(deleteEditorBtn.disabled).toBe(true);
+    expect(deleteViewerBtn.disabled).toBe(false);
 
     roleApi.getRoles.mockRejectedValueOnce(new HttpErrorResponse({ status: 500 }));
     page.retry();
     await vi.waitFor(() => expect(page.error()).toBe('角色数据加载失败，请稍后重试'));
 
-    roleApi.getRoles.mockResolvedValueOnce(ROLES);
+    roleApi.getRoles.mockResolvedValueOnce([]);
     page.retry();
     await vi.waitFor(() => expect(page.error()).toBeNull());
+    page.setView('grid');
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('暂无角色');
   });
 
   it('creates and updates roles using module unlock or step-up authentication', async () => {

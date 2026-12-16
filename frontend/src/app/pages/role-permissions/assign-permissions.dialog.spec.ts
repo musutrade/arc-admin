@@ -76,7 +76,7 @@ describe('AssignPermissionsDialog', () => {
     await fixture.whenStable();
   });
 
-  it('filters permissions by name, code, and description', () => {
+  it('filters permissions by name, code, and description and renders empty state when no match', async () => {
     expect(dialog.visibleCount()).toBe(3);
 
     dialog.searchPermissions('编辑用户');
@@ -88,14 +88,29 @@ describe('AssignPermissionsDialog', () => {
     dialog.searchPermissions('浏览用户');
     expect(dialog.visibleIds()).toEqual(['p1']);
 
+    dialog.searchPermissions('nonexistent-permission');
+    await fixture.whenStable();
+    expect(dialog.visibleCount()).toBe(0);
+    expect(fixture.nativeElement.querySelector('app-empty-state')).not.toBeNull();
+
     dialog.searchPermissions('');
     expect(dialog.visibleCount()).toBe(3);
   });
 
-  it('toggles, selects all, and inverts visible permission selections', () => {
+  it('toggles, selects all, clears, inverts, and toggles permission groups', () => {
     expect(dialog.someVisibleChecked()).toBe(true);
     expect(dialog.allVisibleChecked()).toBe(false);
     expect(dialog.isAssigned(DATA.groups[0].permissions[0])).toBe(true);
+    expect(dialog.groupSelectedCount(DATA.groups[0])).toBe(1);
+    expect(dialog.isGroupAllChecked(DATA.groups[0])).toBe(false);
+    expect(dialog.isGroupSomeChecked(DATA.groups[0])).toBe(true);
+
+    dialog.toggleGroup(DATA.groups[0], true);
+    expect(dialog.isGroupAllChecked(DATA.groups[0])).toBe(true);
+    expect(dialog.isGroupSomeChecked(DATA.groups[0])).toBe(false);
+
+    dialog.toggleGroup(DATA.groups[0], false);
+    expect(dialog.groupSelectedCount(DATA.groups[0])).toBe(0);
 
     dialog.selectAll();
     expect(dialog.allVisibleChecked()).toBe(true);
@@ -106,6 +121,18 @@ describe('AssignPermissionsDialog', () => {
 
     dialog.invertSelection();
     expect([...dialog.assigned()]).toEqual(['p2']);
+
+    dialog.clearSelection();
+    expect(dialog.selectedCount()).toBe(0);
+  });
+
+  it('exposes permission type labels and badge tones', () => {
+    expect(dialog.permissionTypeLabel('menu')).toBe('菜单');
+    expect(dialog.permissionTypeTone('menu')).toBe('info');
+    expect(dialog.permissionTypeLabel('button')).toBe('按钮');
+    expect(dialog.permissionTypeTone('button')).toBe('feature');
+    expect(dialog.permissionTypeLabel('api')).toBe('API');
+    expect(dialog.permissionTypeTone('api')).toBe('success');
   });
 
   it('closes with selected permissions on save or undefined on cancel', () => {
@@ -117,7 +144,12 @@ describe('AssignPermissionsDialog', () => {
     expect(close).toHaveBeenCalledWith();
   });
 
-  it('tracks visible selected count separately from total selected count and uses accessible checkbox markup', async () => {
+  it('tracks visible selected count separately from total selected count and uses shared UI markup', async () => {
+    expect(fixture.nativeElement.querySelector('app-dialog-shell')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-search-input')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-code-badge')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-status-badge')).not.toBeNull();
+
     dialog.searchPermissions('audit:logs');
     await fixture.whenStable();
 

@@ -46,7 +46,7 @@ describe('StepUpDialog', () => {
     await fixture.whenStable();
   }
 
-  it('submits credentials when MFA is not required', async () => {
+  it('submits credentials when MFA is not required and updates submit button copy while submitting', async () => {
     await setup(async () => ({
       required: false,
       totpEnabled: false,
@@ -57,11 +57,19 @@ describe('StepUpDialog', () => {
     expect(dialog.mfaLoading()).toBe(false);
     expect(dialog.requiresTotp()).toBe(false);
     expect(dialog.requiresEnrollment()).toBe(false);
+    expect(fixture.nativeElement.querySelector('app-dialog-shell')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-password-field')).not.toBeNull();
+
+    const submitButton = fixture.nativeElement.querySelector(
+      'button[type="submit"]',
+    ) as HTMLButtonElement;
+    expect(submitButton.textContent?.trim()).toBe('继续');
 
     dialog.stepUpModel.set({ currentPassword: 'secret-password', totpCode: '' });
     dialog.confirm();
     await fixture.whenStable();
 
+    expect(submitButton.textContent?.trim()).toBe('正在验证');
     expect(close).toHaveBeenCalledWith({
       currentPassword: 'secret-password',
       totpCode: '',
@@ -89,7 +97,7 @@ describe('StepUpDialog', () => {
     });
   });
 
-  it('blocks confirmation when MFA enrollment is required', async () => {
+  it('shows warning alert banner and blocks confirmation when MFA enrollment is required', async () => {
     await setup(async () => ({
       required: true,
       totpEnabled: false,
@@ -98,6 +106,8 @@ describe('StepUpDialog', () => {
     }));
 
     expect(dialog.requiresEnrollment()).toBe(true);
+    expect(fixture.nativeElement.querySelector('app-alert-banner .tone-warning')).not.toBeNull();
+
     dialog.stepUpModel.set({ currentPassword: 'secret-password', totpCode: '' });
     dialog.confirm();
     await fixture.whenStable();
@@ -105,7 +115,7 @@ describe('StepUpDialog', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
-  it('shows an error and blocks confirmation when MFA status fails to load', async () => {
+  it('shows an error alert banner and blocks confirmation when MFA status fails to load', async () => {
     await setup(async () => {
       throw new HttpErrorResponse({
         status: 500,
@@ -115,6 +125,9 @@ describe('StepUpDialog', () => {
 
     expect(dialog.mfaLoading()).toBe(false);
     expect(dialog.mfaError()).toBe('安全状态读取异常');
+    expect(
+      fixture.nativeElement.querySelector('app-alert-banner .tone-error')?.textContent,
+    ).toContain('安全状态读取异常');
 
     dialog.stepUpModel.set({ currentPassword: 'secret-password', totpCode: '' });
     dialog.confirm();

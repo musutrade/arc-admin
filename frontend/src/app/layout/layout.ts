@@ -1,4 +1,12 @@
-import { Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
@@ -6,6 +14,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { ThemeService } from '../core/theme.service';
 import { AuthService } from '../core/auth.service';
 import { ChangePasswordDialog } from '../core/change-password.dialog';
@@ -22,6 +31,7 @@ import { APP_NAVIGATION, NavigationGroup, NavigationItem } from '../app.navigati
     MatDialogModule,
     MatMenuModule,
     MatSnackBarModule,
+    MatTooltipModule,
   ],
   templateUrl: './layout.html',
   styleUrl: './layout.scss',
@@ -47,6 +57,8 @@ export class LayoutComponent {
   readonly auth = inject(AuthService);
   readonly appConfig = inject(APP_CONFIG);
   readonly isDark = this.theme.isDark;
+
+  readonly currentSectionLabel = computed(() => this.resolveSectionLabel(this.currentUrl()));
 
   constructor() {
     this.syncNavigation(this.router.url);
@@ -83,6 +95,8 @@ export class LayoutComponent {
   toggleNavigationGroup(group: NavigationGroup): void {
     if (this.collapsed()) {
       this.collapsed.set(false);
+      this.expandedGroups.update((current) => new Set(current).add(group.id));
+      return;
     }
     this.expandedGroups.update((current) => {
       const next = new Set(current);
@@ -162,8 +176,25 @@ export class LayoutComponent {
     });
   }
 
+  private resolveSectionLabel(url: string): string | null {
+    if (this.matchesRoute(url, '/security')) {
+      return '账号安全';
+    }
+    for (const item of this.navigationItems) {
+      const links = item.kind === 'group' ? item.children : [item];
+      const match = links.find((link) => this.matchesRoute(url, link.route));
+      if (match) {
+        return match.label;
+      }
+    }
+    return null;
+  }
+
   private isRouteActive(route: string): boolean {
-    const url = this.currentUrl();
+    return this.matchesRoute(this.currentUrl(), route);
+  }
+
+  private matchesRoute(url: string, route: string): boolean {
     return url === route || url.startsWith(`${route}/`) || url.startsWith(`${route}?`);
   }
 }

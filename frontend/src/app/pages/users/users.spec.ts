@@ -198,14 +198,48 @@ describe('UsersPage', () => {
     expect(getUserStats).toHaveBeenCalledTimes(1);
   });
 
-  it('sends a debounced keyword to the server', async () => {
+  it('sends a debounced keyword from the search input to the server', async () => {
     vi.useFakeTimers();
-    page.searchUsers('sarah');
+    getUsers.mockClear();
+    const input = fixture.nativeElement.querySelector('app-search-input input') as HTMLInputElement;
+    input.value = 'sarah';
+    input.dispatchEvent(new Event('input'));
+    expect(getUsers).not.toHaveBeenCalled();
+
     await vi.advanceTimersByTimeAsync(300);
     expect(getUsers).toHaveBeenLastCalledWith(
       expect.objectContaining({ page: 1, keyword: 'sarah' }),
     );
     vi.useRealTimers();
+  });
+
+  it('tracks active filter count and keeps the table mounted while refreshing', async () => {
+    expect(page.activeFilterCount()).toBe(0);
+    expect(page.hasActiveFilters()).toBe(false);
+    const resetButton = fixture.nativeElement.querySelector('.reset-filters') as HTMLButtonElement;
+    expect(resetButton.disabled).toBe(true);
+
+    let resolveNext!: (value: Awaited<ReturnType<typeof getUsers>>) => void;
+    getUsers.mockImplementationOnce(() => new Promise((resolve) => (resolveNext = resolve)));
+    page.searchUsers('sarah');
+    await fixture.whenStable();
+
+    expect(page.activeFilterCount()).toBe(1);
+    expect(page.hasActiveFilters()).toBe(true);
+    expect(resetButton.disabled).toBe(false);
+    expect(fixture.nativeElement.querySelector('.table-refresh-bar')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.users-table')).not.toBeNull();
+
+    resolveNext({
+      items: [USERS[0]],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    await vi.waitFor(() => expect(page.loading()).toBe(false));
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('显示第 1-1 条，共 1 条');
   });
 
   it('sends role filtering to the server', async () => {
@@ -254,11 +288,13 @@ describe('UsersPage', () => {
     );
   });
 
-  it('keeps page gaps explicit for long result sets', () => {
+  it('renders pagination summary and ellipsis for long result sets', async () => {
     page.total.set(200);
     page.page.set(10);
+    await fixture.whenStable();
 
-    expect(page.pageNumbers()).toEqual([1, 9, 10, 11, 20]);
+    expect(fixture.nativeElement.textContent).toContain('显示第 91-100 条，共 200 条');
+    expect(fixture.nativeElement.querySelectorAll('.page-ellipsis').length).toBe(2);
   });
 
   it('tracks row selection and toggleAll while excluding the current user', () => {
@@ -570,41 +606,35 @@ describe('UsersPage', () => {
     );
   });
 
-  it('cancels pending debounced search timer on immediate filter, sort, reset, paging, and destroy', async () => {
-    vi.useFakeTimers();
-    getUsers.mockClear();
+  it('cancels stale in-flight user requests when a newer filter request supersedes them', async () => {
+    let resolveFirst!: (value: Awaited<ReturnType<typeof getUsers>>) => void;
+    let resolveSecond!: (value: Awaited<ReturnType<typeof getUsers>>) => void;
+    getUsers
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)))
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveSecond = resolve)));
 
-    page.searchUsers('pending');
     page.applyRoleFilter('Auditor');
-    await vi.advanceTimersByTimeAsync(300);
-    expect(getUsers).toHaveBeenCalledTimes(1);
-
-    page.searchUsers('pending');
     page.applyStatusFilter('active');
-    await vi.advanceTimersByTimeAsync(300);
-    expect(getUsers).toHaveBeenCalledTimes(2);
 
-    page.searchUsers('pending');
-    page.applySort('displayName:asc');
-    await vi.advanceTimersByTimeAsync(300);
-    expect(getUsers).toHaveBeenCalledTimes(3);
+    resolveSecond({
+      items: [USERS[2]],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    await vi.waitFor(() => expect(page.users()).toEqual([USERS[2]]));
 
-    page.searchUsers('pending');
-    page.resetFilters();
-    await vi.advanceTimersByTimeAsync(300);
-    expect(getUsers).toHaveBeenCalledTimes(4);
-
-    page.searchUsers('pending');
-    page.goToPage(2);
-    await vi.advanceTimersByTimeAsync(300);
-    expect(getUsers).toHaveBeenCalledTimes(5);
-
-    page.searchUsers('pending');
-    page.ngOnDestroy();
-    await vi.advanceTimersByTimeAsync(300);
-    expect(getUsers).toHaveBeenCalledTimes(5);
-
-    vi.useRealTimers();
+    resolveFirst({
+      items: [USERS[0]],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    await fixture.whenStable();
+    expect(page.users()).toEqual([USERS[2]]);
+    expect(page.loading()).toBe(false);
   });
 
   it('guards openEditor and changeSelectedRoles against concurrent re-entry while loading', async () => {

@@ -62,7 +62,7 @@ describe('LoginPage', () => {
     expect(page.error()).toBeNull();
   });
 
-  it('transitions to TOTP step when MFA is required and supports enrollment data', async () => {
+  it('transitions to TOTP step when MFA is required and exposes enrollment secret inside .secret-value code', async () => {
     auth.login.mockResolvedValue({
       status: 'mfaEnrollmentRequired',
       challengeToken: 'chal-1',
@@ -75,11 +75,16 @@ describe('LoginPage', () => {
     page.loginModel.set({ username: 'admin', password: 'password123', remember: false });
     page.onPasswordSubmit();
     await vi.waitFor(() => expect(page.step()).toBe('totp'));
+    await fixture.whenStable();
 
     expect(page.challengeToken()).toBe('chal-1');
     expect(page.methods()).toEqual(['totp', 'passkey', 'recoveryCode']);
     expect(page.enrollmentSecret()).toBe('SECRETKEY');
     expect(page.enrollmentQrCode()).toBe('base64qr');
+    expect(fixture.nativeElement.querySelector('.secret-value code')?.textContent?.trim()).toBe(
+      'SECRETKEY',
+    );
+    expect(fixture.nativeElement.querySelector('.totp-qr-frame .totp-qr')).not.toBeNull();
   });
 
   it('defaults missing optional MFA challenge fields to empty strings', async () => {
@@ -98,7 +103,7 @@ describe('LoginPage', () => {
     expect(page.enrollmentQrCode()).toBe('');
   });
 
-  it('shows recovery codes panel when authentication returns newly issued codes', async () => {
+  it('shows shared recovery codes panel when authentication returns newly issued codes', async () => {
     page.challengeToken.set('chal-2');
     auth.verifyTotp.mockResolvedValue({
       status: 'authenticated',
@@ -109,8 +114,10 @@ describe('LoginPage', () => {
     page.totpModel.set({ code: '123456' });
     page.onTotpSubmit();
     await vi.waitFor(() => expect(page.step()).toBe('recoveryCodes'));
+    await fixture.whenStable();
 
     expect(page.recoveryCodes()).toEqual(['CODE-1', 'CODE-2']);
+    expect(fixture.nativeElement.querySelector('app-recovery-codes-panel')).not.toBeNull();
     await page.enterApplication();
     expect(router.navigate).toHaveBeenCalledWith(['/']);
   });
@@ -142,11 +149,15 @@ describe('LoginPage', () => {
     expect(auth.authenticateWithPasskey).toHaveBeenCalledWith('chal-3');
   });
 
-  it('displays unauthorized and server error messages', async () => {
+  it('displays unauthorized and server error messages inside AlertBanner', async () => {
     auth.login.mockRejectedValueOnce(new HttpErrorResponse({ status: 401 }));
     page.loginModel.set({ username: 'admin', password: 'wrong', remember: true });
     page.onPasswordSubmit();
     await vi.waitFor(() => expect(page.error()).toBe('用户名、密码或账号状态无效'));
+    await fixture.whenStable();
+    expect(
+      fixture.nativeElement.querySelector('app-alert-banner [role="alert"]')?.textContent,
+    ).toContain('用户名、密码或账号状态无效');
 
     auth.login.mockRejectedValueOnce(
       new HttpErrorResponse({
@@ -158,11 +169,18 @@ describe('LoginPage', () => {
     await vi.waitFor(() => expect(page.error()).toBe('登录服务故障'));
   });
 
-  it('toggles password visibility, resets MFA forms on restart, and disables secondary actions while loading', async () => {
+  it('toggles password visibility via PasswordField, resets MFA forms on restart, and disables secondary actions while loading', async () => {
     expect(fixture.nativeElement.querySelector('form')?.noValidate).toBe(true);
-    expect(page.hidePassword()).toBe(true);
-    page.togglePassword();
-    expect(page.hidePassword()).toBe(false);
+    const passwordInput = fixture.nativeElement.querySelector(
+      '#login-password',
+    ) as HTMLInputElement;
+    const toggleButton = fixture.nativeElement.querySelector(
+      'app-password-field .visibility-toggle',
+    ) as HTMLButtonElement;
+    expect(passwordInput.type).toBe('password');
+    toggleButton.click();
+    await fixture.whenStable();
+    expect(passwordInput.type).toBe('text');
 
     page.challengeToken.set('chal-x');
     page.methods.set(['totp', 'recoveryCode']);
