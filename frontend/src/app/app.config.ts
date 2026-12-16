@@ -10,7 +10,6 @@ import { DOCUMENT, registerLocaleData } from '@angular/common';
 import localeZh from '@angular/common/locales/zh';
 import { provideRouter } from '@angular/router';
 import { Title } from '@angular/platform-browser';
-import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { MAT_DIALOG_DEFAULT_OPTIONS, MatDialogConfig } from '@angular/material/dialog';
 import { MAT_SNACK_BAR_DEFAULT_OPTIONS, MatSnackBarConfig } from '@angular/material/snack-bar';
@@ -56,7 +55,6 @@ export const appConfig: ApplicationConfig = {
     provideZonelessChangeDetection(),
     provideBrowserGlobalErrorListeners(),
     provideAppInitializer(initializeRuntimeProduct),
-    provideAnimationsAsync(),
     provideHttpClient(withInterceptors([authInterceptor])),
     { provide: ApiConfiguration, useFactory: generatedApiConfiguration },
     provideRouter(routes),

@@ -1,11 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  OnInit,
-  computed,
-  inject,
-  signal,
-} from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
@@ -27,7 +20,6 @@ import { RoleEditorDialog, RoleEditorResult } from './role-editor.dialog';
   imports: [MatIconModule, MatProgressSpinnerModule, MatDialogModule, MatSnackBarModule],
   templateUrl: './roles.html',
   styleUrl: './roles.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RolesPage implements OnInit {
   readonly roles = signal<Role[]>([]);

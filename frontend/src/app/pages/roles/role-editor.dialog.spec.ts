@@ -36,31 +36,32 @@ describe('RoleEditorDialog', () => {
   it('preserves an existing icon outside the curated choices', async () => {
     await createDialog({ icon: 'custom_icon' } as Role);
 
-    expect(dialog.form.controls.icon.value).toBe('custom_icon');
+    expect(dialog.roleModel().icon).toBe('custom_icon');
     expect(dialog.iconLabel('custom_icon')).toBe('当前图标');
   });
 
   it('keeps the built-in super administrator status read-only', async () => {
     await createDialog({ code: 'super_admin', dataScope: 'all', isActive: true } as Role);
 
-    expect(dialog.form.controls.isActive.disabled).toBe(true);
-    expect(dialog.form.controls.dataScope.disabled).toBe(true);
-    expect(dialog.form.getRawValue().isActive).toBe(true);
-    expect(dialog.form.getRawValue().dataScope).toBe('all');
+    expect(dialog.roleForm.isActive().disabled()).toBe(true);
+    expect(dialog.roleForm.dataScope().disabled()).toBe(true);
+    expect(dialog.roleModel().isActive).toBe('true');
+    expect(dialog.roleModel().dataScope).toBe('all');
   });
 
   it('submits the selected icon value', async () => {
     await createDialog();
-    dialog.form.patchValue({
+    dialog.roleModel.update((current) => ({
+      ...current,
       code: 'auditor',
       name: 'Auditor',
       icon: 'fact_check',
-    });
+    }));
 
     dialog.submit();
 
     expect(dialogRef.close).toHaveBeenCalledWith(
-      expect.objectContaining({ icon: 'fact_check', dataScope: 'self' }),
+      expect.objectContaining({ icon: 'fact_check', dataScope: 'self', isActive: true }),
     );
   });
 });

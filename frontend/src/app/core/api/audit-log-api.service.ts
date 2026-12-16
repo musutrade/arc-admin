@@ -1,11 +1,9 @@
-import { Injectable, inject } from '@angular/core';
+import { Service, inject } from '@angular/core';
 import { Api } from '../../generated/api/api';
 import { listAuditLogs } from '../../generated/api/fn/audit/list-audit-logs';
 import { PageAuditLog } from '../../generated/api/models/page-audit-log';
 
-@Injectable({
-  providedIn: 'root',
-})
+@Service()
 export class AuditLogApiService {
   private readonly api = inject(Api);
 

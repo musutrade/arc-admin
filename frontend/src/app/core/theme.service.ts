@@ -1,10 +1,10 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { inject, Service, signal } from '@angular/core';
 import { APP_CONFIG } from './runtime-config';
 
 const LEGACY_STORAGE_KEY = 'arc-theme';
 
 /** 主题服务:light / dark 手动切换,持久化到 localStorage */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class ThemeService {
   readonly isDark = signal(false);
   private readonly storageKey = inject(APP_CONFIG).themeStorageKey;

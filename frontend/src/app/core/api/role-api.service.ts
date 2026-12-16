@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Service, inject } from '@angular/core';
 import { Api } from '../../generated/api/api';
 import { createRole } from '../../generated/api/fn/roles/create-role';
 import { deleteRole } from '../../generated/api/fn/roles/delete-role';
@@ -11,9 +11,7 @@ import { RoleResponse } from '../../generated/api/models/role-response';
 import { UpdateRoleRequest } from '../../generated/api/models/update-role-request';
 import { Role, RolePermissionRow } from '../models';
 
-@Injectable({
-  providedIn: 'root',
-})
+@Service()
 export class RoleApiService {
   private readonly api = inject(Api);
 

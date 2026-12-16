@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Service, inject } from '@angular/core';
 import { Api } from '../../../generated/api/api';
 import { createDepartment } from '../../../generated/api/fn/departments/create-department';
 import { deleteDepartment } from '../../../generated/api/fn/departments/delete-department';
@@ -11,7 +11,7 @@ import {
   UpdateDepartmentInput,
 } from '../models/department.model';
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class DepartmentApiService {
   private readonly api = inject(Api);
 

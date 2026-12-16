@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { FormField, form, maxLength, required, submit, validate } from '@angular/forms/signals';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -23,7 +23,6 @@ import { StepUpDialog, StepUpCredentials } from '../../core/step-up.dialog';
   ],
   templateUrl: './security.html',
   styleUrl: './security.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SecurityPage {
   readonly status = signal<MfaStatusResponse | null>(null);

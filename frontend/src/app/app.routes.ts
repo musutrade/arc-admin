@@ -1,7 +1,6 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router, Routes } from '@angular/router';
 import { LayoutComponent } from './layout/layout';
-import { LoginPage } from './pages/login/login';
 import { AuthService } from './core/auth.service';
 import { ROUTE_ACCESS } from './app.navigation';
 
@@ -37,8 +36,10 @@ export const permissionGuard: CanActivateFn = (route) => {
 };
 
 export const routes: Routes = [
-  // 主落地页保持 eager,其余页面懒加载
-  { path: 'login', component: LoginPage },
+  {
+    path: 'login',
+    loadComponent: () => import('./pages/login/login').then((m) => m.LoginPage),
+  },
   {
     path: '',
     component: LayoutComponent,

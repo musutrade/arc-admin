@@ -1,4 +1,4 @@
-<form class="editor-dialog" [formGroup]="form" (ngSubmit)="submit()">
+<form class="editor-dialog" (submit)="submit(); $event.preventDefault()">
   <div class="dialog-title-row">
     <mat-icon>{{ role ? 'edit' : 'add_circle' }}</mat-icon>
     <h2>{{ role ? '编辑角色' : '创建角色' }}</h2>
@@ -7,26 +7,32 @@
   <div class="form-grid">
     <div class="form-field">
       <label for="role-code">角色编码</label>
-      <input id="role-code" formControlName="code" autocomplete="off" />
-      @if (form.controls.code.touched && form.controls.code.invalid) {
+      <input id="role-code" [formField]="roleForm.code" autocomplete="off" />
+      @if (roleForm.code().touched() && roleForm.code().invalid()) {
         <small>请输入 3-64 位小写字母、数字或下划线。</small>
       }
     </div>
     <div class="form-field">
       <label for="role-name">角色名称</label>
-      <input id="role-name" formControlName="name" />
+      <input id="role-name" [formField]="roleForm.name" />
     </div>
     <div class="form-field">
       <label for="role-category">角色分类</label>
-      <input id="role-category" formControlName="category" />
+      <input id="role-category" [formField]="roleForm.category" />
     </div>
     <div class="form-field">
       <label for="role-icon">图标</label>
-      <mat-select id="role-icon" class="icon-select" formControlName="icon" aria-label="角色图标">
+      <mat-select
+        id="role-icon"
+        class="icon-select"
+        [value]="roleModel().icon"
+        (valueChange)="onIconChange($event)"
+        aria-label="角色图标"
+      >
         <mat-select-trigger>
           <span class="icon-select-value">
-            <mat-icon>{{ form.controls.icon.value }}</mat-icon>
-            <span>{{ iconLabel(form.controls.icon.value) }}</span>
+            <mat-icon>{{ roleModel().icon }}</mat-icon>
+            <span>{{ iconLabel(roleModel().icon) }}</span>
           </span>
         </mat-select-trigger>
         @if (role?.icon && !isKnownIcon(role!.icon)) {
@@ -49,7 +55,7 @@
     </div>
     <div class="form-field">
       <label for="role-color">颜色</label>
-      <select id="role-color" formControlName="color">
+      <select id="role-color" [formField]="roleForm.color">
         <option value="primary">主色</option>
         <option value="success">成功</option>
         <option value="warning">警告</option>
@@ -61,18 +67,18 @@
       <label for="role-active">状态</label>
       <select
         id="role-active"
-        formControlName="isActive"
+        [formField]="roleForm.isActive"
         [title]="role?.code === 'super_admin' ? '内置超级管理员角色不可停用' : '角色状态'"
       >
-        <option [ngValue]="true">启用</option>
-        <option [ngValue]="false">停用</option>
+        <option value="true">启用</option>
+        <option value="false">停用</option>
       </select>
     </div>
     <div class="form-field">
       <label for="role-data-scope">数据范围</label>
       <select
         id="role-data-scope"
-        formControlName="dataScope"
+        [formField]="roleForm.dataScope"
         [title]="role?.code === 'super_admin' ? '内置超级管理员固定为全部数据' : '角色数据范围'"
       >
         <option value="all">全部数据</option>
@@ -84,7 +90,7 @@
     </div>
     <div class="form-field full-width">
       <label for="role-description">描述</label>
-      <textarea id="role-description" formControlName="description"></textarea>
+      <textarea id="role-description" [formField]="roleForm.description"></textarea>
     </div>
   </div>
 

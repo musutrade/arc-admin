@@ -1,13 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { Clipboard } from '@angular/cdk/clipboard';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  OnInit,
-  computed,
-  inject,
-  signal,
-} from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { AuditLogApiService } from '../../core/api/audit-log-api.service';
@@ -50,7 +43,6 @@ const ACTION_OPTIONS = Object.entries(ACTION_LABELS).map(([value, label]) => ({ 
   imports: [DatePipe, MatIconModule, MatProgressSpinnerModule],
   templateUrl: './audit-logs.html',
   styleUrl: './audit-logs.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AuditLogs implements OnInit {
   private readonly auditLogApi = inject(AuditLogApiService);

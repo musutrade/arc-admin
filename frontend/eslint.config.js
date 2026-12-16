@@ -34,6 +34,8 @@ module.exports = defineConfig([
           style: 'kebab-case',
         },
       ],
+      '@angular-eslint/prefer-host-metadata-property': 'error',
+      '@angular-eslint/prefer-inject': 'error',
     },
   },
   {

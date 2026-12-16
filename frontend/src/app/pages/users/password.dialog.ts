@@ -1,13 +1,13 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Component, inject, signal } from '@angular/core';
+import { FormField, form, maxLength, minLength, required, submit } from '@angular/forms/signals';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 
 @Component({
   selector: 'app-password-dialog',
-  imports: [ReactiveFormsModule, MatDialogModule, MatIconModule],
+  imports: [FormField, MatDialogModule, MatIconModule],
   template: `
-    <form class="editor-dialog compact-dialog" [formGroup]="form" (ngSubmit)="submit()">
+    <form class="editor-dialog compact-dialog" (submit)="submit(); $event.preventDefault()">
       <div class="dialog-title-row">
         <mat-icon>lock_reset</mat-icon>
         <h2>重置密码</h2>
@@ -18,10 +18,10 @@ import { MatIconModule } from '@angular/material/icon';
         <input
           id="new-password"
           type="password"
-          formControlName="password"
+          [formField]="passwordForm.password"
           autocomplete="new-password"
         />
-        @if (form.controls.password.touched && form.controls.password.invalid) {
+        @if (passwordForm.password().touched() && passwordForm.password().invalid()) {
           <small>密码长度需在 12-128 个字符之间。</small>
         }
       </div>
@@ -32,21 +32,20 @@ import { MatIconModule } from '@angular/material/icon';
     </form>
   `,
   styleUrl: '../../core/editor-dialog.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PasswordDialog {
   readonly username = inject<string>(MAT_DIALOG_DATA);
   private readonly dialogRef = inject(MatDialogRef<PasswordDialog>);
-  private readonly fb = inject(FormBuilder);
-  readonly form = this.fb.nonNullable.group({
-    password: ['', [Validators.required, Validators.minLength(12), Validators.maxLength(128)]],
+  readonly passwordModel = signal({ password: '' });
+  readonly passwordForm = form(this.passwordModel, (path) => {
+    required(path.password);
+    minLength(path.password, 12);
+    maxLength(path.password, 128);
   });
 
   submit(): void {
-    if (this.form.invalid) {
-      this.form.markAllAsTouched();
-      return;
-    }
-    this.dialogRef.close(this.form.getRawValue().password);
+    void submit(this.passwordForm, async () => {
+      this.dialogRef.close(this.passwordModel().password);
+    });
   }
 }

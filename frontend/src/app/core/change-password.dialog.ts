@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import {
   FormField,
   form,
@@ -161,7 +161,6 @@ import { AuthenticatorCodeField } from './authenticator-code-field';
     </form>
   `,
   styleUrls: ['./editor-dialog.scss', './change-password.dialog.scss'],
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ChangePasswordDialog {
   private readonly auth = inject(AuthService);

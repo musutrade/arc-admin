@@ -1,5 +1,15 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Component, inject, signal } from '@angular/core';
+import {
+  FormField,
+  disabled,
+  email,
+  form,
+  maxLength,
+  minLength,
+  required,
+  submit,
+  validate,
+} from '@angular/forms/signals';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { Role, User, UserStatus } from '../../core/models';
@@ -28,43 +38,71 @@ export interface UserEditorResult {
 
 @Component({
   selector: 'app-user-editor-dialog',
-  imports: [ReactiveFormsModule, MatDialogModule, MatIconModule],
+  imports: [FormField, MatDialogModule, MatIconModule],
   templateUrl: './user-editor.dialog.html',
   styleUrl: '../../core/editor-dialog.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class UserEditorDialog {
   readonly data = inject<UserEditorData>(MAT_DIALOG_DATA);
   private readonly dialogRef = inject(MatDialogRef<UserEditorDialog>);
-  private readonly fb = inject(FormBuilder);
 
-  readonly form = this.fb.nonNullable.group({
-    username: [
-      { value: this.data.user?.username ?? '', disabled: Boolean(this.data.user) },
-      [Validators.required, Validators.minLength(3), Validators.maxLength(64)],
-    ],
-    password: [
-      '',
-      this.data.user
-        ? [Validators.minLength(12), Validators.maxLength(128)]
-        : [Validators.required, Validators.minLength(12), Validators.maxLength(128)],
-    ],
-    displayName: [this.data.user?.name ?? '', [Validators.required, Validators.maxLength(128)]],
-    email: [this.data.user?.email ?? '', [Validators.email]],
-    departmentId: [this.data.user?.departmentId ?? this.data.defaultDepartmentId ?? 0],
-    status: [this.data.user?.status ?? ('active' as UserStatus), [Validators.required]],
-    roleIds: [
-      this.data.roles
-        .filter((role) => this.data.user?.roles.includes(role.name))
-        .map((role) => role.id),
-    ],
+  readonly userModel = signal({
+    username: this.data.user?.username ?? '',
+    password: '',
+    displayName: this.data.user?.name ?? '',
+    email: this.data.user?.email ?? '',
+    departmentId: String(this.data.user?.departmentId ?? this.data.defaultDepartmentId ?? 0),
+    status: this.data.user?.status ?? ('active' as UserStatus),
+    roleIds: this.data.roles
+      .filter((role) => this.data.user?.roles.includes(role.name))
+      .map((role) => role.id),
   });
 
-  submit(): void {
-    if (this.form.invalid) {
-      this.form.markAllAsTouched();
-      return;
+  readonly userForm = form(this.userModel, (path) => {
+    if (this.data.user) {
+      disabled(path.username);
     }
-    this.dialogRef.close(this.form.getRawValue() satisfies UserEditorResult);
+    required(path.username);
+    minLength(path.username, 3);
+    maxLength(path.username, 64);
+
+    if (!this.data.user) {
+      required(path.password);
+    }
+    validate(path.password, ({ value }) => {
+      const password = value();
+      if (!password) {
+        return undefined;
+      }
+      return password.length >= 12 && password.length <= 128
+        ? undefined
+        : { kind: 'length', message: '密码长度需在 12-128 个字符之间。' };
+    });
+
+    required(path.displayName);
+    maxLength(path.displayName, 128);
+    email(path.email);
+    required(path.status);
+  });
+
+  onRoleIdsChange(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    const roleIds = Array.from(select.selectedOptions, (option) => option.value);
+    this.userModel.update((current) => ({ ...current, roleIds }));
+  }
+
+  submit(): void {
+    void submit(this.userForm, async () => {
+      const value = this.userModel();
+      this.dialogRef.close({
+        username: value.username,
+        password: value.password,
+        displayName: value.displayName,
+        email: value.email,
+        status: value.status,
+        roleIds: value.roleIds,
+        departmentId: Number(value.departmentId),
+      } satisfies UserEditorResult);
+    });
   }
 }

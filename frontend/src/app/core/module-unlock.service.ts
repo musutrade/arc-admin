@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Service, inject } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { firstValueFrom } from 'rxjs';
@@ -7,7 +7,7 @@ import { apiErrorMessage } from './api-error';
 import { AuthService } from './auth.service';
 import { StepUpCredentials, StepUpDialog } from './step-up.dialog';
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class ModuleUnlockService {
   private readonly auth = inject(AuthService);
   private readonly dialog = inject(MatDialog);

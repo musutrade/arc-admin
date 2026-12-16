@@ -2,12 +2,12 @@
 // 使用前替换: {{ENTITY_NAME}}, {{FILE_NAME}}, {{ROUTE_PATH}}
 // 只有 Service 允许注入 HttpClient，页面组件不得直接访问 API。
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
+import { Service, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { {{ENTITY_NAME}}, Page } from '../models/{{FILE_NAME}}.model';
 import { API_BASE_URL } from '../../../core/runtime-config';
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class {{ENTITY_NAME}}ApiService {
   private readonly http = inject(HttpClient);
   private readonly apiBaseUrl = inject(API_BASE_URL);

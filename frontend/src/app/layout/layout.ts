@@ -1,13 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  DestroyRef,
-  ElementRef,
-  HostListener,
-  inject,
-  signal,
-  viewChild,
-} from '@angular/core';
+import { Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
@@ -34,7 +25,9 @@ import { APP_NAVIGATION, NavigationGroup, NavigationItem } from '../app.navigati
   ],
   templateUrl: './layout.html',
   styleUrl: './layout.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '(document:keydown.escape)': 'closeMobileNavigationOnEscape()',
+  },
 })
 export class LayoutComponent {
   readonly collapsed = signal(false);
@@ -124,7 +117,6 @@ export class LayoutComponent {
     this.mainContent().nativeElement.focus();
   }
 
-  @HostListener('document:keydown.escape')
   closeMobileNavigationOnEscape(): void {
     if (this.sidebarOpen()) {
       this.closeMobileNavigation(true);
