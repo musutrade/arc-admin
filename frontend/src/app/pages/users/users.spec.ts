@@ -1,12 +1,19 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatDialog } from '@angular/material/dialog';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { of } from 'rxjs';
 import { DashboardApiService } from '../../core/api/dashboard-api.service';
 import { DepartmentApiService } from '../../features/departments/data-access/department-api.service';
+import { DEPARTMENT_PERMISSIONS } from '../../features/departments/departments.permissions';
 import { RoleApiService } from '../../core/api/role-api.service';
 import { UserApiService } from '../../core/api/user-api.service';
 import { AuthService } from '../../core/auth.service';
-import { User } from '../../core/models';
+import { Role, User } from '../../core/models';
+import { ModuleUnlockService } from '../../core/module-unlock.service';
 import { vi } from 'vitest';
+import { UsersPage } from './users';
 
 const USERS: User[] = Array.from({ length: 12 }, (_, index) => ({
   id: String(index + 1),
@@ -20,7 +27,48 @@ const USERS: User[] = Array.from({ length: 12 }, (_, index) => ({
   createdAt: '2026-01-01T00:00:00Z',
   avatarColor: '#165dff',
 }));
-import { UsersPage } from './users';
+
+const ROLES: Role[] = [
+  {
+    id: '10',
+    code: 'super_admin',
+    name: 'Super Admin',
+    category: '系统',
+    description: '',
+    icon: 'shield',
+    color: 'danger',
+    dataScope: 'all',
+    members: 1,
+    isActive: true,
+    permissionGroupIds: [],
+  },
+  {
+    id: '11',
+    code: 'auditor',
+    name: 'Auditor',
+    category: '审计',
+    description: '',
+    icon: 'fact_check',
+    color: 'primary',
+    dataScope: 'organization',
+    members: 1,
+    isActive: true,
+    permissionGroupIds: [],
+  },
+  {
+    id: '12',
+    code: 'inactive_role',
+    name: 'Inactive',
+    category: '其他',
+    description: '',
+    icon: 'block',
+    color: 'neutral',
+    dataScope: 'self',
+    members: 0,
+    isActive: false,
+    permissionGroupIds: [],
+  },
+];
 
 const getUsers = vi.fn(async (query: Parameters<UserApiService['getUsers']>[0]) => {
   const keyword = query.keyword?.toLowerCase();
@@ -42,15 +90,49 @@ const getUsers = vi.fn(async (query: Parameters<UserApiService['getUsers']>[0]) 
     roleOptions: ['Auditor', 'Editor', 'Viewer'],
   };
 });
-const userApiStub: Partial<UserApiService> = { getUsers };
+const createUser = vi.fn(async () => USERS[0]);
+const updateUser = vi.fn(async () => USERS[0]);
+const deleteUser = vi.fn(async () => undefined);
+const assignUserRoles = vi.fn(async () => undefined);
+const batchDeleteUsers = vi.fn(async () => undefined);
+const batchAssignUserRoles = vi.fn(async () => undefined);
+const userApiStub: Partial<UserApiService> = {
+  getUsers,
+  createUser,
+  updateUser,
+  deleteUser,
+  assignUserRoles,
+  batchDeleteUsers,
+  batchAssignUserRoles,
+};
+const getRoles = vi.fn(async () => ROLES);
+const roleApiStub: Partial<RoleApiService> = { getRoles };
+const listDepartments = vi.fn(async () => []);
 const getUserStats = vi.fn(() => Promise.resolve([]));
 const dashboardApiStub: Partial<DashboardApiService> = {
   getUserStats,
 };
+const grantedPermissions = signal<ReadonlySet<string>>(new Set(['dashboard:analytics:read']));
+const currentUserState = signal<{
+  id: number;
+  username: string;
+  displayName: string;
+  email: string | null;
+  departmentId: number | null;
+  status: 'active' | 'inactive' | 'suspended';
+  roles: string[];
+  lastLoginAt: string | null;
+  createdAt: string;
+} | null>(null);
+const issueStepUp = vi.fn(async () => ({ token: 'user-step-up', expiresAt: '' }));
+const refreshSession = vi.fn(async () => undefined);
 const authServiceStub: Partial<AuthService> = {
-  hasPermission: (code) => code === 'dashboard:analytics:read',
-  currentUser: signal(null),
+  hasPermission: (code) => grantedPermissions().has(code),
+  currentUser: currentUserState.asReadonly(),
+  issueStepUp,
+  refreshSession,
 };
+const ensureModuleUnlock = vi.fn(async () => true);
 
 describe('UsersPage', () => {
   let fixture: ComponentFixture<UsersPage>;
@@ -58,16 +140,32 @@ describe('UsersPage', () => {
 
   beforeEach(async () => {
     getUsers.mockClear();
+    createUser.mockClear();
+    updateUser.mockClear();
+    deleteUser.mockClear();
+    assignUserRoles.mockClear();
+    batchDeleteUsers.mockClear();
+    batchAssignUserRoles.mockClear();
+    getRoles.mockClear();
+    listDepartments.mockClear();
     getUserStats.mockClear();
+    issueStepUp.mockClear();
+    refreshSession.mockClear();
+    ensureModuleUnlock.mockReset();
+    ensureModuleUnlock.mockResolvedValue(true);
+    grantedPermissions.set(new Set(['dashboard:analytics:read']));
+    currentUserState.set(null);
+
     await TestBed.configureTestingModule({
       imports: [UsersPage],
       providers: [
         provideZonelessChangeDetection(),
         { provide: UserApiService, useValue: userApiStub },
         { provide: DashboardApiService, useValue: dashboardApiStub },
-        { provide: RoleApiService, useValue: {} },
-        { provide: DepartmentApiService, useValue: { list: vi.fn(async () => []) } },
+        { provide: RoleApiService, useValue: roleApiStub },
+        { provide: DepartmentApiService, useValue: { list: listDepartments } },
         { provide: AuthService, useValue: authServiceStub },
+        { provide: ModuleUnlockService, useValue: { ensure: ensureModuleUnlock } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(UsersPage);
@@ -163,12 +261,268 @@ describe('UsersPage', () => {
     expect(page.pageNumbers()).toEqual([1, 9, 10, 11, 20]);
   });
 
-  it('tracks row selection', () => {
-    const first = USERS[0];
-    page.toggleRow(first.id, true);
-    expect(page.selected().has(first.id)).toBe(true);
-    expect(page.selectedCount()).toBe(1);
-    page.toggleRow(first.id, false);
-    expect(page.selected().has(first.id)).toBe(false);
+  it('tracks row selection and toggleAll while excluding the current user', () => {
+    currentUserState.set({
+      id: 1,
+      username: 'sarah',
+      displayName: 'Sarah Jenkins',
+      email: 'sarah@example.com',
+      departmentId: 1,
+      status: 'active',
+      roles: ['Auditor'],
+      lastLoginAt: null,
+      createdAt: '2026-01-01T00:00:00Z',
+    });
+
+    page.toggleRow('1', true);
+    expect(page.selectedCount()).toBe(0);
+
+    page.toggleRow('2', true);
+    expect(page.selected().has('2')).toBe(true);
+    page.toggleRow('2', false);
+    expect(page.selected().has('2')).toBe(false);
+
+    page.toggleAll(true);
+    expect(page.selected().has('1')).toBe(false);
+    expect(page.selectedCount()).toBe(page.pageSize - 1);
+
+    page.toggleAll(false);
+    expect(page.selectedCount()).toBe(0);
+  });
+
+  it('resets password, toggles status, and deletes a single user with step-up auth', async () => {
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const snackBar = (page as unknown as { snackBar: MatSnackBar }).snackBar;
+    const openSnackBar = vi.spyOn(snackBar, 'open').mockImplementation(() => null as never);
+
+    vi.spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(undefined) } as never)
+      .mockReturnValueOnce({ afterClosed: () => of('NewPass123!') } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '123456' }),
+      } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never);
+
+    await page.onResetPassword(USERS[0]);
+    expect(updateUser).not.toHaveBeenCalled();
+
+    await page.onResetPassword(USERS[0]);
+    expect(updateUser).toHaveBeenCalledWith('1', { password: 'NewPass123!' }, 'user-step-up');
+
+    await page.onToggleStatus(USERS[0]);
+    expect(updateUser).toHaveBeenCalledWith('1', { status: 'active' }, 'user-step-up');
+
+    await page.onToggleStatus(USERS[2]);
+    expect(updateUser).toHaveBeenCalledWith('3', { status: 'inactive' }, 'user-step-up');
+
+    await page.onDelete(USERS[2]);
+    expect(deleteUser).toHaveBeenCalledWith('3', 'user-step-up');
+    expect(openSnackBar).toHaveBeenCalled();
+  });
+
+  it('performs batch delete and batch role assignment for selected users', async () => {
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const snackBar = (page as unknown as { snackBar: MatSnackBar }).snackBar;
+    const openSnackBar = vi.spyOn(snackBar, 'open').mockImplementation(() => null as never);
+
+    await page.deleteSelected();
+    expect(openSnackBar).toHaveBeenCalledWith(
+      '请选择可删除的用户，当前登录账号不能删除',
+      '关闭',
+      expect.objectContaining({ duration: 5000 }),
+    );
+
+    await page.changeSelectedRoles();
+    expect(getRoles).not.toHaveBeenCalled();
+
+    page.toggleRow('2', true);
+    page.toggleRow('3', true);
+
+    vi.spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(['11']) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '654321' }),
+      } as never);
+
+    await page.deleteSelected();
+    expect(batchDeleteUsers).toHaveBeenCalledWith(['2', '3'], 'user-step-up');
+
+    page.toggleRow('2', true);
+    await page.changeSelectedRoles();
+    expect(batchAssignUserRoles).toHaveBeenCalledWith(['2'], ['11'], 'user-step-up');
+  });
+
+  it('creates and edits users through the editor workflow with module unlock and step-up', async () => {
+    grantedPermissions.set(
+      new Set([
+        'dashboard:analytics:read',
+        'user:write',
+        'user:admin:deactivate',
+        'user:admin:reset_password',
+        'user:roles:write',
+        DEPARTMENT_PERMISSIONS.read,
+      ]),
+    );
+    currentUserState.set({
+      id: 99,
+      username: 'root',
+      displayName: 'Root',
+      email: 'root@example.com',
+      departmentId: 1,
+      status: 'active',
+      roles: ['Super Admin'],
+      lastLoginAt: null,
+      createdAt: '2026-01-01T00:00:00Z',
+    });
+
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const snackBar = (page as unknown as { snackBar: MatSnackBar }).snackBar;
+    const openSnackBar = vi.spyOn(snackBar, 'open').mockImplementation(() => null as never);
+
+    vi.spyOn(dialog, 'open')
+      .mockReturnValueOnce({
+        afterClosed: () =>
+          of({
+            username: 'alice',
+            password: 'Password123!',
+            displayName: 'Alice',
+            email: 'alice@example.com',
+            departmentId: 1,
+            status: 'active',
+            roleIds: [],
+          }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () =>
+          of({
+            username: 'bob',
+            password: 'Password123!',
+            displayName: 'Bob',
+            email: '',
+            departmentId: 2,
+            status: 'inactive',
+            roleIds: ['11'],
+          }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '123456' }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () =>
+          of({
+            username: 'sarah',
+            password: '',
+            displayName: 'Sarah Jenkins',
+            email: 'sarah@example.com',
+            departmentId: 1,
+            status: 'inactive',
+            roleIds: ['11'],
+          }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () =>
+          of({
+            username: 'sarah',
+            password: '',
+            displayName: 'Sarah J.',
+            email: 'sarah@example.com',
+            departmentId: 1,
+            status: 'inactive',
+            roleIds: ['11'],
+          }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () =>
+          of({
+            username: 'sarah',
+            password: 'Updated123!',
+            displayName: 'Sarah J.',
+            email: '',
+            departmentId: 2,
+            status: 'active',
+            roleIds: [],
+          }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never);
+
+    await page.onCreate();
+    expect(ensureModuleUnlock).toHaveBeenCalledWith('users', '用户管理');
+    expect(createUser).toHaveBeenCalledWith(
+      expect.objectContaining({ username: 'alice', departmentId: 1 }),
+      undefined,
+    );
+
+    await page.onCreate();
+    expect(createUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        username: 'bob',
+        email: null,
+        departmentId: 2,
+        status: 'inactive',
+        roleIds: [11],
+      }),
+      'user-step-up',
+    );
+
+    await page.onEdit(USERS[0]);
+    expect(openSnackBar).toHaveBeenCalledWith(
+      '未检测到需要保存的变更',
+      '关闭',
+      expect.objectContaining({ duration: 3000 }),
+    );
+
+    await page.onEdit(USERS[0]);
+    expect(updateUser).toHaveBeenCalledWith(
+      '1',
+      { displayName: 'Sarah J.', email: 'sarah@example.com' },
+      undefined,
+    );
+
+    await page.onEdit(USERS[0]);
+    expect(updateUser).toHaveBeenCalledWith(
+      '1',
+      {
+        displayName: 'Sarah J.',
+        email: null,
+        status: 'active',
+        password: 'Updated123!',
+        departmentId: 2,
+      },
+      'user-step-up',
+    );
+    expect(assignUserRoles).toHaveBeenCalledWith('1', [], 'user-step-up');
+
+    issueStepUp.mockRejectedValueOnce(new HttpErrorResponse({ status: 401 }));
+    vi.spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'bad', totpCode: '' }),
+      } as never);
+    await page.onDelete(USERS[2]);
+    expect(openSnackBar).toHaveBeenCalledWith(
+      '身份再认证失败',
+      '关闭',
+      expect.objectContaining({ duration: 5000 }),
+    );
   });
 });

@@ -54,4 +54,57 @@ describe('authInterceptor', () => {
   it('ignores malformed encoded Cookie values', () => {
     expect(readCsrfToken('arc_csrf=%broken')).toBeNull();
   });
+
+  it('clears the session and redirects to login on 401 from protected endpoints', () => {
+    const auth = TestBed.inject(AuthService);
+    const router = TestBed.inject(Router);
+    let capturedStatus = 0;
+
+    http.get('/api/v1/users').subscribe({
+      error: (err) => {
+        capturedStatus = err.status;
+      },
+    });
+    controller.expectOne('/api/v1/users').flush(null, { status: 401, statusText: 'Unauthorized' });
+
+    expect(capturedStatus).toBe(401);
+    expect(auth.handleUnauthorized).toHaveBeenCalledTimes(1);
+    expect(router.navigate).toHaveBeenCalledWith(['/login']);
+  });
+
+  it('clears the session without redirecting when /auth/login returns 401', () => {
+    const auth = TestBed.inject(AuthService);
+    const router = TestBed.inject(Router);
+    let capturedStatus = 0;
+
+    http.post('/api/v1/auth/login', {}).subscribe({
+      error: (err) => {
+        capturedStatus = err.status;
+      },
+    });
+    controller
+      .expectOne('/api/v1/auth/login')
+      .flush(null, { status: 401, statusText: 'Unauthorized' });
+
+    expect(capturedStatus).toBe(401);
+    expect(auth.handleUnauthorized).toHaveBeenCalledTimes(1);
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
+  it('rethrows non-401 errors without clearing the session', () => {
+    const auth = TestBed.inject(AuthService);
+    const router = TestBed.inject(Router);
+    let capturedStatus = 0;
+
+    http.get('/api/v1/users').subscribe({
+      error: (err) => {
+        capturedStatus = err.status;
+      },
+    });
+    controller.expectOne('/api/v1/users').flush(null, { status: 500, statusText: 'Server Error' });
+
+    expect(capturedStatus).toBe(500);
+    expect(auth.handleUnauthorized).not.toHaveBeenCalled();
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
 });

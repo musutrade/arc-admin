@@ -17,9 +17,49 @@ import { ModuleUnlockService } from '../../core/module-unlock.service';
 import { StepUpCredentials, StepUpDialog } from '../../core/step-up.dialog';
 import { DepartmentApiService } from '../../features/departments/data-access/department-api.service';
 import { DEPARTMENT_PERMISSIONS } from '../../features/departments/departments.permissions';
+import { Department } from '../../features/departments/models/department.model';
+import { CreateUserRequest } from '../../generated/api/models/create-user-request';
+import { UpdateUserRequest } from '../../generated/api/models/update-user-request';
 import { PasswordDialog } from './password.dialog';
 import { RoleSelectionDialog } from './role-selection.dialog';
 import { UserEditorDialog, UserEditorResult } from './user-editor.dialog';
+
+interface UserEditorCapabilities {
+  canManageRoles: boolean;
+  canManageStatus: boolean;
+  canResetPassword: boolean;
+  canManageDepartment: boolean;
+}
+
+interface UserEditorContext extends UserEditorCapabilities {
+  roles: Role[];
+  departments: Department[];
+}
+
+interface UserEditChanges {
+  basicChanged: boolean;
+  statusChanged: boolean;
+  passwordChanged: boolean;
+  departmentChanged: boolean;
+  rolesChanged: boolean;
+}
+
+interface UserEditPlan {
+  updateRequest: UpdateUserRequest;
+  updateNeeded: boolean;
+  updateNeedsStepUp: boolean;
+  rolesChanged: boolean;
+}
+
+interface UserEditAuthorization {
+  updateToken?: string;
+  roleToken?: string;
+}
+
+interface UserCreatePlan {
+  createRequest: CreateUserRequest;
+  needsStepUp: boolean;
+}
 
 const STATUS_META: Record<UserStatus, { cls: string; label: string }> = {
   active: { cls: 'st-active', label: '启用' },
@@ -395,27 +435,19 @@ export class UsersPage implements OnInit, OnDestroy {
 
   private async openEditor(user?: User): Promise<void> {
     try {
-      const canManageRoles = this.canManageRoles();
-      const canManageStatus = this.canManageStatus();
-      const canResetPassword = this.canResetPassword();
-      const canManageDepartment = this.canManageDepartment();
-      const [loadedRoles, departments] = await Promise.all([
-        canManageRoles ? this.roleApi.getRoles() : Promise.resolve([]),
-        canManageDepartment ? this.departmentApi.list() : Promise.resolve([]),
-      ]);
-      const roles = this.filterGrantableRoles(loadedRoles);
+      const context = await this.loadEditorContext();
       const result: UserEditorResult | undefined = await firstValueFrom(
         this.dialog
           .open(UserEditorDialog, {
             data: {
               user,
-              roles,
-              departments,
-              defaultDepartmentId: this.auth.currentUser()?.departmentId ?? null,
-              canManageRoles,
-              canManageStatus,
-              canResetPassword,
-              canManageDepartment,
+              roles: context.roles,
+              departments: context.departments,
+              defaultDepartmentId: this.currentDepartmentId(),
+              canManageRoles: context.canManageRoles,
+              canManageStatus: context.canManageStatus,
+              canResetPassword: context.canResetPassword,
+              canManageDepartment: context.canManageDepartment,
             },
           })
           .afterClosed(),
@@ -424,108 +456,132 @@ export class UsersPage implements OnInit, OnDestroy {
         return;
       }
       if (user) {
-        const email = result.email || null;
-        const basicChanged = result.displayName !== user.name || (email ?? '') !== user.email;
-        const statusChanged = canManageStatus && result.status !== user.status;
-        const passwordChanged = canResetPassword && Boolean(result.password);
-        const departmentChanged =
-          canManageDepartment &&
-          result.departmentId > 0 &&
-          result.departmentId !== user.departmentId;
-        const currentRoleIds = roles
-          .filter((role) => user.roles.includes(role.name))
-          .map((role) => role.id);
-        const rolesChanged = canManageRoles && !sameValues(currentRoleIds, result.roleIds);
-        const updateRequest = {
-          displayName: result.displayName,
-          email,
-          ...(statusChanged ? { status: result.status } : {}),
-          ...(passwordChanged ? { password: result.password } : {}),
-          ...(departmentChanged ? { departmentId: result.departmentId } : {}),
-        };
-        const updateNeeded = basicChanged || statusChanged || passwordChanged || departmentChanged;
-        const updateNeedsStepUp = statusChanged || passwordChanged || departmentChanged;
-        const updateToken = updateNeedsStepUp
-          ? await this.stepUp(
-              'users.sensitive',
-              '敏感操作需要再认证',
-              '修改用户密码、状态或所属部门前，请验证当前管理员身份。',
-            )
-          : undefined;
-        if (updateNeedsStepUp && !updateToken) {
-          return;
-        }
-        if (
-          updateNeeded &&
-          !updateNeedsStepUp &&
-          !(await this.moduleUnlock.ensure('users', '用户管理'))
-        ) {
-          return;
-        }
-        const roleToken = rolesChanged
-          ? await this.stepUp(
-              'users.roles.write',
-              '角色分配需要再认证',
-              '更新用户角色前，请验证当前管理员身份。',
-            )
-          : undefined;
-        if (rolesChanged && !roleToken) {
-          return;
-        }
-        if (!updateNeeded && !rolesChanged) {
-          this.snackBar.open('未检测到需要保存的变更', '关闭', { duration: 3000 });
-          return;
-        }
-        await this.runMutation(async () => {
-          if (updateNeeded) {
-            await this.userApi.updateUser(user.id, updateRequest, updateToken);
-          }
-          if (rolesChanged) {
-            await this.userApi.assignUserRoles(user.id, result.roleIds, roleToken!);
-          }
-        }, `已更新 ${result.displayName}`);
+        await this.saveEditedUser(user, result, context);
       } else {
-        const currentDepartmentId = this.auth.currentUser()?.departmentId ?? null;
-        const departmentChanged =
-          canManageDepartment &&
-          result.departmentId > 0 &&
-          result.departmentId !== currentDepartmentId;
-        const createRequest = {
-          username: result.username,
-          password: result.password,
-          displayName: result.displayName,
-          email: result.email || null,
-          ...(canManageStatus ? { status: result.status } : {}),
-          ...(canManageRoles ? { roleIds: result.roleIds.map(Number) } : {}),
-          ...(canManageDepartment && result.departmentId > 0
-            ? { departmentId: result.departmentId }
-            : {}),
-        };
-        const createNeedsStepUp =
-          (canManageStatus && result.status !== 'active') ||
-          (canManageRoles && result.roleIds.length > 0) ||
-          departmentChanged;
-        const createToken = createNeedsStepUp
-          ? await this.stepUp(
-              'users.sensitive',
-              '敏感操作需要再认证',
-              '创建带有角色、非启用状态或跨部门归属的用户前，请验证当前管理员身份。',
-            )
-          : undefined;
-        if (createNeedsStepUp && !createToken) {
-          return;
-        }
-        if (!createNeedsStepUp && !(await this.moduleUnlock.ensure('users', '用户管理'))) {
-          return;
-        }
-        await this.runMutation(
-          () => this.userApi.createUser(createRequest, createToken),
-          `已创建 ${result.displayName}`,
-        );
+        await this.saveCreatedUser(result, context);
       }
     } catch (error) {
       this.showError(error, '用户编辑器加载失败');
     }
+  }
+
+  private async loadEditorContext(): Promise<UserEditorContext> {
+    const canManageRoles = this.canManageRoles();
+    const canManageStatus = this.canManageStatus();
+    const canResetPassword = this.canResetPassword();
+    const canManageDepartment = this.canManageDepartment();
+    const [loadedRoles, departments] = await Promise.all([
+      canManageRoles ? this.roleApi.getRoles() : Promise.resolve([]),
+      canManageDepartment ? this.departmentApi.list() : Promise.resolve([]),
+    ]);
+    return {
+      roles: this.filterGrantableRoles(loadedRoles),
+      departments,
+      canManageRoles,
+      canManageStatus,
+      canResetPassword,
+      canManageDepartment,
+    };
+  }
+
+  private async saveEditedUser(
+    user: User,
+    result: UserEditorResult,
+    context: UserEditorContext,
+  ): Promise<void> {
+    const plan = buildUserEditPlan(user, result, context);
+    if (!plan.updateNeeded && !plan.rolesChanged) {
+      this.snackBar.open('未检测到需要保存的变更', '关闭', { duration: 3000 });
+      return;
+    }
+    const authorization = await this.authorizeUserEdit(plan);
+    if (!authorization) {
+      return;
+    }
+    await this.runMutation(
+      () => this.applyUserEdit(user.id, result.roleIds, plan, authorization),
+      `已更新 ${result.displayName}`,
+    );
+  }
+
+  private async authorizeUserEdit(plan: UserEditPlan): Promise<UserEditAuthorization | null> {
+    const profileAuth = await this.authorizeUserProfileUpdate(plan);
+    if (!profileAuth.authorized) {
+      return null;
+    }
+    if (!plan.rolesChanged) {
+      return { updateToken: profileAuth.token };
+    }
+    const roleToken = await this.stepUp(
+      'users.roles.write',
+      '角色分配需要再认证',
+      '更新用户角色前，请验证当前管理员身份。',
+    );
+    return roleToken ? { updateToken: profileAuth.token, roleToken } : null;
+  }
+
+  private async authorizeUserProfileUpdate(
+    plan: UserEditPlan,
+  ): Promise<{ authorized: boolean; token?: string }> {
+    if (plan.updateNeedsStepUp) {
+      const token = await this.stepUp(
+        'users.sensitive',
+        '敏感操作需要再认证',
+        '修改用户密码、状态或所属部门前，请验证当前管理员身份。',
+      );
+      return { authorized: Boolean(token), token };
+    }
+    if (!plan.updateNeeded) {
+      return { authorized: true };
+    }
+    return { authorized: await this.moduleUnlock.ensure('users', '用户管理') };
+  }
+
+  private async applyUserEdit(
+    userId: string,
+    roleIds: string[],
+    plan: UserEditPlan,
+    authorization: UserEditAuthorization,
+  ): Promise<void> {
+    if (plan.updateNeeded) {
+      await this.userApi.updateUser(userId, plan.updateRequest, authorization.updateToken);
+    }
+    if (plan.rolesChanged) {
+      await this.userApi.assignUserRoles(userId, roleIds, authorization.roleToken!);
+    }
+  }
+
+  private async saveCreatedUser(
+    result: UserEditorResult,
+    context: UserEditorContext,
+  ): Promise<void> {
+    const plan = buildUserCreatePlan(result, context, this.currentDepartmentId());
+    const authorization = await this.authorizeUserCreate(plan.needsStepUp);
+    if (!authorization.authorized) {
+      return;
+    }
+    await this.runMutation(
+      () => this.userApi.createUser(plan.createRequest, authorization.token),
+      `已创建 ${result.displayName}`,
+    );
+  }
+
+  private async authorizeUserCreate(
+    needsStepUp: boolean,
+  ): Promise<{ authorized: boolean; token?: string }> {
+    if (needsStepUp) {
+      const token = await this.stepUp(
+        'users.sensitive',
+        '敏感操作需要再认证',
+        '创建带有角色、非启用状态或跨部门归属的用户前，请验证当前管理员身份。',
+      );
+      return { authorized: Boolean(token), token };
+    }
+    return { authorized: await this.moduleUnlock.ensure('users', '用户管理') };
+  }
+
+  private currentDepartmentId(): number | null {
+    return this.auth.currentUser()?.departmentId ?? null;
   }
 
   private async runMutation(action: () => Promise<unknown>, success: string): Promise<void> {
@@ -650,6 +706,126 @@ export class UsersPage implements OnInit, OnDestroy {
       .join('')
       .toUpperCase();
   }
+}
+
+function buildUserEditPlan(
+  user: User,
+  result: UserEditorResult,
+  context: UserEditorContext,
+): UserEditPlan {
+  const changes = buildUserEditChanges(user, result, context);
+  const updateNeedsStepUp =
+    changes.statusChanged || changes.passwordChanged || changes.departmentChanged;
+  const updateNeeded = changes.basicChanged || updateNeedsStepUp;
+  return {
+    updateRequest: buildUpdateUserRequest(result, changes),
+    updateNeeded,
+    updateNeedsStepUp,
+    rolesChanged: changes.rolesChanged,
+  };
+}
+
+function buildUserEditChanges(
+  user: User,
+  result: UserEditorResult,
+  context: UserEditorContext,
+): UserEditChanges {
+  const email = result.email || null;
+  return {
+    basicChanged: result.displayName !== user.name || (email ?? '') !== user.email,
+    statusChanged: context.canManageStatus && result.status !== user.status,
+    passwordChanged: context.canResetPassword && Boolean(result.password),
+    departmentChanged: isDepartmentChanged(
+      context.canManageDepartment,
+      result.departmentId,
+      user.departmentId,
+    ),
+    rolesChanged: hasRolesChanged(user, result, context),
+  };
+}
+
+function buildUpdateUserRequest(
+  result: UserEditorResult,
+  changes: UserEditChanges,
+): UpdateUserRequest {
+  const request: UpdateUserRequest = {
+    displayName: result.displayName,
+    email: result.email || null,
+  };
+  if (changes.statusChanged) {
+    request.status = result.status;
+  }
+  if (changes.passwordChanged) {
+    request.password = result.password;
+  }
+  if (changes.departmentChanged) {
+    request.departmentId = result.departmentId;
+  }
+  return request;
+}
+
+function buildUserCreatePlan(
+  result: UserEditorResult,
+  context: UserEditorCapabilities,
+  currentDepartmentId: number | null,
+): UserCreatePlan {
+  const departmentChanged = isDepartmentChanged(
+    context.canManageDepartment,
+    result.departmentId,
+    currentDepartmentId,
+  );
+  const needsStepUp =
+    (context.canManageStatus && result.status !== 'active') ||
+    (context.canManageRoles && result.roleIds.length > 0) ||
+    departmentChanged;
+  return {
+    createRequest: buildCreateUserRequest(result, context),
+    needsStepUp,
+  };
+}
+
+function buildCreateUserRequest(
+  result: UserEditorResult,
+  context: UserEditorCapabilities,
+): CreateUserRequest {
+  const request: CreateUserRequest = {
+    username: result.username,
+    password: result.password,
+    displayName: result.displayName,
+    email: result.email || null,
+  };
+  if (context.canManageStatus) {
+    request.status = result.status;
+  }
+  if (context.canManageRoles) {
+    request.roleIds = result.roleIds.map(Number);
+  }
+  if (context.canManageDepartment && result.departmentId > 0) {
+    request.departmentId = result.departmentId;
+  }
+  return request;
+}
+
+function isDepartmentChanged(
+  canManageDepartment: boolean,
+  nextDepartmentId: number,
+  currentDepartmentId: number | null,
+): boolean {
+  return canManageDepartment && nextDepartmentId > 0 && nextDepartmentId !== currentDepartmentId;
+}
+
+function hasRolesChanged(
+  user: User,
+  result: UserEditorResult,
+  context: UserEditorContext,
+): boolean {
+  if (!context.canManageRoles) {
+    return false;
+  }
+  const currentRoleIds = context.roles
+    .filter((role) => user.roles.includes(role.name))
+    .map((role) => role.id);
+  return !sameValues(currentRoleIds, result.roleIds);
 }
 
 function sameValues(left: readonly string[], right: readonly string[]): boolean {

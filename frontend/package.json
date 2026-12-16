@@ -14,7 +14,7 @@
     "generate:api:all": "cargo run --quiet --manifest-path ../backend/Cargo.toml --bin export_openapi && npm run generate:api",
     "lint": "ng lint",
     "format:check": "prettier --check \"src/**/*.{ts,html,scss}\" \"e2e/**/*.ts\" \"playwright*.config.ts\"",
-    "test:coverage": "ng test --watch=false --runner=vitest --coverage --coverage-reporters=json --coverage-reporters=json-summary --coverage-include=src/**/*.ts --coverage-exclude=src/**/*.spec.ts"
+    "test:coverage": "ng test --watch=false --runner=vitest --coverage --coverage-reporters=json --coverage-reporters=json-summary --coverage-exclude=\"src/**/*.spec.ts\" --coverage-exclude=\"src/app/generated/**\""
   },
   "private": true,
   "packageManager": "npm@11.16.0",

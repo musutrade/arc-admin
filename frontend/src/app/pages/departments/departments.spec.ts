@@ -1,7 +1,9 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { of } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { DepartmentApiService } from '../../features/departments/data-access/department-api.service';
 import { Department } from '../../features/departments/models/department.model';
@@ -52,14 +54,35 @@ const DEPARTMENTS: Department[] = [
 describe('DepartmentsPage', () => {
   let fixture: ComponentFixture<DepartmentsPage>;
   let page: DepartmentsPage;
+  let departmentApi: {
+    list: ReturnType<typeof vi.fn>;
+    create: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+    delete: ReturnType<typeof vi.fn>;
+  };
+  let auth: {
+    hasPermission: ReturnType<typeof vi.fn>;
+    issueStepUp: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(async () => {
+    departmentApi = {
+      list: vi.fn(async () => DEPARTMENTS),
+      create: vi.fn(async () => DEPARTMENTS[1]),
+      update: vi.fn(async () => DEPARTMENTS[1]),
+      delete: vi.fn(async () => undefined),
+    };
+    auth = {
+      hasPermission: vi.fn(() => true),
+      issueStepUp: vi.fn(async () => ({ token: 'dept-step-up', expiresAt: '' })),
+    };
+
     await TestBed.configureTestingModule({
       imports: [DepartmentsPage],
       providers: [
         provideZonelessChangeDetection(),
-        { provide: DepartmentApiService, useValue: { list: vi.fn(async () => DEPARTMENTS) } },
-        { provide: AuthService, useValue: { hasPermission: () => true } },
+        { provide: DepartmentApiService, useValue: departmentApi },
+        { provide: AuthService, useValue: auth },
         { provide: MatDialog, useValue: { open: vi.fn() } },
         { provide: MatSnackBar, useValue: { open: vi.fn() } },
       ],
@@ -95,5 +118,107 @@ describe('DepartmentsPage', () => {
       expect.objectContaining({ duration: 5000 }),
     );
     open.mockRestore();
+  });
+
+  it('filters by status and reloads on retry', async () => {
+    page.setStatus('inactive');
+    expect(page.visibleDepartments().map((department) => department.id)).toEqual([1, 2, 3]);
+    expect(page.isRoot(DEPARTMENTS[0])).toBe(true);
+    expect(page.isRoot(DEPARTMENTS[1])).toBe(false);
+
+    departmentApi.list.mockRejectedValueOnce(new HttpErrorResponse({ status: 500 }));
+    page.retry();
+    await vi.waitFor(() => expect(page.error()).toBe('部门数据加载失败，请稍后重试'));
+  });
+
+  it('creates and updates departments with step-up authentication', async () => {
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const snackBar = (page as unknown as { snackBar: MatSnackBar }).snackBar;
+    const openSnackBar = vi.spyOn(snackBar, 'open').mockImplementation(() => null as never);
+    const openDialog = vi
+      .spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(undefined) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ code: 'ops', name: '运维部', status: 'active' }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ parentId: 1, code: 'ops', name: '运维部', status: 'active' }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '123456' }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () =>
+          of({ parentId: 1, code: 'engineering', name: '研发中心', status: 'active' }),
+      } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never);
+
+    await page.onCreate(DEPARTMENTS[0]);
+    expect(departmentApi.create).not.toHaveBeenCalled();
+
+    await page.onCreate(DEPARTMENTS[0]);
+    expect(openSnackBar).toHaveBeenCalledWith(
+      '请选择有效的上级部门',
+      '关闭',
+      expect.objectContaining({ duration: 5000 }),
+    );
+
+    await page.onCreate(DEPARTMENTS[0]);
+    expect(departmentApi.create).toHaveBeenCalledWith(
+      { parentId: 1, code: 'ops', name: '运维部', status: 'active' },
+      'dept-step-up',
+    );
+
+    await page.onEdit(DEPARTMENTS[1]);
+    expect(departmentApi.update).toHaveBeenCalledWith(
+      2,
+      { parentId: 1, code: 'engineering', name: '研发中心', status: 'active' },
+      'dept-step-up',
+    );
+    expect(openDialog).toHaveBeenCalledTimes(6);
+  });
+
+  it('deletes empty leaf departments and blocks deletion with children or members', async () => {
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const snackBar = (page as unknown as { snackBar: MatSnackBar }).snackBar;
+    const openSnackBar = vi.spyOn(snackBar, 'open').mockImplementation(() => null as never);
+
+    await page.onDelete(DEPARTMENTS[0]);
+    expect(openSnackBar).toHaveBeenCalledWith(
+      '请先迁移下级部门和部门成员',
+      '关闭',
+      expect.objectContaining({ duration: 5000 }),
+    );
+
+    const leaf: Department = { ...DEPARTMENTS[2], memberCount: 0, childCount: 0 };
+    vi.spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(false) } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(undefined) } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'bad', totpCode: '' }),
+      } as never);
+
+    await page.onDelete(leaf);
+    await page.onDelete(leaf);
+    expect(departmentApi.delete).not.toHaveBeenCalled();
+
+    await page.onDelete(leaf);
+    expect(departmentApi.delete).toHaveBeenCalledWith(3, 'dept-step-up');
+
+    auth.issueStepUp.mockRejectedValueOnce(new HttpErrorResponse({ status: 401 }));
+    await page.onDelete(leaf);
+    expect(openSnackBar).toHaveBeenCalledWith(
+      '身份再认证失败',
+      '关闭',
+      expect.objectContaining({ duration: 5000 }),
+    );
   });
 });

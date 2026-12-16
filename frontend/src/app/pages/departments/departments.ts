@@ -46,35 +46,9 @@ export class DepartmentsPage implements OnInit {
     const keyword = this.search().trim().toLocaleLowerCase();
     const status = this.statusFilter();
     if (keyword || status !== 'all') {
-      const included = new Set<number>();
-      const byId = new Map(departments.map((department) => [department.id, department]));
-      for (const department of departments) {
-        const matchesKeyword =
-          !keyword ||
-          department.name.toLocaleLowerCase().includes(keyword) ||
-          department.code.toLocaleLowerCase().includes(keyword);
-        if (matchesKeyword && (status === 'all' || department.status === status)) {
-          let current: Department | undefined = department;
-          while (current) {
-            included.add(current.id);
-            current = current.parentId === null ? undefined : byId.get(current.parentId);
-          }
-        }
-      }
-      return departments.filter((department) => included.has(department.id));
+      return filterMatchingDepartments(departments, keyword, status);
     }
-    const collapsed = this.collapsed();
-    const byId = new Map(departments.map((department) => [department.id, department]));
-    return departments.filter((department) => {
-      let parentId = department.parentId;
-      while (parentId !== null) {
-        if (collapsed.has(parentId)) {
-          return false;
-        }
-        parentId = byId.get(parentId)?.parentId ?? null;
-      }
-      return true;
-    });
+    return filterExpandedDepartments(departments, this.collapsed());
   });
 
   ngOnInit(): void {
@@ -257,4 +231,66 @@ export class DepartmentsPage implements OnInit {
       return undefined;
     }
   }
+}
+
+function filterMatchingDepartments(
+  departments: readonly Department[],
+  keyword: string,
+  status: 'all' | Department['status'],
+): Department[] {
+  const included = new Set<number>();
+  const byId = new Map(departments.map((department) => [department.id, department]));
+  for (const department of departments) {
+    if (matchesDepartmentFilter(department, keyword, status)) {
+      collectAncestors(included, department, byId);
+    }
+  }
+  return departments.filter((department) => included.has(department.id));
+}
+
+function matchesDepartmentFilter(
+  department: Department,
+  keyword: string,
+  status: 'all' | Department['status'],
+): boolean {
+  const matchesKeyword =
+    !keyword ||
+    department.name.toLocaleLowerCase().includes(keyword) ||
+    department.code.toLocaleLowerCase().includes(keyword);
+  return matchesKeyword && (status === 'all' || department.status === status);
+}
+
+function collectAncestors(
+  included: Set<number>,
+  start: Department,
+  byId: ReadonlyMap<number, Department>,
+): void {
+  let current: Department | undefined = start;
+  while (current) {
+    included.add(current.id);
+    current = current.parentId === null ? undefined : byId.get(current.parentId);
+  }
+}
+
+function filterExpandedDepartments(
+  departments: readonly Department[],
+  collapsed: ReadonlySet<number>,
+): Department[] {
+  const byId = new Map(departments.map((department) => [department.id, department]));
+  return departments.filter((department) => !hasCollapsedAncestor(department, collapsed, byId));
+}
+
+function hasCollapsedAncestor(
+  department: Department,
+  collapsed: ReadonlySet<number>,
+  byId: ReadonlyMap<number, Department>,
+): boolean {
+  let parentId = department.parentId;
+  while (parentId !== null) {
+    if (collapsed.has(parentId)) {
+      return true;
+    }
+    parentId = byId.get(parentId)?.parentId ?? null;
+  }
+  return false;
 }

@@ -36,16 +36,17 @@ pub enum LogFormat {
 
 impl LogFormat {
     pub fn bootstrap_from_env() -> Self {
-        match std::env::var("LOG_FORMAT").as_deref() {
-            Ok("json") => Self::Json,
-            Ok("pretty") => Self::Pretty,
-            _ if matches!(
-                std::env::var("APP_ENV").as_deref(),
-                Ok("production" | "prod")
-            ) =>
-            {
-                Self::Json
-            }
+        Self::resolve_bootstrap(
+            std::env::var("LOG_FORMAT").ok().as_deref(),
+            std::env::var("APP_ENV").ok().as_deref(),
+        )
+    }
+
+    fn resolve_bootstrap(log_format: Option<&str>, app_env: Option<&str>) -> Self {
+        match log_format {
+            Some("json") => Self::Json,
+            Some("pretty") => Self::Pretty,
+            _ if matches!(app_env, Some("production" | "prod")) => Self::Json,
             _ => Self::Pretty,
         }
     }
@@ -149,171 +150,35 @@ impl AppConfig {
     }
 
     fn from_values(values: ConfigValues) -> anyhow::Result<Self> {
-        let ConfigValues {
-            database_url,
-            db_max_connections,
-            db_min_connections,
-            db_acquire_timeout_secs,
-            db_connect_timeout_secs,
-            db_idle_timeout_secs,
-            db_max_lifetime_secs,
-            db_statement_timeout_ms,
-            auto_migrate,
-            port,
-            session_ttl_secs,
-            session_idle_timeout_secs,
-            persistent_session_ttl_secs,
-            persistent_session_idle_timeout_secs,
-            max_sessions_per_user,
-            login_max_failures,
-            login_ip_max_failures,
-            login_account_ip_max_failures,
-            login_failure_window_secs,
-            login_lockout_secs,
-            trusted_proxy_cidrs,
-            app_env,
-            cors_allowed_origins,
-            log_format,
-            service_name,
-            mfa_encryption_key,
-            webauthn_rp_id,
-            webauthn_rp_origin,
-            webauthn_rp_name,
-        } = values;
-        let database_url = database_url.context(
-            "DATABASE_URL is required; configure it in backend/.env or the process environment",
-        )?;
-        let environment = match app_env.as_deref().unwrap_or("development") {
-            "development" | "dev" => AppEnvironment::Development,
-            "test" => AppEnvironment::Test,
-            "production" | "prod" => AppEnvironment::Production,
-            value => bail!("APP_ENV must be development, test, or production; got {value:?}"),
-        };
-        let database_pool = DatabasePoolConfig::from_values(DatabasePoolConfigValues {
-            max_connections: db_max_connections,
-            min_connections: db_min_connections,
-            acquire_timeout_secs: db_acquire_timeout_secs,
-            connect_timeout_secs: db_connect_timeout_secs,
-            idle_timeout_secs: db_idle_timeout_secs,
-            max_lifetime_secs: db_max_lifetime_secs,
-            statement_timeout_ms: db_statement_timeout_ms,
-        })?;
-        let auto_migrate = parse_bool(
-            "AUTO_MIGRATE",
-            auto_migrate,
-            environment != AppEnvironment::Production,
-        )?;
-        let port = port
-            .as_deref()
-            .unwrap_or("8080")
-            .parse::<u16>()
-            .context("PORT must be an integer between 1 and 65535")?;
-        if port == 0 {
-            bail!("PORT must be an integer between 1 and 65535");
-        }
-        let session_ttl_secs = positive_i64("SESSION_TTL_SECS", session_ttl_secs, 28_800)?;
-        let session_idle_timeout_secs = positive_i64(
-            "SESSION_IDLE_TIMEOUT_SECS",
-            session_idle_timeout_secs,
-            1_800,
-        )?;
-        let persistent_session_ttl_secs = positive_i64(
-            "PERSISTENT_SESSION_TTL_SECS",
-            persistent_session_ttl_secs,
-            2_592_000,
-        )?;
-        let persistent_session_idle_timeout_secs = positive_i64(
-            "PERSISTENT_SESSION_IDLE_TIMEOUT_SECS",
-            persistent_session_idle_timeout_secs,
-            604_800,
-        )?;
-        let max_sessions_per_user =
-            positive_i64("MAX_SESSIONS_PER_USER", max_sessions_per_user, 10)?;
-        let login_max_failures = positive_i32("LOGIN_MAX_FAILURES", login_max_failures, 5)?;
-        let login_ip_max_failures =
-            positive_i32("LOGIN_IP_MAX_FAILURES", login_ip_max_failures, 50)?;
-        let login_account_ip_max_failures = positive_i32(
-            "LOGIN_ACCOUNT_IP_MAX_FAILURES",
-            login_account_ip_max_failures,
-            5,
-        )?;
-        let login_failure_window_secs =
-            positive_i64("LOGIN_FAILURE_WINDOW_SECS", login_failure_window_secs, 900)?;
-        let login_lockout_secs = positive_i64("LOGIN_LOCKOUT_SECS", login_lockout_secs, 900)?;
-        let trusted_proxy_cidrs = parse_trusted_proxy_cidrs(trusted_proxy_cidrs)?;
-        if session_idle_timeout_secs > session_ttl_secs {
-            bail!("SESSION_IDLE_TIMEOUT_SECS cannot exceed SESSION_TTL_SECS");
-        }
-        if persistent_session_idle_timeout_secs > persistent_session_ttl_secs {
-            bail!("PERSISTENT_SESSION_IDLE_TIMEOUT_SECS cannot exceed PERSISTENT_SESSION_TTL_SECS");
-        }
-
-        let allowed_origins = parse_origins(cors_allowed_origins)?;
-        if environment == AppEnvironment::Production && allowed_origins.is_empty() {
-            bail!("production requires CORS_ALLOWED_ORIGINS with at least one explicit origin");
-        }
-        let log_format = match log_format.as_deref() {
-            Some("pretty") => LogFormat::Pretty,
-            Some("json") => LogFormat::Json,
-            Some(value) => bail!("LOG_FORMAT must be pretty or json; got {value:?}"),
-            None if environment == AppEnvironment::Production => LogFormat::Json,
-            None => LogFormat::Pretty,
-        };
-        let service_name = service_name.unwrap_or_else(|| "arc-admin-backend".to_string());
-        if service_name.is_empty()
-            || service_name.len() > 64
-            || !service_name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-        {
-            bail!("SERVICE_NAME must be 1-64 ASCII letters, digits, '.', '_' or '-'");
-        }
-
-        let mfa_encryption_key = match mfa_encryption_key.filter(|value| !value.is_empty()) {
-            Some(value) => STANDARD
-                .decode(value)
-                .context("MFA_ENCRYPTION_KEY must be base64 encoded")?,
-            None if environment == AppEnvironment::Production => {
-                bail!("production requires MFA_ENCRYPTION_KEY from the secret manager")
-            }
-            None => Sha256::digest(b"arc-admin-development-only-mfa-key").to_vec(),
-        };
-        if mfa_encryption_key.len() != 32 {
-            bail!("MFA_ENCRYPTION_KEY must decode to exactly 32 bytes");
-        }
-        let webauthn_rp_id = webauthn_rp_id.unwrap_or_else(|| "localhost".to_string());
-        let webauthn_rp_origin =
-            webauthn_rp_origin.unwrap_or_else(|| "http://localhost:4200".to_string());
-        let webauthn_rp_name = webauthn_rp_name.unwrap_or_else(|| "Arc Admin".to_string());
-        if webauthn_rp_id.is_empty() || webauthn_rp_origin.is_empty() || webauthn_rp_name.is_empty()
-        {
-            bail!("WEBAUTHN_RP_ID, WEBAUTHN_RP_ORIGIN and WEBAUTHN_RP_NAME must not be empty");
-        }
+        let core = parse_core_config(&values)?;
+        let auth_limits = parse_auth_limits(&values)?;
+        let observability = parse_observability_config(core.environment, &values)?;
+        let mfa = parse_mfa_settings(core.environment, &values)?;
 
         Ok(Self {
-            database_url,
-            database_pool,
-            auto_migrate,
-            port,
-            session_ttl_secs,
-            session_idle_timeout_secs,
-            persistent_session_ttl_secs,
-            persistent_session_idle_timeout_secs,
-            max_sessions_per_user,
-            login_max_failures,
-            login_ip_max_failures,
-            login_account_ip_max_failures,
-            login_failure_window_secs,
-            login_lockout_secs,
-            trusted_proxy_cidrs,
-            environment,
-            log_format,
-            service_name,
-            mfa_encryption_key,
-            webauthn_rp_id,
-            webauthn_rp_origin,
-            webauthn_rp_name,
-            allowed_origins,
+            database_url: core.database_url,
+            database_pool: core.database_pool,
+            auto_migrate: core.auto_migrate,
+            port: core.port,
+            session_ttl_secs: auth_limits.session_ttl_secs,
+            session_idle_timeout_secs: auth_limits.session_idle_timeout_secs,
+            persistent_session_ttl_secs: auth_limits.persistent_session_ttl_secs,
+            persistent_session_idle_timeout_secs: auth_limits.persistent_session_idle_timeout_secs,
+            max_sessions_per_user: auth_limits.max_sessions_per_user,
+            login_max_failures: auth_limits.login_max_failures,
+            login_ip_max_failures: auth_limits.login_ip_max_failures,
+            login_account_ip_max_failures: auth_limits.login_account_ip_max_failures,
+            login_failure_window_secs: auth_limits.login_failure_window_secs,
+            login_lockout_secs: auth_limits.login_lockout_secs,
+            trusted_proxy_cidrs: auth_limits.trusted_proxy_cidrs,
+            environment: core.environment,
+            log_format: observability.log_format,
+            service_name: observability.service_name,
+            mfa_encryption_key: mfa.mfa_encryption_key,
+            webauthn_rp_id: mfa.webauthn_rp_id,
+            webauthn_rp_origin: mfa.webauthn_rp_origin,
+            webauthn_rp_name: mfa.webauthn_rp_name,
+            allowed_origins: observability.allowed_origins,
         })
     }
 
@@ -335,6 +200,302 @@ impl AppConfig {
             .expose_headers([REQUEST_ID_HEADER])
             .allow_credentials(true)
     }
+}
+
+struct CoreConfig {
+    database_url: String,
+    database_pool: DatabasePoolConfig,
+    auto_migrate: bool,
+    port: u16,
+    environment: AppEnvironment,
+}
+
+struct SessionTimeouts {
+    session_ttl_secs: i64,
+    session_idle_timeout_secs: i64,
+    persistent_session_ttl_secs: i64,
+    persistent_session_idle_timeout_secs: i64,
+}
+
+struct LoginThrottleSettings {
+    login_max_failures: i32,
+    login_ip_max_failures: i32,
+    login_account_ip_max_failures: i32,
+    login_failure_window_secs: i64,
+    login_lockout_secs: i64,
+}
+
+struct AuthLimitsConfig {
+    session_ttl_secs: i64,
+    session_idle_timeout_secs: i64,
+    persistent_session_ttl_secs: i64,
+    persistent_session_idle_timeout_secs: i64,
+    max_sessions_per_user: i64,
+    login_max_failures: i32,
+    login_ip_max_failures: i32,
+    login_account_ip_max_failures: i32,
+    login_failure_window_secs: i64,
+    login_lockout_secs: i64,
+    trusted_proxy_cidrs: Vec<IpNet>,
+}
+
+struct ObservabilityConfig {
+    allowed_origins: Vec<HeaderValue>,
+    log_format: LogFormat,
+    service_name: String,
+}
+
+struct MfaSettingsConfig {
+    mfa_encryption_key: Vec<u8>,
+    webauthn_rp_id: String,
+    webauthn_rp_origin: String,
+    webauthn_rp_name: String,
+}
+
+fn parse_core_config(values: &ConfigValues) -> anyhow::Result<CoreConfig> {
+    let database_url = values.database_url.clone().context(
+        "DATABASE_URL is required; configure it in backend/.env or the process environment",
+    )?;
+    let environment = parse_environment(values.app_env.as_deref())?;
+    let database_pool = DatabasePoolConfig::from_values(DatabasePoolConfigValues {
+        max_connections: values.db_max_connections.clone(),
+        min_connections: values.db_min_connections.clone(),
+        acquire_timeout_secs: values.db_acquire_timeout_secs.clone(),
+        connect_timeout_secs: values.db_connect_timeout_secs.clone(),
+        idle_timeout_secs: values.db_idle_timeout_secs.clone(),
+        max_lifetime_secs: values.db_max_lifetime_secs.clone(),
+        statement_timeout_ms: values.db_statement_timeout_ms.clone(),
+    })?;
+    let auto_migrate = parse_bool(
+        "AUTO_MIGRATE",
+        values.auto_migrate.clone(),
+        environment != AppEnvironment::Production,
+    )?;
+    let port = parse_port(values.port.as_deref())?;
+    Ok(CoreConfig {
+        database_url,
+        database_pool,
+        auto_migrate,
+        port,
+        environment,
+    })
+}
+
+fn parse_environment(value: Option<&str>) -> anyhow::Result<AppEnvironment> {
+    match value.unwrap_or("development") {
+        "development" | "dev" => Ok(AppEnvironment::Development),
+        "test" => Ok(AppEnvironment::Test),
+        "production" | "prod" => Ok(AppEnvironment::Production),
+        other => bail!("APP_ENV must be development, test, or production; got {other:?}"),
+    }
+}
+
+fn parse_port(value: Option<&str>) -> anyhow::Result<u16> {
+    let port = value
+        .unwrap_or("8080")
+        .parse::<u16>()
+        .context("PORT must be an integer between 1 and 65535")?;
+    if port == 0 {
+        bail!("PORT must be an integer between 1 and 65535");
+    }
+    Ok(port)
+}
+
+fn parse_auth_limits(values: &ConfigValues) -> anyhow::Result<AuthLimitsConfig> {
+    let timeouts = parse_session_timeouts(values)?;
+    let throttle = parse_login_throttle(values)?;
+    let max_sessions_per_user = positive_i64(
+        "MAX_SESSIONS_PER_USER",
+        values.max_sessions_per_user.clone(),
+        10,
+    )?;
+    let trusted_proxy_cidrs = parse_trusted_proxy_cidrs(values.trusted_proxy_cidrs.clone())?;
+    Ok(AuthLimitsConfig {
+        session_ttl_secs: timeouts.session_ttl_secs,
+        session_idle_timeout_secs: timeouts.session_idle_timeout_secs,
+        persistent_session_ttl_secs: timeouts.persistent_session_ttl_secs,
+        persistent_session_idle_timeout_secs: timeouts.persistent_session_idle_timeout_secs,
+        max_sessions_per_user,
+        login_max_failures: throttle.login_max_failures,
+        login_ip_max_failures: throttle.login_ip_max_failures,
+        login_account_ip_max_failures: throttle.login_account_ip_max_failures,
+        login_failure_window_secs: throttle.login_failure_window_secs,
+        login_lockout_secs: throttle.login_lockout_secs,
+        trusted_proxy_cidrs,
+    })
+}
+
+fn parse_session_timeouts(values: &ConfigValues) -> anyhow::Result<SessionTimeouts> {
+    let session_ttl_secs =
+        positive_i64("SESSION_TTL_SECS", values.session_ttl_secs.clone(), 28_800)?;
+    let session_idle_timeout_secs = positive_i64(
+        "SESSION_IDLE_TIMEOUT_SECS",
+        values.session_idle_timeout_secs.clone(),
+        1_800,
+    )?;
+    let persistent_session_ttl_secs = positive_i64(
+        "PERSISTENT_SESSION_TTL_SECS",
+        values.persistent_session_ttl_secs.clone(),
+        2_592_000,
+    )?;
+    let persistent_session_idle_timeout_secs = positive_i64(
+        "PERSISTENT_SESSION_IDLE_TIMEOUT_SECS",
+        values.persistent_session_idle_timeout_secs.clone(),
+        604_800,
+    )?;
+    if session_idle_timeout_secs > session_ttl_secs {
+        bail!("SESSION_IDLE_TIMEOUT_SECS cannot exceed SESSION_TTL_SECS");
+    }
+    if persistent_session_idle_timeout_secs > persistent_session_ttl_secs {
+        bail!("PERSISTENT_SESSION_IDLE_TIMEOUT_SECS cannot exceed PERSISTENT_SESSION_TTL_SECS");
+    }
+    Ok(SessionTimeouts {
+        session_ttl_secs,
+        session_idle_timeout_secs,
+        persistent_session_ttl_secs,
+        persistent_session_idle_timeout_secs,
+    })
+}
+
+fn parse_login_throttle(values: &ConfigValues) -> anyhow::Result<LoginThrottleSettings> {
+    Ok(LoginThrottleSettings {
+        login_max_failures: positive_i32(
+            "LOGIN_MAX_FAILURES",
+            values.login_max_failures.clone(),
+            5,
+        )?,
+        login_ip_max_failures: positive_i32(
+            "LOGIN_IP_MAX_FAILURES",
+            values.login_ip_max_failures.clone(),
+            50,
+        )?,
+        login_account_ip_max_failures: positive_i32(
+            "LOGIN_ACCOUNT_IP_MAX_FAILURES",
+            values.login_account_ip_max_failures.clone(),
+            5,
+        )?,
+        login_failure_window_secs: positive_i64(
+            "LOGIN_FAILURE_WINDOW_SECS",
+            values.login_failure_window_secs.clone(),
+            900,
+        )?,
+        login_lockout_secs: positive_i64(
+            "LOGIN_LOCKOUT_SECS",
+            values.login_lockout_secs.clone(),
+            900,
+        )?,
+    })
+}
+
+fn parse_observability_config(
+    environment: AppEnvironment,
+    values: &ConfigValues,
+) -> anyhow::Result<ObservabilityConfig> {
+    let allowed_origins = parse_origins(values.cors_allowed_origins.clone())?;
+    if environment == AppEnvironment::Production && allowed_origins.is_empty() {
+        bail!("production requires CORS_ALLOWED_ORIGINS with at least one explicit origin");
+    }
+    let log_format = parse_log_format(environment, values.log_format.as_deref())?;
+    let service_name = parse_service_name(values.service_name.clone())?;
+    Ok(ObservabilityConfig {
+        allowed_origins,
+        log_format,
+        service_name,
+    })
+}
+
+fn parse_log_format(environment: AppEnvironment, value: Option<&str>) -> anyhow::Result<LogFormat> {
+    match value {
+        Some("pretty") => Ok(LogFormat::Pretty),
+        Some("json") => Ok(LogFormat::Json),
+        Some(other) => bail!("LOG_FORMAT must be pretty or json; got {other:?}"),
+        None if environment == AppEnvironment::Production => Ok(LogFormat::Json),
+        None => Ok(LogFormat::Pretty),
+    }
+}
+
+fn parse_service_name(value: Option<String>) -> anyhow::Result<String> {
+    let service_name = value.unwrap_or_else(default_service_name);
+    if !is_valid_service_name(&service_name) {
+        bail!("SERVICE_NAME must be 1-64 ASCII letters, digits, '.', '_' or '-'");
+    }
+    Ok(service_name)
+}
+
+fn default_service_name() -> String {
+    "arc-admin-backend".to_string()
+}
+
+fn is_valid_service_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+fn parse_mfa_settings(
+    environment: AppEnvironment,
+    values: &ConfigValues,
+) -> anyhow::Result<MfaSettingsConfig> {
+    let mfa_encryption_key =
+        parse_mfa_encryption_key(environment, values.mfa_encryption_key.clone())?;
+    let (webauthn_rp_id, webauthn_rp_origin, webauthn_rp_name) = parse_webauthn_settings(
+        values.webauthn_rp_id.clone(),
+        values.webauthn_rp_origin.clone(),
+        values.webauthn_rp_name.clone(),
+    )?;
+    Ok(MfaSettingsConfig {
+        mfa_encryption_key,
+        webauthn_rp_id,
+        webauthn_rp_origin,
+        webauthn_rp_name,
+    })
+}
+
+fn parse_mfa_encryption_key(
+    environment: AppEnvironment,
+    value: Option<String>,
+) -> anyhow::Result<Vec<u8>> {
+    let key = match value.filter(|raw| !raw.is_empty()) {
+        Some(raw) => STANDARD
+            .decode(raw)
+            .context("MFA_ENCRYPTION_KEY must be base64 encoded")?,
+        None if environment == AppEnvironment::Production => {
+            bail!("production requires MFA_ENCRYPTION_KEY from the secret manager")
+        }
+        None => Sha256::digest(b"arc-admin-development-only-mfa-key").to_vec(),
+    };
+    if key.len() != 32 {
+        bail!("MFA_ENCRYPTION_KEY must decode to exactly 32 bytes");
+    }
+    Ok(key)
+}
+
+fn parse_webauthn_settings(
+    rp_id: Option<String>,
+    rp_origin: Option<String>,
+    rp_name: Option<String>,
+) -> anyhow::Result<(String, String, String)> {
+    let rp_id = rp_id.unwrap_or_else(default_rp_id);
+    let rp_origin = rp_origin.unwrap_or_else(default_rp_origin);
+    let rp_name = rp_name.unwrap_or_else(default_rp_name);
+    if rp_id.is_empty() || rp_origin.is_empty() || rp_name.is_empty() {
+        bail!("WEBAUTHN_RP_ID, WEBAUTHN_RP_ORIGIN and WEBAUTHN_RP_NAME must not be empty");
+    }
+    Ok((rp_id, rp_origin, rp_name))
+}
+
+fn default_rp_id() -> String {
+    "localhost".to_string()
+}
+
+fn default_rp_origin() -> String {
+    "http://localhost:4200".to_string()
+}
+
+fn default_rp_name() -> String {
+    "Arc Admin".to_string()
 }
 
 fn positive_i64(name: &str, value: Option<String>, default: i64) -> anyhow::Result<i64> {
@@ -495,5 +656,63 @@ mod tests {
         .err()
         .expect("invalid trusted proxy CIDR must fail");
         assert!(error.to_string().contains("trusted proxy CIDR"));
+    }
+
+    #[test]
+    fn environment_and_bootstrap_log_format_helpers_cover_all_variants() {
+        assert_eq!(AppEnvironment::Development.as_str(), "development");
+        assert_eq!(AppEnvironment::Test.as_str(), "test");
+        assert_eq!(AppEnvironment::Production.as_str(), "production");
+
+        assert_eq!(
+            LogFormat::resolve_bootstrap(Some("json"), None),
+            LogFormat::Json
+        );
+        assert_eq!(
+            LogFormat::resolve_bootstrap(Some("pretty"), Some("production")),
+            LogFormat::Pretty
+        );
+        assert_eq!(
+            LogFormat::resolve_bootstrap(None, Some("production")),
+            LogFormat::Json
+        );
+        assert_eq!(
+            LogFormat::resolve_bootstrap(None, Some("prod")),
+            LogFormat::Json
+        );
+        assert_eq!(
+            LogFormat::resolve_bootstrap(None, Some("development")),
+            LogFormat::Pretty
+        );
+        let _ = LogFormat::bootstrap_from_env();
+    }
+
+    #[test]
+    fn validates_port_environment_log_format_service_name_mfa_and_webauthn() {
+        assert!(parse_environment(Some("dev")).is_ok());
+        assert!(parse_environment(Some("invalid")).is_err());
+        assert!(parse_port(Some("0")).is_err());
+        assert!(parse_port(Some("not-a-port")).is_err());
+        assert!(parse_log_format(AppEnvironment::Development, Some("pretty")).is_ok());
+        assert!(parse_log_format(AppEnvironment::Development, Some("json")).is_ok());
+        assert!(parse_log_format(AppEnvironment::Development, Some("xml")).is_err());
+        assert!(parse_service_name(Some(String::new())).is_err());
+        assert!(parse_service_name(Some("bad name".to_string())).is_err());
+        assert!(parse_mfa_encryption_key(AppEnvironment::Production, None).is_err());
+        assert!(parse_mfa_encryption_key(
+            AppEnvironment::Development,
+            Some(STANDARD.encode([1_u8; 16]))
+        )
+        .is_err());
+        assert!(parse_webauthn_settings(Some(String::new()), None, None).is_err());
+        assert!(parse_origins(Some("*".to_string())).is_err());
+        assert!(parse_bool("AUTO_MIGRATE", Some("maybe".to_string()), true).is_err());
+        assert!(AppConfig::from_values(ConfigValues {
+            database_url: Some("postgres://localhost/test".to_string()),
+            persistent_session_ttl_secs: Some("60".to_string()),
+            persistent_session_idle_timeout_secs: Some("61".to_string()),
+            ..ConfigValues::default()
+        })
+        .is_err());
     }
 }

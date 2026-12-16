@@ -53,24 +53,50 @@ pub async fn list(
     })
 }
 
+fn invalid_cursor() -> ApiError {
+    ApiError::validation("cursor 格式无效")
+}
+
 fn parse_cursor(cursor: &str) -> Result<(chrono::DateTime<chrono::Utc>, i64), ApiError> {
-    let (timestamp, id) = cursor
-        .split_once('.')
-        .ok_or_else(|| ApiError::validation("cursor 格式无效"))?;
-    let timestamp = timestamp
-        .parse::<i64>()
-        .map_err(|_| ApiError::validation("cursor 格式无效"))?;
-    let id = id
-        .parse::<i64>()
-        .map_err(|_| ApiError::validation("cursor 格式无效"))?;
-    let created_at = chrono::DateTime::from_timestamp_micros(timestamp)
-        .ok_or_else(|| ApiError::validation("cursor 格式无效"))?;
+    let (timestamp, id) = cursor.split_once('.').ok_or_else(invalid_cursor)?;
+    let timestamp = timestamp.parse::<i64>().map_err(|_| invalid_cursor())?;
+    let id = id.parse::<i64>().map_err(|_| invalid_cursor())?;
+    let created_at =
+        chrono::DateTime::from_timestamp_micros(timestamp).ok_or_else(invalid_cursor)?;
     if id <= 0 {
-        return Err(ApiError::validation("cursor 格式无效"));
+        return Err(invalid_cursor());
     }
     Ok((created_at, id))
 }
 
 fn encode_cursor(row: &crate::models::AuditLogRow) -> String {
     format!("{}.{}", row.created_at.timestamp_micros(), row.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_valid_and_rejects_invalid_cursors() {
+        let now = chrono::DateTime::from_timestamp_micros(1_700_000_000_123_456).expect("ts");
+        let encoded = format!("{}.42", now.timestamp_micros());
+        let (parsed_ts, parsed_id) = parse_cursor(&encoded).expect("valid cursor");
+        assert_eq!(parsed_ts, now);
+        assert_eq!(parsed_id, 42);
+
+        for invalid in [
+            "missing-dot",
+            "not-a-number.10",
+            "1700000000.not-a-number",
+            "1700000000.0",
+            "1700000000.-5",
+            "9223372036854775807.1",
+        ] {
+            assert!(
+                parse_cursor(invalid).is_err(),
+                "cursor {invalid:?} should be rejected"
+            );
+        }
+    }
 }

@@ -74,42 +74,9 @@ pub async fn login(
 ) -> Result<LoginOutcome, ApiError> {
     let username = req.username.trim();
     let throttle_keys = LoginThrottleKeys::new(username, client_ip);
-    if let Some(locked_until) = locked_until(pool, &throttle_keys).await? {
-        let retry_after = (locked_until - Utc::now()).num_seconds().max(1) as u64;
-        return Err(ApiError::rate_limited(retry_after));
-    }
-
-    let row = repositories::users::find_by_username(pool, username)
-        .await
-        .map_err(db_error)?;
-    let password_hash = row
-        .as_ref()
-        .map(|user| user.password_hash.as_str())
-        .unwrap_or(DUMMY_PASSWORD_HASH);
-    let password_valid = if req.password.chars().count() <= MAX_PASSWORD_LENGTH {
-        verify_login_password(&req.password, password_hash).await?
-    } else {
-        false
-    };
-    let authenticated = row
-        .as_ref()
-        .is_some_and(|user| user.status == "active" && password_valid);
-    if !authenticated {
-        let locked_until = record_failed_login(
-            pool,
-            config,
-            &throttle_keys,
-            row.as_ref().map(|user| user.id),
-        )
-        .await?;
-        if let Some(locked_until) = locked_until {
-            let retry_after = (locked_until - Utc::now()).num_seconds().max(1) as u64;
-            return Err(ApiError::rate_limited(retry_after));
-        }
-        return Err(ApiError::unauthorized());
-    }
-    let row = row.expect("authenticated login always has a user row");
-
+    ensure_login_not_locked(pool, &throttle_keys).await?;
+    let row =
+        authenticate_credentials(pool, config, &throttle_keys, username, &req.password).await?;
     if let Some(response) = crate::services::mfa::begin_login(
         pool,
         mfa,
@@ -125,10 +92,72 @@ pub async fn login(
     {
         return Ok(LoginOutcome::MfaRequired(response));
     }
-
     Ok(LoginOutcome::Authenticated(
         create_login_session(pool, config, req.remember, throttle_keys, row).await?,
     ))
+}
+
+async fn ensure_login_not_locked(
+    pool: &PgPool,
+    throttle_keys: &LoginThrottleKeys,
+) -> Result<(), ApiError> {
+    if let Some(locked_until) = locked_until(pool, throttle_keys).await? {
+        return Err(rate_limited_until(locked_until));
+    }
+    Ok(())
+}
+
+fn rate_limited_until(locked_until: chrono::DateTime<Utc>) -> ApiError {
+    let retry_after = (locked_until - Utc::now()).num_seconds().max(1) as u64;
+    ApiError::rate_limited(retry_after)
+}
+
+async fn authenticate_credentials(
+    pool: &PgPool,
+    config: &AuthSessionConfig,
+    throttle_keys: &LoginThrottleKeys,
+    username: &str,
+    password: &str,
+) -> Result<UserRow, ApiError> {
+    let row = repositories::users::find_by_username(pool, username)
+        .await
+        .map_err(db_error)?;
+    let password_valid = verify_bounded_login_password(password, row.as_ref()).await?;
+    if let Some(user) = row.filter(|user| user.status == "active" && password_valid) {
+        return Ok(user);
+    }
+    reject_failed_login(pool, config, throttle_keys, username).await
+}
+
+async fn verify_bounded_login_password(
+    password: &str,
+    row: Option<&UserRow>,
+) -> Result<bool, ApiError> {
+    let password_hash = row
+        .map(|user| user.password_hash.as_str())
+        .unwrap_or(DUMMY_PASSWORD_HASH);
+    if password.chars().count() <= MAX_PASSWORD_LENGTH {
+        verify_login_password(password, password_hash).await
+    } else {
+        Ok(false)
+    }
+}
+
+async fn reject_failed_login(
+    pool: &PgPool,
+    config: &AuthSessionConfig,
+    throttle_keys: &LoginThrottleKeys,
+    username: &str,
+) -> Result<UserRow, ApiError> {
+    let user_id = repositories::users::find_by_username(pool, username)
+        .await
+        .map_err(db_error)?
+        .map(|user| user.id);
+    let locked_until = record_failed_login(pool, config, throttle_keys, user_id).await?;
+    if let Some(locked_until) = locked_until {
+        return Err(rate_limited_until(locked_until));
+    }
+    Err(ApiError::unauthorized())
 }
 
 pub(crate) async fn create_login_session(
@@ -138,27 +167,10 @@ pub(crate) async fn create_login_session(
     throttle_keys: LoginThrottleKeys,
     row: UserRow,
 ) -> Result<LoginSessionOutcome, ApiError> {
-    let (ttl_secs, idle_timeout_secs) = if persistent {
-        (
-            config.persistent_session_ttl_secs,
-            config.persistent_session_idle_timeout_secs,
-        )
-    } else {
-        (config.session_ttl_secs, config.session_idle_timeout_secs)
-    };
+    let (ttl_secs, idle_timeout_secs) = session_durations(config, persistent);
     let expires_at = Utc::now() + Duration::seconds(ttl_secs);
     let session_token = auth::random_token();
     let csrf_token = auth::random_token();
-    let mut transaction = pool.begin().await.map_err(db_error)?;
-    repositories::users::update_last_login(&mut transaction, row.id)
-        .await
-        .map_err(db_error)?;
-    repositories::auth_sessions::clear_login_failures(&mut transaction, &throttle_keys.account)
-        .await
-        .map_err(db_error)?;
-    repositories::auth_sessions::clear_login_failures(&mut transaction, &throttle_keys.account_ip)
-        .await
-        .map_err(db_error)?;
     let session = repositories::auth_sessions::NewSession {
         user_id: row.id,
         session_token_hash: auth::token_hash(&session_token),
@@ -168,48 +180,132 @@ pub(crate) async fn create_login_session(
         persistent,
         expires_at,
     };
-    let session_id = repositories::auth_sessions::create(&mut transaction, &session)
+    persist_login_session(pool, config, &throttle_keys, &session).await?;
+    let roles = repositories::users::role_names_by_user(pool, row.id)
+        .await
+        .map_err(db_error)?;
+    Ok(build_login_session_outcome(
+        row,
+        roles,
+        session_token,
+        csrf_token,
+        persistent,
+        ttl_secs,
+        expires_at,
+    ))
+}
+
+fn session_durations(config: &AuthSessionConfig, persistent: bool) -> (i64, i64) {
+    if persistent {
+        (
+            config.persistent_session_ttl_secs,
+            config.persistent_session_idle_timeout_secs,
+        )
+    } else {
+        (config.session_ttl_secs, config.session_idle_timeout_secs)
+    }
+}
+
+async fn persist_login_session(
+    pool: &PgPool,
+    config: &AuthSessionConfig,
+    throttle_keys: &LoginThrottleKeys,
+    session: &repositories::auth_sessions::NewSession,
+) -> Result<(), ApiError> {
+    let mut transaction = pool.begin().await.map_err(db_error)?;
+    update_login_state(&mut transaction, session.user_id, throttle_keys).await?;
+    let (session_id, revoked_sessions) =
+        insert_and_limit_session(&mut transaction, config, session).await?;
+    prune_and_audit_login(
+        &mut transaction,
+        session,
+        session_id,
+        revoked_sessions,
+        &throttle_keys.source_ip[..12],
+    )
+    .await?;
+    transaction.commit().await.map_err(db_error)
+}
+
+async fn update_login_state(
+    transaction: &mut PgConnection,
+    user_id: i64,
+    throttle_keys: &LoginThrottleKeys,
+) -> Result<(), ApiError> {
+    repositories::users::update_last_login(&mut *transaction, user_id)
+        .await
+        .map_err(db_error)?;
+    repositories::auth_sessions::clear_login_failures(&mut *transaction, &throttle_keys.account)
+        .await
+        .map_err(db_error)?;
+    repositories::auth_sessions::clear_login_failures(&mut *transaction, &throttle_keys.account_ip)
+        .await
+        .map_err(db_error)
+}
+
+async fn insert_and_limit_session(
+    transaction: &mut PgConnection,
+    config: &AuthSessionConfig,
+    session: &repositories::auth_sessions::NewSession,
+) -> Result<(i64, u64), ApiError> {
+    let session_id = repositories::auth_sessions::create(&mut *transaction, session)
         .await
         .map_err(db_error)?;
     let revoked_sessions = repositories::auth_sessions::enforce_user_limit(
-        &mut transaction,
-        row.id,
+        &mut *transaction,
+        session.user_id,
         config.max_sessions_per_user,
     )
     .await
     .map_err(db_error)?;
     record_session_revocation(
-        &mut transaction,
-        Some(row.id),
-        row.id,
+        &mut *transaction,
+        Some(session.user_id),
+        session.user_id,
         "session_limit",
         revoked_sessions,
     )
     .await?;
-    repositories::auth_sessions::prune(&mut transaction)
+    Ok((session_id, revoked_sessions))
+}
+
+async fn prune_and_audit_login(
+    transaction: &mut PgConnection,
+    session: &repositories::auth_sessions::NewSession,
+    session_id: i64,
+    revoked_sessions: u64,
+    source_ip_fingerprint: &str,
+) -> Result<(), ApiError> {
+    repositories::auth_sessions::prune(&mut *transaction)
         .await
         .map_err(db_error)?;
     repositories::audit_logs::record(
-        &mut transaction,
-        Some(row.id),
+        &mut *transaction,
+        Some(session.user_id),
         "auth.login.success",
         "auth_session",
         Some(session_id),
         json!({
-            "persistent": persistent,
-            "expiresAt": expires_at,
+            "persistent": session.persistent,
+            "expiresAt": session.expires_at,
             "revokedBySessionLimit": revoked_sessions,
-            "sourceIpFingerprint": &throttle_keys.source_ip[..12],
+            "sourceIpFingerprint": source_ip_fingerprint,
         }),
     )
     .await
-    .map_err(db_error)?;
-    transaction.commit().await.map_err(db_error)?;
+    .map_err(db_error)
+}
 
-    let roles = repositories::users::role_names_by_user(pool, row.id)
-        .await
-        .map_err(db_error)?;
-    Ok(LoginSessionOutcome {
+fn build_login_session_outcome(
+    row: UserRow,
+    roles: Vec<String>,
+    session_token: String,
+    csrf_token: String,
+    persistent: bool,
+    ttl_secs: i64,
+    expires_at: chrono::DateTime<Utc>,
+) -> LoginSessionOutcome {
+    LoginSessionOutcome {
         response: LoginResponse {
             status: LoginStatusSchema::Authenticated,
             expires_at: Some(expires_at),
@@ -225,7 +321,7 @@ pub(crate) async fn create_login_session(
         csrf_token,
         persistent,
         ttl_secs,
-    })
+    }
 }
 
 async fn record_failed_login(
@@ -372,6 +468,13 @@ pub async fn change_password(
     user_id: i64,
     req: &ChangePasswordRequest,
 ) -> Result<(), ApiError> {
+    validate_password_change(req)?;
+    verify_current_password(pool, user_id, &req.current_password).await?;
+    let password_hash = hash_password_async(&req.new_password).await?;
+    persist_password_change(pool, user_id, &password_hash).await
+}
+
+fn validate_password_change(req: &ChangePasswordRequest) -> Result<(), ApiError> {
     if req.current_password.is_empty() {
         return Err(ApiError::validation("当前密码不能为空"));
     }
@@ -379,27 +482,20 @@ pub async fn change_password(
     if req.current_password == req.new_password {
         return Err(ApiError::validation("新密码不能与当前密码相同"));
     }
+    Ok(())
+}
 
-    verify_current_password(pool, user_id, &req.current_password).await?;
-
-    let password_hash = hash_password_async(&req.new_password).await?;
+async fn persist_password_change(
+    pool: &PgPool,
+    user_id: i64,
+    password_hash: &str,
+) -> Result<(), ApiError> {
     let mut transaction = pool.begin().await.map_err(db_error)?;
-    repositories::users::update_password(&mut transaction, user_id, &password_hash)
+    repositories::users::update_password(&mut transaction, user_id, password_hash)
         .await
         .map_err(db_error)?
         .ok_or_else(ApiError::unauthorized)?;
-    let revoked_sessions =
-        repositories::auth_sessions::revoke_all_for_user(&mut transaction, user_id)
-            .await
-            .map_err(db_error)?;
-    record_session_revocation(
-        &mut transaction,
-        Some(user_id),
-        user_id,
-        "password_change",
-        revoked_sessions,
-    )
-    .await?;
+    let revoked_sessions = revoke_and_record_password_change(&mut transaction, user_id).await?;
     repositories::audit_logs::record(
         &mut transaction,
         Some(user_id),
@@ -413,8 +509,26 @@ pub async fn change_password(
     )
     .await
     .map_err(db_error)?;
-    transaction.commit().await.map_err(db_error)?;
-    Ok(())
+    transaction.commit().await.map_err(db_error)
+}
+
+async fn revoke_and_record_password_change(
+    transaction: &mut PgConnection,
+    user_id: i64,
+) -> Result<u64, ApiError> {
+    let revoked_sessions =
+        repositories::auth_sessions::revoke_all_for_user(&mut *transaction, user_id)
+            .await
+            .map_err(db_error)?;
+    record_session_revocation(
+        &mut *transaction,
+        Some(user_id),
+        user_id,
+        "password_change",
+        revoked_sessions,
+    )
+    .await?;
+    Ok(revoked_sessions)
 }
 
 pub async fn verify_current_password(
@@ -441,6 +555,13 @@ pub async fn permission_codes(pool: &PgPool, user_id: i64) -> Result<PermissionC
     Ok(PermissionCodes { codes })
 }
 
+struct BootstrapPrerequisites {
+    role_id: i64,
+    existing: Option<UserRow>,
+    organization_id: i64,
+    department_id: Option<i64>,
+}
+
 pub async fn bootstrap_super_admin(
     pool: &PgPool,
     username: &str,
@@ -448,16 +569,23 @@ pub async fn bootstrap_super_admin(
     display_name: &str,
     email: Option<String>,
 ) -> Result<UserResponse, ApiError> {
-    let username = username.trim();
-    if !(3..=64).contains(&username.len())
-        || !username.chars().all(|character| {
-            character.is_ascii_alphanumeric() || character == '_' || character == '-'
-        })
-    {
-        return Err(ApiError::validation(
-            "管理员用户名需为 3-64 位字母、数字、下划线或连字符",
-        ));
-    }
+    let (username, display_name) = validate_bootstrap_inputs(username, password, display_name)?;
+    let prereqs = load_bootstrap_prerequisites(pool, username).await?;
+    let password_hash = hash_password_async(password).await?;
+    let row = persist_bootstrap_admin(pool, prereqs, username, password_hash, display_name, email)
+        .await?;
+    let roles = repositories::users::role_names_by_user(pool, row.id)
+        .await
+        .map_err(db_error)?;
+    Ok(user_response(row, roles))
+}
+
+fn validate_bootstrap_inputs<'a>(
+    username: &'a str,
+    password: &str,
+    display_name: &'a str,
+) -> Result<(&'a str, &'a str), ApiError> {
+    let username = validate_bootstrap_username(username)?;
     validate_password(password)?;
     if password.chars().count() < BOOTSTRAP_PASSWORD_LENGTH {
         return Err(ApiError::validation("引导管理员密码不能少于 16 位"));
@@ -466,29 +594,98 @@ pub async fn bootstrap_super_admin(
     if display_name.is_empty() || display_name.len() > 128 {
         return Err(ApiError::validation("显示名称长度需在 1-128 个字符之间"));
     }
+    Ok((username, display_name))
+}
 
+fn validate_bootstrap_username(username: &str) -> Result<&str, ApiError> {
+    let username = username.trim();
+    let valid = (3..=64).contains(&username.len())
+        && username.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '_' || character == '-'
+        });
+    if !valid {
+        return Err(ApiError::validation(
+            "管理员用户名需为 3-64 位字母、数字、下划线或连字符",
+        ));
+    }
+    Ok(username)
+}
+
+async fn load_bootstrap_prerequisites(
+    pool: &PgPool,
+    username: &str,
+) -> Result<BootstrapPrerequisites, ApiError> {
     let role_id = repositories::roles::id_by_code(pool, "super_admin")
         .await
         .map_err(db_error)?
-        .ok_or_else(|| ApiError::internal("缺少内置超级管理员角色"))?;
+        .ok_or_else(missing_super_admin_role)?;
     let existing = repositories::users::find_by_username(pool, username)
         .await
         .map_err(db_error)?;
     let (organization_id, department_id) = repositories::organizations::default_assignment(pool)
         .await
         .map_err(db_error)?;
-    let password_hash = hash_password_async(password).await?;
+    Ok(BootstrapPrerequisites {
+        role_id,
+        existing,
+        organization_id,
+        department_id,
+    })
+}
+
+fn missing_super_admin_role() -> ApiError {
+    ApiError::internal("缺少内置超级管理员角色")
+}
+
+async fn persist_bootstrap_admin(
+    pool: &PgPool,
+    prereqs: BootstrapPrerequisites,
+    username: &str,
+    password_hash: String,
+    display_name: &str,
+    email: Option<String>,
+) -> Result<UserRow, ApiError> {
     let mut transaction = pool.begin().await.map_err(db_error)?;
-    let row = if let Some(existing) = existing {
+    let row = upsert_bootstrap_user(
+        &mut transaction,
+        prereqs.existing,
+        username,
+        password_hash,
+        display_name,
+        email,
+        prereqs.organization_id,
+        prereqs.department_id,
+    )
+    .await?;
+    finalize_bootstrap_user(&mut transaction, row.id, username, prereqs.role_id).await?;
+    transaction.commit().await.map_err(db_error)?;
+    Ok(row)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "bootstrap user creation inputs map directly to DB columns"
+)]
+async fn upsert_bootstrap_user(
+    transaction: &mut PgConnection,
+    existing: Option<UserRow>,
+    username: &str,
+    password_hash: String,
+    display_name: &str,
+    email: Option<String>,
+    organization_id: i64,
+    department_id: Option<i64>,
+) -> Result<UserRow, ApiError> {
+    if let Some(existing) = existing {
         repositories::users::activate_bootstrap_account(
-            &mut transaction,
+            transaction,
             existing.id,
             &password_hash,
             display_name,
             email,
         )
         .await
-        .map_err(db_error)?
+        .map_err(db_error)
     } else {
         let user = repositories::users::NewUser {
             username: username.to_string(),
@@ -499,40 +696,43 @@ pub async fn bootstrap_super_admin(
             organization_id,
             department_id,
         };
-        repositories::users::create(&mut transaction, &user)
+        repositories::users::create(transaction, &user)
             .await
-            .map_err(db_error)?
-    };
-    repositories::users::assign_roles(&mut transaction, row.id, &[role_id])
+            .map_err(db_error)
+    }
+}
+
+async fn finalize_bootstrap_user(
+    transaction: &mut PgConnection,
+    user_id: i64,
+    username: &str,
+    role_id: i64,
+) -> Result<(), ApiError> {
+    repositories::users::assign_roles(&mut *transaction, user_id, &[role_id])
         .await
         .map_err(db_error)?;
     let revoked_sessions =
-        repositories::auth_sessions::revoke_all_for_user(&mut transaction, row.id)
+        repositories::auth_sessions::revoke_all_for_user(&mut *transaction, user_id)
             .await
             .map_err(db_error)?;
     record_session_revocation(
-        &mut transaction,
+        &mut *transaction,
         None,
-        row.id,
+        user_id,
         "bootstrap_reactivation",
         revoked_sessions,
     )
     .await?;
     repositories::audit_logs::record(
-        &mut transaction,
+        &mut *transaction,
         None,
         "user.bootstrap_super_admin",
         "user",
-        Some(row.id),
+        Some(user_id),
         json!({ "username": username, "roleId": role_id }),
     )
     .await
-    .map_err(db_error)?;
-    transaction.commit().await.map_err(db_error)?;
-    let roles = repositories::users::role_names_by_user(pool, row.id)
-        .await
-        .map_err(db_error)?;
-    Ok(user_response(row, roles))
+    .map_err(db_error)
 }
 
 pub fn validate_password(password: &str) -> Result<(), ApiError> {
@@ -612,4 +812,51 @@ where
     })
     .await
     .map_err(|error| ApiError::internal(format!("Argon2 worker failed: {error}")))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn runtime_secret(len: usize) -> String {
+        let mut raw = String::new();
+        while raw.len() < len {
+            raw.push_str(&uuid::Uuid::new_v4().simple().to_string());
+        }
+        raw.chars().take(len).collect()
+    }
+
+    #[test]
+    fn validates_bootstrap_and_password_change_inputs() {
+        let strong = runtime_secret(18);
+        let short = runtime_secret(12);
+        let current = runtime_secret(16);
+        let replacement = runtime_secret(18);
+
+        assert_eq!(
+            validate_bootstrap_inputs(" admin_1 ", &strong, " 管理员 ")
+                .expect("valid bootstrap inputs"),
+            ("admin_1", "管理员")
+        );
+        assert!(validate_bootstrap_inputs("ab", &strong, "管理员").is_err());
+        assert!(validate_bootstrap_inputs("admin!", &strong, "管理员").is_err());
+        assert!(validate_bootstrap_inputs("admin", &short, "管理员").is_err());
+        assert!(validate_bootstrap_inputs("admin", &strong, "   ").is_err());
+
+        assert!(validate_password_change(&ChangePasswordRequest {
+            current_password: String::new(),
+            new_password: replacement.clone(),
+        })
+        .is_err());
+        assert!(validate_password_change(&ChangePasswordRequest {
+            current_password: current.clone(),
+            new_password: current.clone(),
+        })
+        .is_err());
+        assert!(validate_password_change(&ChangePasswordRequest {
+            current_password: current,
+            new_password: replacement,
+        })
+        .is_ok());
+    }
 }

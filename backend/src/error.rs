@@ -61,31 +61,22 @@ impl ApiError {
     }
 }
 
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        let status = match &self {
-            Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::Forbidden(_) => StatusCode::FORBIDDEN,
-            Self::NotFound(_) => StatusCode::NOT_FOUND,
-            Self::Conflict(_) => StatusCode::CONFLICT,
-            Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::CsrfInvalid => StatusCode::FORBIDDEN,
-            Self::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
-            Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
-        };
-        let code = match &self {
-            Self::Unauthorized => "UNAUTHORIZED",
-            Self::Forbidden(_) => "FORBIDDEN",
-            Self::NotFound(_) => "NOT_FOUND",
-            Self::Conflict(_) => "CONFLICT",
-            Self::Validation(_) => "VALIDATION_ERROR",
-            Self::CsrfInvalid => "CSRF_INVALID",
-            Self::RateLimited { .. } => "RATE_LIMITED",
-            Self::Internal(_) => "INTERNAL_ERROR",
-        };
-        let trace_id =
-            crate::telemetry::current_trace_id().unwrap_or_else(|| "unavailable".to_string());
-        let message = match &self {
+impl ApiError {
+    fn status_and_code(&self) -> (StatusCode, &'static str) {
+        match self {
+            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
+            Self::Forbidden(_) => (StatusCode::FORBIDDEN, "FORBIDDEN"),
+            Self::NotFound(_) => (StatusCode::NOT_FOUND, "NOT_FOUND"),
+            Self::Conflict(_) => (StatusCode::CONFLICT, "CONFLICT"),
+            Self::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION_ERROR"),
+            Self::CsrfInvalid => (StatusCode::FORBIDDEN, "CSRF_INVALID"),
+            Self::RateLimited { .. } => (StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED"),
+            Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"),
+        }
+    }
+
+    fn client_message(&self, code: &'static str, trace_id: &str) -> String {
+        match self {
             Self::Internal(error) => {
                 tracing::error!(
                     event = "api.error",
@@ -97,16 +88,32 @@ impl IntoResponse for ApiError {
                 "服务器内部错误".to_string()
             }
             other => other.to_string(),
-        };
-        let mut response = error_response(status, code, message, trace_id);
-        if let Self::RateLimited { retry_after_secs } = self {
-            if let Ok(value) = retry_after_secs.to_string().parse() {
-                response
-                    .headers_mut()
-                    .insert(axum::http::header::RETRY_AFTER, value);
-            }
         }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, code) = self.status_and_code();
+        let trace_id = crate::telemetry::current_trace_id().unwrap_or_else(unavailable_trace_id);
+        let message = self.client_message(code, &trace_id);
+        let mut response = error_response(status, code, message, trace_id);
+        attach_retry_after(&mut response, &self);
         response
+    }
+}
+
+fn unavailable_trace_id() -> String {
+    "unavailable".to_string()
+}
+
+fn attach_retry_after(response: &mut Response, error: &ApiError) {
+    if let ApiError::RateLimited { retry_after_secs } = error {
+        if let Ok(value) = retry_after_secs.to_string().parse() {
+            response
+                .headers_mut()
+                .insert(axum::http::header::RETRY_AFTER, value);
+        }
     }
 }
 
@@ -183,5 +190,131 @@ mod tests {
         assert!(body.contains("服务器内部错误"));
         assert!(body.contains("\"traceId\":\"unavailable\""));
         assert!(!body.contains("database password leaked"));
+    }
+
+    #[tokio::test]
+    async fn maps_all_api_error_variants_to_expected_status_codes() {
+        let cases = [
+            (
+                ApiError::unauthorized(),
+                StatusCode::UNAUTHORIZED,
+                "UNAUTHORIZED",
+            ),
+            (
+                ApiError::forbidden("no"),
+                StatusCode::FORBIDDEN,
+                "FORBIDDEN",
+            ),
+            (
+                ApiError::not_found("missing"),
+                StatusCode::NOT_FOUND,
+                "NOT_FOUND",
+            ),
+            (ApiError::conflict("dup"), StatusCode::CONFLICT, "CONFLICT"),
+            (
+                ApiError::validation("bad"),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "VALIDATION_ERROR",
+            ),
+            (
+                ApiError::csrf_invalid(),
+                StatusCode::FORBIDDEN,
+                "CSRF_INVALID",
+            ),
+            (
+                ApiError::rate_limited(42),
+                StatusCode::TOO_MANY_REQUESTS,
+                "RATE_LIMITED",
+            ),
+            (
+                ApiError::internal("secret"),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "INTERNAL_ERROR",
+            ),
+        ];
+
+        for (error, expected_status, expected_code) in cases {
+            let response = error.into_response();
+            assert_eq!(response.status(), expected_status);
+            if expected_status == StatusCode::TOO_MANY_REQUESTS {
+                assert_eq!(response.headers()[axum::http::header::RETRY_AFTER], "42");
+            }
+            let bytes = response
+                .into_body()
+                .collect()
+                .await
+                .expect("collect response")
+                .to_bytes();
+            let parsed: serde_json::Value =
+                serde_json::from_slice(&bytes).expect("json error body");
+            assert_eq!(parsed["error"]["code"], expected_code);
+        }
+    }
+
+    #[derive(Debug)]
+    struct FakeDbError {
+        kind: FakeDbErrorKind,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum FakeDbErrorKind {
+        Unique,
+        ForeignKey,
+        Other,
+    }
+
+    impl std::fmt::Display for FakeDbError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "fake db error")
+        }
+    }
+
+    impl std::error::Error for FakeDbError {}
+
+    impl sqlx::error::DatabaseError for FakeDbError {
+        fn message(&self) -> &str {
+            "fake db error"
+        }
+
+        fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+
+        fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+
+        fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+            self
+        }
+
+        fn kind(&self) -> sqlx::error::ErrorKind {
+            match self.kind {
+                FakeDbErrorKind::Unique => sqlx::error::ErrorKind::UniqueViolation,
+                FakeDbErrorKind::ForeignKey => sqlx::error::ErrorKind::ForeignKeyViolation,
+                FakeDbErrorKind::Other => sqlx::error::ErrorKind::Other,
+            }
+        }
+    }
+
+    #[test]
+    fn db_error_maps_unique_foreign_key_and_other_errors() {
+        let unique = db_error(sqlx::Error::Database(Box::new(FakeDbError {
+            kind: FakeDbErrorKind::Unique,
+        })));
+        assert!(matches!(unique, ApiError::Conflict(_)));
+
+        let fk = db_error(sqlx::Error::Database(Box::new(FakeDbError {
+            kind: FakeDbErrorKind::ForeignKey,
+        })));
+        assert!(matches!(fk, ApiError::Validation(_)));
+
+        let other_db = db_error(sqlx::Error::Database(Box::new(FakeDbError {
+            kind: FakeDbErrorKind::Other,
+        })));
+        assert!(matches!(other_db, ApiError::Internal(_)));
+
+        let non_db = db_error(sqlx::Error::RowNotFound);
+        assert!(matches!(non_db, ApiError::Internal(_)));
     }
 }

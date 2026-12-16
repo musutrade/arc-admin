@@ -101,6 +101,19 @@ jobs:
       - uses: ./.github/actions/setup-gatehouse
       - name: 确认 Rust 工具链（默认最新 stable）
         run: rustc --version && cargo --version
+      - name: 安装 llvm-tools-preview（后端覆盖率与 CRAP 门禁）
+        run: rustup component add llvm-tools-preview
+      - name: 缓存 cargo-llvm-cov 二进制
+        id: llvm-cov-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/cargo-llvm-cov
+          key: cargo-llvm-cov-${{ runner.os }}-${{ runner.arch }}-v1
+      - name: 安装 cargo-llvm-cov
+        if: steps.llvm-cov-cache.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
       - name: 缓存后端 Cargo 依赖与构建产物
         uses: Swatinem/rust-cache@v2
         with:

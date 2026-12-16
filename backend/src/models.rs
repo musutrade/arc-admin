@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use sqlx::FromRow;
+use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential};
 
 // ===== 数据库行 =====
 
@@ -512,7 +513,8 @@ pub struct MfaPasskeyAuthenticationStartRequest {
 #[serde(rename_all = "camelCase")]
 pub struct MfaPasskeyAuthenticationFinishRequest {
     pub challenge_token: String,
-    pub credential: Value,
+    #[schema(value_type = Value)]
+    pub credential: PublicKeyCredential,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -534,7 +536,8 @@ pub struct MfaPasskeyRegistrationStartRequest {
 #[serde(rename_all = "camelCase")]
 pub struct MfaPasskeyRegistrationFinishRequest {
     pub challenge_token: String,
-    pub credential: Value,
+    #[schema(value_type = Value)]
+    pub credential: RegisterPublicKeyCredential,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
