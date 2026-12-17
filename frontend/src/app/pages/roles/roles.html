@@ -190,13 +190,30 @@
           }
           <div class="role-card-foot">
             <div class="role-members">
-              <span class="members" aria-hidden="true">
-                @for (n of [1, 2, 3]; track n) {
-                  @if (r.members >= n) {
-                    <mat-icon>person</mat-icon>
+              @let previews = memberPreviews(r.name);
+              @if (previews.length) {
+                <span class="members" aria-hidden="true">
+                  @for (member of previews; track member.id) {
+                    <span
+                      class="avatar member-avatar"
+                      [attr.data-avatar]="member.avatarColor"
+                      [matTooltip]="member.name"
+                      >{{ member.initials }}</span
+                    >
                   }
-                }
-              </span>
+                  @if (r.members > previews.length) {
+                    <span class="member-overflow">+{{ r.members - previews.length }}</span>
+                  }
+                </span>
+              } @else if (r.members > 0) {
+                <span class="members" aria-hidden="true">
+                  @for (n of [1, 2, 3]; track n) {
+                    @if (r.members >= n) {
+                      <mat-icon>person</mat-icon>
+                    }
+                  }
+                </span>
+              }
               <span>{{ r.members }} 名成员</span>
             </div>
             <app-code-badge [value]="r.code" copyLabel="复制角色编码" />

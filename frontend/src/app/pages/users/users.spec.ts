@@ -157,9 +157,65 @@ const listDepartments = vi.fn(async () => [
   { id: 1, name: '研发部', status: 'active', depth: 0 },
   { id: 2, name: '产品部', status: 'active', depth: 1 },
 ]);
-const getUserStats = vi.fn(() => Promise.resolve([]));
+const getDashboardSummary = vi.fn(async () => ({
+  stats: {
+    totalUsers: 12,
+    activeUsers: 8,
+    totalRoles: 4,
+    totalPermissions: 19,
+    suspendedUsers: 3,
+    mfaEnabledUsers: 6,
+    activeUsers30d: 9,
+    previousActiveUsers30d: 8,
+    activeUsers30dChangePercent: 12.5,
+    dailyActiveTrend: [
+      { date: '2026-12-16', count: 3 },
+      { date: '2026-12-17', count: 5 },
+    ],
+    newUsers7d: 2,
+    dailyNewUsers: [
+      { date: '2026-12-11', count: 0 },
+      { date: '2026-12-12', count: 1 },
+      { date: '2026-12-13', count: 0 },
+      { date: '2026-12-14', count: 0 },
+      { date: '2026-12-15', count: 1 },
+      { date: '2026-12-16', count: 0 },
+      { date: '2026-12-17', count: 0 },
+    ],
+  },
+  cards: [
+    {
+      label: '活跃成员 · 近 30 天',
+      value: '9',
+      trend: '↑ 12.5%',
+      trendTone: 'success' as const,
+      subtitle: '日均 4 人登录',
+      chart: { kind: 'area' as const, points: [3, 5] },
+    },
+    {
+      label: '二次验证覆盖',
+      value: '50',
+      unit: '%',
+      subtitle: '6 / 12 人',
+      chart: { kind: 'ring' as const, ratio: 0.5 },
+    },
+    {
+      label: '本周新增',
+      value: '2',
+      subtitle: '近 7 天新增成员',
+      chart: { kind: 'bars' as const, points: [0, 1, 0, 0, 1, 0, 0] },
+    },
+    {
+      label: '已暂停成员',
+      value: '3',
+      ratio: 0.25,
+      subtitle: '共 12 人 · 启用 8 人',
+      chart: { kind: 'bar' as const, ratio: 0.25 },
+    },
+  ],
+}));
 const dashboardApiStub: Partial<DashboardApiService> = {
-  getUserStats,
+  getDashboardSummary,
 };
 const grantedPermissions = signal<ReadonlySet<string>>(new Set(['dashboard:analytics:read']));
 const currentUserState = signal<{
@@ -200,7 +256,7 @@ describe('UsersPage', () => {
     batchAssignUserRoles.mockClear();
     getRoles.mockClear();
     listDepartments.mockClear();
-    getUserStats.mockClear();
+    getDashboardSummary.mockClear();
     issueStepUp.mockClear();
     refreshSession.mockClear();
     ensureModuleUnlock.mockReset();
@@ -357,9 +413,17 @@ describe('UsersPage', () => {
     }
   });
 
-  it('uses dashboard counts for unfiltered segments and clears selections on leaving batch mode', async () => {
-    page.stats.set(['12', '8', '4', '3'].map((value) => ({ label: '统计', value })));
+  it('uses dashboard counts for unfiltered segments, renders bento charts and MFA column, and supports MFA filtering', async () => {
     expect(page.statusOptions().map((option) => option.count)).toEqual([12, 8, 3, 1]);
+    expect(fixture.nativeElement.querySelector('app-stats-grid .area-chart')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-stats-grid .ring')).not.toBeNull();
+    expect(fixture.nativeElement.querySelectorAll('app-stats-grid .stat-bars .bar')).toHaveLength(
+      7,
+    );
+    expect(
+      fixture.nativeElement.querySelectorAll('.cell-mfa .mfa-status.enabled').length,
+    ).toBeGreaterThan(0);
+
     grantedPermissions.set(new Set(['user:roles:write']));
     await fixture.whenStable();
     const toggle = fixture.nativeElement.querySelector('.batch-toggle') as HTMLButtonElement;
@@ -369,6 +433,13 @@ describe('UsersPage', () => {
     expect(fixture.nativeElement.querySelector('.batch-actions')).not.toBeNull();
     toggle.click();
     expect(page.selectedCount()).toBe(0);
+
+    getUsers.mockClear();
+    page.applyMfaFilter('enabled');
+    await vi.waitFor(() =>
+      expect(getUsers).toHaveBeenCalledWith(expect.objectContaining({ mfaEnabled: true })),
+    );
+    expect(page.statusOptions().every((option) => option.count === undefined)).toBe(true);
     page.applyRoleFilter('Auditor');
     expect(page.statusOptions().every((option) => option.count === undefined)).toBe(true);
   });
@@ -384,12 +455,12 @@ describe('UsersPage', () => {
   });
 
   it('does not reload dashboard statistics while filtering or paging', async () => {
-    expect(getUserStats).toHaveBeenCalledTimes(1);
+    expect(getDashboardSummary).toHaveBeenCalledTimes(1);
     page.goToPage(2);
     await vi.waitFor(() => expect(getUsers).toHaveBeenCalledTimes(2));
     page.applyRoleFilter('Auditor');
     await vi.waitFor(() => expect(getUsers).toHaveBeenCalledTimes(3));
-    expect(getUserStats).toHaveBeenCalledTimes(1);
+    expect(getDashboardSummary).toHaveBeenCalledTimes(1);
   });
 
   it('sends a debounced keyword from the search input to the server', async () => {

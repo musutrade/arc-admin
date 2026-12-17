@@ -7,12 +7,20 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { firstValueFrom } from 'rxjs';
 import { PermissionApiService } from '../../core/api/permission-api.service';
 import { RoleApiService } from '../../core/api/role-api.service';
+import { UserApiService } from '../../core/api/user-api.service';
 import { apiErrorMessage } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
 import { ConfirmDialog } from '../../core/confirm.dialog';
 import { ModuleUnlockService } from '../../core/module-unlock.service';
 import { StepUpDialog } from '../../core/step-up.dialog';
-import { DataScope, PermissionGroup, Role, RolePermissionRow } from '../../core/models';
+import { DataScope, PermissionGroup, Role, RolePermissionRow, User } from '../../core/models';
+
+export interface RoleMemberPreview {
+  id: string;
+  name: string;
+  initials: string;
+  avatarColor: string;
+}
 import { AssignPermissionsDialog } from '../role-permissions/assign-permissions.dialog';
 import { RoleFilterBar, matchesRole } from './role-filter-bar';
 import { RoleEditorDialog, RoleEditorResult } from './role-editor.dialog';
@@ -58,10 +66,12 @@ export class RolesPage implements OnInit {
   readonly error = signal<string | null>(null);
   readonly view = signal<'grid' | 'list'>('grid');
   readonly busy = signal(false);
+  readonly roleMembers = signal<ReadonlyMap<string, readonly RoleMemberPreview[]>>(new Map());
   private requestSequence = 0;
 
   private readonly permissionApi = inject(PermissionApiService);
   private readonly roleApi = inject(RoleApiService);
+  private readonly userApi = inject(UserApiService, { optional: true });
   private readonly auth = inject(AuthService);
   private readonly moduleUnlock = inject(ModuleUnlockService);
   private readonly dialog = inject(MatDialog);
@@ -89,10 +99,34 @@ export class RolesPage implements OnInit {
 
   ngOnInit(): void {
     void this.loadRoles();
+    void this.loadRoleMemberSamples();
   }
 
   retry(): void {
     void this.loadRoles();
+    void this.loadRoleMemberSamples();
+  }
+
+  memberPreviews(roleName: string): readonly RoleMemberPreview[] {
+    return this.roleMembers().get(roleName) ?? [];
+  }
+
+  private async loadRoleMemberSamples(): Promise<void> {
+    if (!this.userApi || !this.auth.hasPermission('user:directory:read')) {
+      this.roleMembers.set(new Map());
+      return;
+    }
+    try {
+      const result = await this.userApi.getUsers({
+        page: 1,
+        pageSize: 100,
+        sortBy: 'createdAt',
+        sortDirection: 'desc',
+      });
+      this.roleMembers.set(groupRoleMemberPreviews(result.items));
+    } catch {
+      this.roleMembers.set(new Map());
+    }
   }
 
   private async loadRoles(): Promise<void> {
@@ -384,4 +418,36 @@ function buildCreateRolePayload(result: RoleEditorResult) {
     description: result.description || null,
     dataScope: result.dataScope,
   };
+}
+
+function groupRoleMemberPreviews(
+  users: readonly User[],
+): Map<string, readonly RoleMemberPreview[]> {
+  const grouped = new Map<string, RoleMemberPreview[]>();
+  for (const user of users) {
+    const preview: RoleMemberPreview = {
+      id: user.id,
+      name: user.name,
+      initials: userInitials(user.name),
+      avatarColor: user.avatarColor,
+    };
+    for (const roleName of user.roles) {
+      const existing = grouped.get(roleName) ?? [];
+      if (existing.length < 3) {
+        existing.push(preview);
+        grouped.set(roleName, existing);
+      }
+    }
+  }
+  return grouped;
+}
+
+function userInitials(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .map((part) => part[0] ?? '')
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
 }

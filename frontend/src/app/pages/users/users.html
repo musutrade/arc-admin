@@ -76,6 +76,17 @@
       </select>
       <select
         class="filter-select"
+        #mfa
+        aria-label="按二次验证状态筛选用户"
+        [value]="mfaFilter()"
+        (change)="applyMfaFilter(mfa.value)"
+      >
+        @for (option of mfaOptions; track option.value) {
+          <option [value]="option.value">{{ option.label }}</option>
+        }
+      </select>
+      <select
+        class="filter-select"
         #sorting
         aria-label="按创建时间或姓名排序用户"
         [value]="sortOption()"
@@ -96,7 +107,10 @@
         重置筛选
       </button>
     </div>
-    @if (!filtersOpen() && (roleFilter() !== 'all' || sortOption() !== 'createdAt:desc')) {
+    @if (
+      !filtersOpen() &&
+      (roleFilter() !== 'all' || mfaFilter() !== 'all' || sortOption() !== 'createdAt:desc')
+    ) {
       <div class="filter-options">
         @if (roleFilter() !== 'all') {
           <button
@@ -106,6 +120,17 @@
             [attr.aria-label]="'清除角色筛选 ' + roleFilter()"
           >
             {{ roleFilter() }} <mat-icon aria-hidden="true">close</mat-icon>
+          </button>
+        }
+        @if (mfaFilter() !== 'all') {
+          <button
+            type="button"
+            class="filter-chip"
+            (click)="applyMfaFilter('all')"
+            aria-label="清除二次验证筛选"
+          >
+            {{ mfaFilter() === 'enabled' ? '已启用二次验证' : '未启用二次验证' }}
+            <mat-icon aria-hidden="true">close</mat-icon>
           </button>
         }
         @if (sortOption() !== 'createdAt:desc') {
@@ -161,6 +186,7 @@
                 <th scope="col">部门</th>
               }
               <th scope="col">状态</th>
+              <th scope="col">验证</th>
               <th scope="col">最近登录</th>
               <th scope="col"><span class="visually-hidden">查看详情</span></th>
             </tr>
@@ -204,6 +230,19 @@
                     [tone]="statusMeta[u.status].tone"
                   />
                 </td>
+                <td class="cell-mfa">
+                  <span
+                    class="mfa-status"
+                    [class.enabled]="u.mfaEnabled"
+                    [matTooltip]="mfaTooltip(u)"
+                    [attr.aria-label]="mfaTooltip(u)"
+                  >
+                    <mat-icon aria-hidden="true">{{
+                      u.mfaEnabled ? 'verified_user' : 'shield'
+                    }}</mat-icon>
+                    <span>{{ u.mfaEnabled ? '已启用' : '未启用' }}</span>
+                  </span>
+                </td>
                 <td class="cell-login">
                   @if (u.lastLogin) {
                     <span class="mobile-label">最近登录 </span
@@ -229,7 +268,7 @@
               </tr>
             } @empty {
               <tr>
-                <td [attr.colspan]="canManageDepartment() ? 6 : 5">
+                <td [attr.colspan]="canManageDepartment() ? 7 : 6">
                   <app-empty-state
                     icon="search_off"
                     [message]="hasActiveFilters() ? '没有匹配的用户' : '暂无用户数据'"

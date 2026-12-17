@@ -63,12 +63,21 @@ export interface RolePermissionRow {
   groupIds: string[];
 }
 
+export type StatCardChart =
+  | { kind: 'area'; points: readonly number[] }
+  | { kind: 'ring'; ratio: number }
+  | { kind: 'bars'; points: readonly number[] }
+  | { kind: 'bar'; ratio: number };
+
 export interface StatCard {
   label: string;
   value: string;
+  unit?: string;
+  subtitle?: string;
   ratio?: number; // 占总数的比例，无法计算时不显示
   trend?: string;
   trendTone?: 'success' | 'warning' | 'danger';
   icon?: string;
   pulse?: boolean;
+  chart?: StatCardChart;
 }

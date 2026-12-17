@@ -30,6 +30,7 @@ import { StepUpCredentials, StepUpDialog } from '../../core/step-up.dialog';
 import { DepartmentApiService } from '../../features/departments/data-access/department-api.service';
 import { DEPARTMENT_PERMISSIONS } from '../../features/departments/departments.permissions';
 import { Department } from '../../features/departments/models/department.model';
+import { DashboardStats } from '../../generated/api/models/dashboard-stats';
 import { CreateUserRequest } from '../../generated/api/models/create-user-request';
 import { UpdateUserRequest } from '../../generated/api/models/update-user-request';
 import { MemberPanel, MemberPanelSavePayload } from './member-panel';
@@ -116,12 +117,14 @@ const STATUS_META: Record<UserStatus, { tone: StatusBadgeTone; label: string }> 
 export class UsersPage implements OnInit {
   readonly users = signal<User[]>([]);
   readonly stats = signal<StatCard[]>([]);
+  readonly dashboardStats = signal<DashboardStats | null>(null);
   readonly loading = signal(true);
   readonly hasLoaded = signal(false);
   readonly error = signal<string | null>(null);
   readonly search = signal('');
   readonly roleFilter = signal('all');
   readonly statusFilter = signal('all');
+  readonly mfaFilter = signal<'all' | 'enabled' | 'disabled'>('all');
   readonly sortOption = signal('createdAt:desc');
   readonly selected = signal<Set<string>>(new Set());
   readonly page = signal(1);
@@ -130,6 +133,11 @@ export class UsersPage implements OnInit {
   readonly roleOptions = signal<string[]>([]);
   readonly busy = signal(false);
 
+  readonly mfaOptions: readonly { value: 'all' | 'enabled' | 'disabled'; label: string }[] = [
+    { value: 'all', label: '全部验证状态' },
+    { value: 'enabled', label: '已启用二次验证' },
+    { value: 'disabled', label: '未启用二次验证' },
+  ];
   readonly sortOptions = [
     { value: 'createdAt:desc', label: '最新创建' },
     { value: 'createdAt:asc', label: '最早创建' },
@@ -160,8 +168,11 @@ export class UsersPage implements OnInit {
   });
   readonly summary = computed(() => {
     if (this.hasActiveFilters()) return `当前筛选找到 ${this.total()} 名成员`;
-    if (this.stats().length >= 4)
-      return `已启用 ${this.stats()[1].value} 人 · 已暂停 ${this.stats()[3].value} 人`;
+    const summary = this.dashboardStats();
+    if (summary) {
+      const unprotected = Math.max(0, summary.totalUsers - summary.mfaEnabledUsers);
+      return `近 7 天新增 ${summary.newUsers7d} 人 · ${unprotected} 人尚未启用二次验证`;
+    }
     return '管理成员资料、角色与账号安全。';
   });
 
@@ -221,6 +232,7 @@ export class UsersPage implements OnInit {
         this.search().trim().length > 0,
         this.roleFilter() !== 'all',
         this.statusFilter() !== 'all',
+        this.mfaFilter() !== 'all',
       ].filter(Boolean).length,
   );
 
@@ -242,15 +254,20 @@ export class UsersPage implements OnInit {
   }
 
   private statusCounts(): Partial<Record<UserStatus | 'all', number>> {
-    if (this.search().trim() || this.roleFilter() !== 'all') return {};
-    const [total, enabled, , paused] = this.stats();
-    if (!total || !enabled || !paused) {
+    if (this.search().trim() || this.roleFilter() !== 'all' || this.mfaFilter() !== 'all') {
+      return {};
+    }
+    const summary = this.dashboardStats();
+    if (!summary) {
       return this.statusFilter() === 'all' ? { all: this.total() } : {};
     }
-    const all = Number(total.value);
-    const active = Number(enabled.value);
-    const suspended = Number(paused.value);
-    return { all, active, suspended, inactive: all - active - suspended };
+    const inactive = Math.max(0, summary.totalUsers - summary.activeUsers - summary.suspendedUsers);
+    return {
+      all: summary.totalUsers,
+      active: summary.activeUsers,
+      suspended: summary.suspendedUsers,
+      inactive,
+    };
   }
 
   private loadDirectoryLabels(): void {
@@ -287,12 +304,15 @@ export class UsersPage implements OnInit {
     const pageNumber = Number.isSafeInteger(page) && page > 0 ? page : 1;
     const role = params.get('role') || 'all';
     const status = selectedOption(this.statusOptions(), params.get('status'));
+    const mfa = selectedOption([...this.mfaOptions], params.get('mfa')) as
+      'all' | 'enabled' | 'disabled';
     const sort = selectedOption(this.sortOptions, params.get('sort'));
     const sameQuery = [
       search === this.search(),
       pageNumber === this.page(),
       role === this.roleFilter(),
       status === this.statusFilter(),
+      mfa === this.mfaFilter(),
       sort === this.sortOption(),
     ].every(Boolean);
     if (this.requestSequence > 0 && sameQuery) return;
@@ -300,6 +320,7 @@ export class UsersPage implements OnInit {
     this.page.set(pageNumber);
     this.roleFilter.set(role);
     this.statusFilter.set(status);
+    this.mfaFilter.set(mfa);
     this.sortOption.set(sort);
     void this.loadData();
   }
@@ -314,6 +335,7 @@ export class UsersPage implements OnInit {
         page: this.page() > 1 ? this.page() : null,
         role: this.roleFilter() !== 'all' ? this.roleFilter() : null,
         status: this.statusFilter() !== 'all' ? this.statusFilter() : null,
+        mfa: this.mfaFilter() !== 'all' ? this.mfaFilter() : null,
         sort: this.sortOption() !== 'createdAt:desc' ? this.sortOption() : null,
       },
     });
@@ -404,12 +426,16 @@ export class UsersPage implements OnInit {
 
   private async loadStats(): Promise<void> {
     if (!this.auth.hasPermission('dashboard:analytics:read')) {
+      this.dashboardStats.set(null);
       this.stats.set([]);
       return;
     }
     try {
-      this.stats.set(await this.dashboardApi.getUserStats());
+      const summary = await this.dashboardApi.getDashboardSummary();
+      this.dashboardStats.set(summary.stats);
+      this.stats.set(summary.cards);
     } catch {
+      this.dashboardStats.set(null);
       this.stats.set([]);
     }
   }
@@ -432,6 +458,13 @@ export class UsersPage implements OnInit {
     this.refreshList();
   }
 
+  applyMfaFilter(value: string): void {
+    const next = selectedOption([...this.mfaOptions], value) as 'all' | 'enabled' | 'disabled';
+    this.mfaFilter.set(next);
+    this.page.set(1);
+    this.refreshList();
+  }
+
   applySort(value: string): void {
     this.sortOption.set(value);
     this.page.set(1);
@@ -442,6 +475,7 @@ export class UsersPage implements OnInit {
     this.search.set('');
     this.roleFilter.set('all');
     this.statusFilter.set('all');
+    this.mfaFilter.set('all');
     this.sortOption.set('createdAt:desc');
     this.page.set(1);
     this.refreshList();
@@ -458,6 +492,14 @@ export class UsersPage implements OnInit {
   departmentName(user: User): string {
     if (user.departmentId === null) return '未分配';
     return this.departments().get(user.departmentId) ?? `部门 #${user.departmentId}`;
+  }
+
+  mfaTooltip(user: User): string {
+    if (!user.mfaEnabled) {
+      return '尚未启用二次验证';
+    }
+    const labels = user.mfaMethods.map((method) => (method === 'totp' ? '身份验证器' : '通行密钥'));
+    return `已启用二次验证：${labels.join('、') || '已保护'}`;
   }
 
   toggleBatchMode(): void {
@@ -898,6 +940,7 @@ export class UsersPage implements OnInit {
       ...(this.statusFilter() !== 'all'
         ? { status: this.statusFilter() as UserListQuery['status'] }
         : {}),
+      ...(this.mfaFilter() !== 'all' ? { mfaEnabled: this.mfaFilter() === 'enabled' } : {}),
       sortBy,
       sortDirection,
     };
