@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Arc 设计原型 v2 · 活力橙</title>
+<!-- 字体通过 jsDelivr 加载 fontsource 包；离线时回退到系统字体 -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5/index.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/noto-sans-sc@5/index.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/material-symbols-outlined@5/300.css" />
+<style>
+:root {
+  --bg: #f4f4f2; --text: #0a0a0a; --t2: #52525b; --t3: #a1a1aa;
+  --glass: rgba(255,255,255,.62); --glass-2: rgba(255,255,255,.82); --solid: #ffffff;
+  --hair: rgba(10,10,10,.07); --hair-2: rgba(10,10,10,.045); --rim: rgba(255,255,255,.9);
+  --hover: rgba(10,10,10,.035); --sel: rgba(10,10,10,.055);
+  --ink: #0a0a0a; --on-ink: #fafafa;
+  --accent: #5b6cff; --green: #16a34a; --amber: #d97706;
+  --aur1: #c7d2fe; --aur2: #fbcfe8; --aur3: #bae6fd; --aur4: #fde68a;
+  --sh: 0 1px 1px rgba(0,0,0,.02), 0 8px 24px -12px rgba(0,0,0,.12);
+  --sh-lg: 0 24px 60px -20px rgba(0,0,0,.25), 0 2px 6px rgba(0,0,0,.04);
+  color-scheme: light;
+}
+.dark {
+  --bg: #08080a; --text: #fafafa; --t2: #a1a1aa; --t3: #5c5c66;
+  --glass: rgba(24,24,28,.55); --glass-2: rgba(30,30,35,.78); --solid: #141417;
+  --hair: rgba(255,255,255,.08); --hair-2: rgba(255,255,255,.05); --rim: rgba(255,255,255,.06);
+  --hover: rgba(255,255,255,.04); --sel: rgba(255,255,255,.07);
+  --ink: #fafafa; --on-ink: #0a0a0a;
+  --accent: #8b97ff; --green: #4ade80; --amber: #fbbf24;
+  --aur1: #3730a3; --aur2: #831843; --aur3: #075985; --aur4: #713f12;
+  --sh: 0 1px 1px rgba(0,0,0,.3), 0 8px 24px -12px rgba(0,0,0,.6);
+  --sh-lg: 0 30px 80px -20px rgba(0,0,0,.8), 0 0 0 1px rgba(255,255,255,.04);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Inter Variable', 'Noto Sans SC Variable', 'PingFang SC', 'Microsoft YaHei', sans-serif; font-size: 13.5px; line-height: 1.5; color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; font-feature-settings: 'cv11','ss01','tnum'; height: 100vh; overflow: hidden; position: relative; }
+.i { font-family: 'Material Symbols Outlined'; font-size: 19px; line-height: 1; display: inline-block; vertical-align: middle; -webkit-font-feature-settings: 'liga'; }
+
+
+/* ===== 电商配色 ===== */
+.warm { --text:#1c1917; --t2:#57534e; --t3:#736c67; --hair:rgba(28,25,23,.08); --hair-2:rgba(28,25,23,.05); --hover:rgba(28,25,23,.04); --sel:rgba(28,25,23,.06); --on-ink:#fff; }
+.warm.dark { --text:#fafaf9; --t2:#a8a29e; --t3:#8a837d; --hair:rgba(255,255,255,.08); --hair-2:rgba(255,255,255,.05); --hover:rgba(255,255,255,.045); --sel:rgba(255,255,255,.07); --on-ink:#fff; }
+.p-orange { --bg:#faf6f2; --ink:#d4440c; --accent:#ff5a1f; --green:#15803d; --amber:#a16207; --aur1:#ffd2b8; --aur2:#ffc6d3; --aur3:#ffe4ad; --aur4:#ffcf9e; }
+.p-orange.dark { --bg:#0d0a08; --ink:#d4440c; --accent:#ff7a45; --aur1:#7c2d12; --aur2:#831843; --aur3:#713f12; --aur4:#9a3412; }
+.p-rose { --bg:#fbf6f6; --ink:#e5354f; --accent:#e5354f; --aur1:#ffc9d2; --aur2:#fbd5e8; --aur3:#ffe1cc; --aur4:#fecdd3; }
+.p-rose.dark { --bg:#0e090a; --ink:#f0475f; --accent:#ff6b80; --aur1:#881337; --aur2:#701a75; --aur3:#7c2d12; --aur4:#9f1239; }
+.p-green { --bg:#f5f7f4; --ink:#0b7a55; --accent:#0b7a55; --aur1:#c4ecd9; --aur2:#d9f5c4; --aur3:#fde9b8; --aur4:#bfe8e0; }
+.p-green.dark { --bg:#080b0a; --ink:#10a571; --accent:#34d399; --aur1:#064e3b; --aur2:#365314; --aur3:#713f12; --aur4:#134e4a; }
+.warm .pill.ink { box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 8px 20px -8px color-mix(in srgb, var(--ink) 70%, transparent); }
+.warm .rail a.on { box-shadow: 0 8px 18px -6px color-mix(in srgb, var(--ink) 65%, transparent); }
+.warm .mark { background: linear-gradient(135deg, #ff7a3d, #e8490f); }
+.p-orange .lg-h h1 em { background: linear-gradient(100deg, var(--text) 10%, #e8490f 50%, #ff8a3d 90%) !important; -webkit-background-clip: text !important; background-clip: text !important; }
+.p-orange .rail a.on { background: linear-gradient(160deg, #ff6a2b, #d4440c); }
+.warm .lg-h h1 em { background: linear-gradient(100deg, var(--text) 15%, var(--ink) 55%, color-mix(in srgb, var(--ink) 60%, #f59e0b) 90%); -webkit-background-clip: text; background-clip: text; }
+.warm .tabs span.on em { opacity: .75; }
+
+/* aurora + grain */
+.aurora { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+.aurora b { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .75; }
+.dark .aurora b { opacity: .38; }
+.grain { position: fixed; inset: 0; pointer-events: none; z-index: 1; opacity: .05; mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+.dark .grain { mix-blend-mode: screen; opacity: .035; }
+.glass { background: var(--glass); backdrop-filter: blur(28px) saturate(1.6); -webkit-backdrop-filter: blur(28px) saturate(1.6); border: 1px solid var(--hair); box-shadow: inset 0 1px 0 var(--rim), var(--sh); }
+
+/* ============ SHELL ============ */
+.app { position: relative; z-index: 2; display: grid; grid-template-columns: 76px 1fr auto; height: 100vh; }
+.rail { margin: 12px 0 12px 12px; border-radius: 22px; display: flex; flex-direction: column; align-items: center; padding: 14px 0; gap: 6px; }
+.mark { width: 38px; height: 38px; border-radius: 12px; background: var(--ink); color: var(--on-ink); display: grid; place-items: center; margin-bottom: 14px; }
+.mark svg { width: 20px; height: 20px; }
+.rail a { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: var(--t2); position: relative; }
+.rail a:hover { background: var(--hover); color: var(--text); }
+.rail a.on { background: var(--ink); color: var(--on-ink); box-shadow: 0 6px 16px -6px rgba(0,0,0,.45); }
+.rail a .i { font-size: 21px; }
+.rail .gap { flex: 1; }
+.rail .me { width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(135deg,#e4e4e7,#a1a1aa); display: grid; place-items: center; font-size: 12px; font-weight: 600; color: #18181b; box-shadow: 0 0 0 2px var(--solid), 0 0 0 3.5px var(--hair); }
+.tip { position: absolute; left: 54px; padding: 3px 8px; border-radius: 8px; background: var(--ink); color: var(--on-ink); font-size: 12px; white-space: nowrap; font-weight: 500; }
+
+.main { overflow: hidden; display: flex; flex-direction: column; padding: 26px 32px 0 36px; min-width: 0; }
+.topline { display: flex; align-items: center; gap: 10px; color: var(--t3); font-size: 12.5px; font-weight: 500; }
+.topline .org { display: inline-flex; align-items: center; gap: 6px; color: var(--t2); padding: 4px 10px 4px 6px; border-radius: 99px; }
+.topline .org i { width: 16px; height: 16px; border-radius: 5px; background: var(--ink); display: inline-block; }
+.topline .r { margin-left: auto; display: flex; gap: 6px; }
+.circle { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--t2); }
+.circle .i { font-size: 19px; }
+
+.hero-h { display: flex; align-items: flex-end; margin-top: 22px; gap: 20px; }
+.hero-h h1 { font-size: 38px; line-height: 1.05; font-weight: 600; letter-spacing: -.045em; }
+.hero-h h1 span { color: var(--t3); font-weight: 500; }
+.hero-h p { color: var(--t2); margin-top: 10px; font-size: 14px; }
+.hero-h .r { margin-left: auto; display: flex; gap: 8px; }
+.pill { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 16px; border-radius: 99px; font: inherit; font-weight: 550; font-size: 13.5px; color: var(--text); cursor: pointer; white-space: nowrap; }
+.pill .i { font-size: 18px; }
+.pill.ink { background: var(--ink); color: var(--on-ink); border: 0; box-shadow: 0 1px 0 rgba(255,255,255,.12) inset, 0 8px 20px -8px rgba(0,0,0,.5); }
+
+/* bento */
+.bento { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 12px; margin-top: 26px; }
+.tile { border-radius: 20px; padding: 16px 18px; position: relative; overflow: hidden; min-height: 118px; }
+.tile .l { font-size: 12.5px; color: var(--t2); font-weight: 500; display: flex; align-items: center; gap: 6px; }
+.tile .v { font-size: 40px; font-weight: 500; letter-spacing: -.05em; line-height: 1; margin-top: 14px; }
+.tile .v small { font-size: 13px; letter-spacing: 0; color: var(--green); font-weight: 600; margin-left: 8px; vertical-align: 8px; }
+.tile .s { font-size: 12px; color: var(--t3); margin-top: 8px; }
+.tile.big svg { position: absolute; right: 0; bottom: 0; width: 62%; height: 78%; }
+.ring { position: absolute; right: 16px; top: 16px; width: 56px; height: 56px; }
+.dots { display: flex; gap: 3px; margin-top: 12px; }
+.dots i { width: 7px; height: 18px; border-radius: 3px; background: var(--ink); opacity: .85; }
+.dots i.o { opacity: .12; }
+
+/* list */
+.list { padding-bottom: 76px; margin-top: 14px; border-radius: 22px; flex: 1; min-height: 0; display: flex; flex-direction: column; margin-bottom: 12px; overflow: hidden; }
+.tools { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
+.tabs { display: flex; gap: 2px; }
+.tabs span { height: 32px; padding: 0 13px; border-radius: 99px; display: inline-flex; align-items: center; gap: 6px; color: var(--t2); font-weight: 550; font-size: 13px; }
+.tabs span em { font-style: normal; color: var(--t3); font-weight: 500; font-size: 12px; }
+.tabs span.on { background: var(--ink); color: var(--on-ink); }
+.tabs span.on em { color: var(--on-ink); opacity: .55; }
+.srch { margin-left: auto; display: flex; align-items: center; gap: 8px; height: 34px; width: 240px; padding: 0 12px; border-radius: 99px; background: var(--hover); color: var(--t3); font-size: 13px; }
+.srch .i { font-size: 18px; }
+.srch kbd { margin-left: auto; font: 500 11px 'Inter Variable', sans-serif; color: var(--t3); }
+.fbtn { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--t2); background: var(--hover); }
+.fbtn .i { font-size: 18px; }
+table { width: 100%; border-collapse: separate; border-spacing: 0 2px; padding: 0 8px; }
+th { text-align: left; font-size: 12px; font-weight: 500; color: var(--t3); padding: 6px 12px; }
+td { padding: 0 12px; height: 58px; white-space: nowrap; }
+td:first-child { border-radius: 14px 0 0 14px; } td:last-child { border-radius: 0 14px 14px 0; }
+tbody tr:hover td { background: var(--hover); }
+tr.sel td { background: var(--sel) !important; }
+.who { display: flex; align-items: center; gap: 12px; }
+.av { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; font-size: 12.5px; flex-shrink: 0; color: #18181b; position: relative; }
+.dark .av { color: #f4f4f5 !important; }
+.dark .prof .av { background: linear-gradient(135deg,#3b3f8f,#2a2d6b) !important; }
+.who b { display: block; font-weight: 600; letter-spacing: -.01em; }
+.who small { color: var(--t3); font-size: 12px; }
+.muted { color: var(--t2); }
+.dot { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--t2); }
+.dot::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+.dot.w::before { background: var(--amber); } .dot.n::before { background: var(--t3); }
+.shield { color: var(--t2); } .shield.off { color: var(--t3); opacity: .6; }
+.go { color: var(--t3); text-align: right; }
+
+/* sheet */
+.sheet { width: 384px; margin: 12px 12px 12px 0; border-radius: 24px; display: flex; flex-direction: column; overflow: hidden; background: var(--glass-2); }
+.sh-top { display: flex; align-items: center; padding: 14px 14px 0 20px; color: var(--t3); font-size: 12.5px; font-weight: 500; }
+.sh-top .r { margin-left: auto; display: flex; gap: 2px; }
+.sh-top .circle { width: 32px; height: 32px; }
+.prof { padding: 18px 22px 18px; text-align: left; }
+.prof .av { width: 64px; height: 64px; font-size: 22px; }
+.prof h2 { font-size: 24px; font-weight: 600; letter-spacing: -.035em; margin-top: 14px; display: flex; align-items: center; gap: 10px; }
+.prof h2 .tagp { font-size: 11.5px; font-weight: 600; letter-spacing: 0; padding: 2px 9px; border-radius: 99px; background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--green); }
+.prof p { color: var(--t2); margin-top: 2px; }
+.prof .meta { display: flex; gap: 16px; margin-top: 14px; font-size: 12.5px; color: var(--t2); }
+.prof .meta span { display: inline-flex; align-items: center; gap: 5px; }
+.prof .meta .i { font-size: 16px; color: var(--t3); }
+.sec { padding: 16px 22px; border-top: 1px solid var(--hair-2); }
+.sec h4 { font-size: 12px; font-weight: 550; color: var(--t3); margin-bottom: 10px; display: flex; justify-content: space-between; }
+.sec h4 a { color: var(--text); font-weight: 550; }
+.roles { display: flex; flex-wrap: wrap; gap: 6px; }
+.rchip { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 10px; border-radius: 99px; font-size: 12.5px; font-weight: 550; border: 1px solid var(--hair); background: var(--solid); }
+.rchip i { width: 8px; height: 8px; border-radius: 50%; }
+.rchip.add { color: var(--t2); border-style: dashed; background: transparent; }
+.rchip.add .i { font-size: 16px; }
+.sec-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.sec-row .ic { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: var(--hover); color: var(--t2); }
+.sec-row .ic .i { font-size: 18px; }
+.sec-row b { font-weight: 550; display: block; font-size: 13px; }
+.sec-row small { color: var(--t3); font-size: 12px; }
+.sw { margin-left: auto; width: 34px; height: 20px; border-radius: 99px; background: var(--ink); position: relative; }
+.sw::after { content: ''; position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--on-ink); }
+.sw.off { background: var(--hair); } .sw.off::after { left: 2px; right: auto; background: var(--solid); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.tl { position: relative; padding-left: 18px; }
+.tl::before { content: ''; position: absolute; left: 4px; top: 6px; bottom: 6px; width: 1px; background: var(--hair); }
+.tl div { position: relative; padding: 4px 0 10px; font-size: 13px; }
+.tl div::before { content: ''; position: absolute; left: -18px; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: var(--solid); border: 1.5px solid var(--t3); }
+.tl div:first-child::before { border-color: var(--accent); background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); }
+.tl small { display: block; color: var(--t3); font-size: 12px; }
+.sh-foot { margin-top: auto; padding: 14px 16px; display: flex; gap: 8px; border-top: 1px solid var(--hair-2); }
+.sh-foot .pill { flex: 1; justify-content: center; height: 40px; }
+.sh-foot .ghost { border: 1px solid var(--hair); background: var(--solid); }
+
+/* ai bar */
+.ai { position: fixed; z-index: 5; left: calc(76px + 12px + (100vw - 76px - 12px - 396px) / 2); transform: translateX(-50%); bottom: 26px; width: 600px; height: 52px; border-radius: 99px; display: flex; align-items: center; gap: 10px; padding: 0 7px 0 18px; box-shadow: inset 0 1px 0 var(--rim), var(--sh-lg); }
+.ai .spark { width: 22px; height: 22px; }
+.ai span { color: var(--t2); font-size: 14px; flex: 1; }
+.ai span b { color: var(--text); font-weight: 500; }
+.ai kbd { font: 500 11.5px 'Inter Variable', sans-serif; color: var(--t3); padding: 2px 7px; border-radius: 6px; border: 1px solid var(--hair); }
+.ai .send { width: 38px; height: 38px; border-radius: 50%; background: var(--ink); color: var(--on-ink); display: grid; place-items: center; }
+.ai .send .i { font-size: 19px; }
+
+/* ============ LOGIN ============ */
+.login { position: relative; z-index: 2; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.login .rings { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.login .rings i { position: absolute; border-radius: 50%; border: 1px solid var(--hair); }
+.lg-top { position: absolute; top: 28px; left: 36px; right: 36px; display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: -.02em; font-size: 15px; }
+.lg-top .mark { margin: 0; width: 32px; height: 32px; border-radius: 10px; }
+.lg-top .mark svg { width: 17px; }
+.lg-top .r { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--t2); letter-spacing: 0; display: flex; gap: 22px; align-items: center; }
+.lg-top .r .pill { height: 34px; font-size: 13px; }
+.lg-h { text-align: center; position: relative; }
+.badge-new { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px 0 6px; border-radius: 99px; font-size: 12.5px; color: var(--t2); font-weight: 500; }
+.badge-new b { background: var(--ink); color: var(--on-ink); font-size: 11px; padding: 2px 8px; border-radius: 99px; font-weight: 600; }
+.lg-h h1 { font-size: 58px; line-height: 1.04; letter-spacing: -.055em; font-weight: 600; margin-top: 22px; }
+.lg-h h1 em { font-style: normal; background: linear-gradient(100deg, var(--text) 20%, #6b7cff 55%, #e879f9 85%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lg-h p { color: var(--t2); font-size: 16px; margin-top: 16px; }
+.lg-card { width: 400px; margin-top: 34px; border-radius: 26px; padding: 22px; position: relative; background: var(--glass-2); }
+.lg-card .pill { width: 100%; justify-content: center; height: 48px; font-size: 14.5px; }
+.lg-card .pill.ink .i { font-size: 20px; }
+.or { display: flex; align-items: center; gap: 12px; color: var(--t3); font-size: 12px; margin: 16px 0; }
+.or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--hair); }
+.fl { display: flex; align-items: center; gap: 10px; height: 48px; border-radius: 16px; padding: 0 16px; background: var(--hover); color: var(--t3); font-size: 14px; margin-bottom: 8px; border: 1px solid transparent; }
+.fl.f { background: var(--solid); border-color: var(--text); box-shadow: 0 0 0 4px var(--hair-2); color: var(--text); }
+.fl .i { font-size: 19px; }
+.fl .go2 { margin-left: auto; width: 34px; height: 34px; border-radius: 50%; background: var(--ink); color: var(--on-ink); display: grid; place-items: center; margin-right: -9px; }
+.lg-card .fine { text-align: center; font-size: 12px; color: var(--t3); margin-top: 12px; }
+.lg-foot { position: absolute; bottom: 26px; display: flex; gap: 24px; font-size: 12px; color: var(--t3); }
+.lg-foot span:first-child::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--green); margin-right: 7px; vertical-align: 1px; }
+</style>
+</head>
+<body>
+<div class="aurora">
+  <b style="width:720px;height:520px;left:-160px;top:-220px;background:var(--aur1)"></b>
+  <b style="width:520px;height:420px;left:38%;top:-260px;background:var(--aur2);opacity:.45"></b>
+  <b style="width:640px;height:520px;right:-200px;bottom:-260px;background:var(--aur3)"></b>
+  <b style="width:420px;height:320px;left:30%;bottom:-240px;background:var(--aur4);opacity:.35"></b>
+</div>
+<div class="grain"></div>
+<div id="root"></div>
+
+<template id="t-users">
+<div class="app">
+  <nav class="rail glass">
+    <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 19 12 5l8 14"/><path d="M8 13.5h8"/></svg></div>
+    <a class="on"><span class="i">group</span></a>
+    <a><span class="i">account_tree</span></a>
+    <a><span class="i">badge</span></a>
+    <a><span class="i">key</span></a>
+    <a><span class="i">receipt_long</span></a>
+    <div class="gap"></div>
+    <a><span class="i">encrypted</span></a>
+    <a><span class="i">settings</span></a>
+    <div class="me" style="margin-top:8px">管</div>
+  </nav>
+  <section class="main">
+    <div class="topline">
+      <span class="org glass"><i></i>总部 · 生产</span><span>/</span><span>组织</span><span>/</span><span style="color:var(--text)">成员</span>
+      <div class="r"><span class="circle glass"><span class="i">dark_mode</span></span><span class="circle glass"><span class="i">notifications</span></span></div>
+    </div>
+    <div class="hero-h">
+      <div><h1>成员 <span>128</span></h1><p>双 12 期间新增 12 名临时客服 · 26 人尚未启用二次验证</p></div>
+      <div class="r"><button class="pill glass"><span class="i">ios_share</span>导出</button><button class="pill ink"><span class="i">add</span>邀请成员</button></div>
+    </div>
+    <div class="bento">
+      <div class="tile big glass"><div class="l">活跃成员 · 近 30 天</div><div class="v">96<small>↑ 8.2%</small></div><div class="s">日均 41 人登录</div>
+        <svg viewBox="0 0 300 120" preserveAspectRatio="none"><defs><linearGradient id="a" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".35"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+        <path d="M0 96 C30 92 45 78 70 80 S115 92 140 70 S185 40 210 52 S255 30 300 14 L300 120 L0 120Z" fill="url(#a)"/>
+        <path d="M0 96 C30 92 45 78 70 80 S115 92 140 70 S185 40 210 52 S255 30 300 14" fill="none" stroke="var(--accent)" stroke-width="2"/>
+        <circle cx="300" cy="14" r="4" fill="var(--accent)"/></svg></div>
+      <div class="tile glass"><div class="l">二次验证覆盖</div><div class="v">80<span style="font-size:22px;color:var(--t3)">%</span></div><div class="s">102 / 128 人</div>
+        <svg class="ring" viewBox="0 0 56 56"><circle cx="28" cy="28" r="22" fill="none" stroke="var(--hair)" stroke-width="6"/><circle cx="28" cy="28" r="22" fill="none" stroke="var(--ink)" stroke-width="6" stroke-linecap="round" stroke-dasharray="110.6 138.2" transform="rotate(-90 28 28)"/></svg></div>
+      <div class="tile glass"><div class="l">本周新增</div><div class="v">7</div><div class="dots"><i></i><i></i><i class="o"></i><i></i><i></i><i></i><i class="o"></i></div></div>
+      <div class="tile glass"><div class="l">临时账号</div><div class="v">12</div><div class="s" style="color:var(--amber)">● 3 个将于 12-20 到期</div></div>
+    </div>
+    <div class="list glass">
+      <div class="tools">
+        <div class="tabs"><span class="on">全部 <em>128</em></span><span>活跃 <em>124</em></span><span>已暂停 <em>4</em></span><span>待激活 <em>9</em></span></div>
+        <div class="srch"><span class="i">search</span>搜索成员<kbd>/</kbd></div>
+        <span class="fbtn"><span class="i">tune</span></span>
+      </div>
+      <table>
+        <thead><tr><th>成员</th><th>角色</th><th>部门</th><th>状态</th><th>验证</th><th>最近活动</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+  <aside class="sheet glass">
+    <div class="sh-top">成员详情<div class="r"><span class="circle"><span class="i">open_in_full</span></span><span class="circle"><span class="i">more_horiz</span></span><span class="circle"><span class="i">close</span></span></div></div>
+    <div class="prof">
+      <div class="av" style="background:linear-gradient(135deg,#e0e7ff,#c7d2fe)">张</div>
+      <h2>张晓明 <span class="tagp">活跃</span></h2>
+      <p>zhang.xm@shop.example</p>
+      <div class="meta"><span><span class="i">storefront</span>天猫旗舰店</span><span><span class="i">schedule</span>加入 248 天</span><span><span class="i">location_on</span>上海</span></div>
+    </div>
+    <div class="sec"><h4>角色<a>管理</a></h4>
+      <div class="roles"><span class="rchip"><i style="background:#f97316"></i>店铺运营</span><span class="rchip"><i style="background:#8b5cf6"></i>活动策划</span><span class="rchip add"><span class="i">add</span>添加</span></div></div>
+    <div class="sec"><h4>安全</h4>
+      <div class="sec-row"><div class="ic"><span class="i">phonelink_lock</span></div><div><b>身份验证器</b><small>2026-04-12 启用</small></div><span class="sw"></span></div>
+      <div class="sec-row"><div class="ic"><span class="i">passkey</span></div><div><b>通行密钥</b><small>MacBook Pro · iPhone</small></div><span class="sw"></span></div>
+      <div class="sec-row"><div class="ic"><span class="i">lock_clock</span></div><div><b>强制重置密码</b><small>下次登录时</small></div><span class="sw off"></span></div></div>
+    <div class="sec"><h4>最近活动<a>审计日志</a></h4>
+      <div class="tl"><div>登录成功 · Chrome / macOS<small>2 小时前 · 上海</small></div><div>被授予「活动策划」角色（双 12 大促）<small>昨天 · 操作人 admin</small></div><div>注册通行密钥 iPhone<small>3 天前</small></div></div></div>
+    <div class="sh-foot"><button class="pill ghost"><span class="i">pause</span>暂停账号</button><button class="pill ink">保存更改</button></div>
+  </aside>
+</div>
+<div class="ai glass">
+  <svg class="spark" viewBox="0 0 24 24"><defs><linearGradient id="sp" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6b7cff"/><stop offset="1" stop-color="#e879f9"/></linearGradient></defs><path d="M12 2c.6 4.8 3.2 7.4 8 8-4.8.6-7.4 3.2-8 8-.6-4.8-3.2-7.4-8-8 4.8-.6 7.4-3.2 8-8Z" fill="url(#sp)"/><path d="M19 15c.25 1.9 1.1 2.75 3 3-1.9.25-2.75 1.1-3 3-.25-1.9-1.1-2.75-3-3 1.9-.25 2.75-1.1 3-3Z" fill="url(#sp)" opacity=".7"/></svg>
+  <span>问 Arc：<b>大促结束后，回收所有临时客服的订单退款权限</b></span>
+  <kbd>⌘ J</kbd><span class="send" style="flex:none"><span class="i">arrow_upward</span></span>
+</div>
+</template>
+
+<template id="t-login">
+<div class="login">
+  <div class="rings"><i style="width:620px;height:620px"></i><i style="width:900px;height:900px;opacity:.6"></i><i style="width:1220px;height:1220px;opacity:.35"></i></div>
+  <div class="lg-top"><div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M4 19 12 5l8 14"/><path d="M8 13.5h8"/></svg></div>Arc
+    <div class="r"><span>文档</span><span>状态</span><button class="pill glass">联系管理员</button></div></div>
+  <div class="lg-h">
+    <span class="badge-new glass"><b>新</b>大促临时账号，到期自动回收 →</span>
+    <h1>每一家店铺，<br /><em>权限井井有条。</em></h1>
+    <p>多店铺、多仓库、多团队——谁能改价、谁能退款，一目了然。</p>
+  </div>
+  <div class="lg-card glass">
+    <button class="pill ink"><span class="i">passkey</span>使用通行密钥继续</button>
+    <div class="or">或</div>
+    <div class="fl f"><span class="i">alternate_email</span>admin<span style="width:1.5px;height:18px;background:var(--text);margin-left:-8px"></span></div>
+    <div class="fl"><span class="i">lock</span>密码<span class="go2"><span class="i">arrow_forward</span></span></div>
+    <div class="fine">登录即表示同意服务条款。敏感操作需二次验证。</div>
+  </div>
+  <div class="lg-foot"><span>所有系统运行正常</span><span>© 2026 Arc</span><span>隐私</span><span>条款</span></div>
+</div>
+</template>
+
+<script>
+const P = new URLSearchParams(location.search);
+if (P.get('theme') === 'dark') document.documentElement.classList.add('dark');
+const palette = P.get('palette') ?? 'orange'; // 已确认的设计目标为活力橙；palette=none 查看黑白原版
+if (palette !== 'none') document.documentElement.classList.add('warm', 'p-' + palette);
+const page = P.get('page') || 'users';
+document.getElementById('root').appendChild(document.getElementById('t-' + page).content.cloneNode(true));
+if (page === 'users') {
+  let PAL = ['#e0e7ff,#c7d2fe','#fce7f3,#fbcfe8','#dcfce7,#bbf7d0','#fef3c7,#fde68a','#e0f2fe,#bae6fd','#f3e8ff,#e9d5ff','#f4f4f5,#e4e4e7'];
+  const U = [
+    ['管','管理员','admin@shop.example','超级管理员','总部','ok',1,'刚刚'],
+    ['张','张晓明','zhang.xm@shop.example','店铺运营 · 活动策划','天猫旗舰店','ok',1,'2 小时前',1],
+    ['王','王磊','wanglei@shop.example','客服主管','客服中心','ok',1,'5 分钟前'],
+    ['陈','陈静','chenjing@shop.example','商品管理','抖音小店','ok',1,'昨天'],
+    ['李','李娜','lina@shop.example','仓库管理员','华东仓','w',0,'2 周前'],
+    ['赵','赵一鸣','zhao.ym@shop.example','财务对账','财务部','ok',0,'3 天前'],
+  ];
+  if (document.documentElement.classList.contains('dark')) PAL.splice(0, 7, '#34388a,#262a66','#6b2350,#4a1838','#1d5b3a,#14432a','#6b4a12,#4d340c','#174d6b,#10374d','#4f2c7a,#3a2059','#3f3f46,#27272a');
+  const ST = { ok: ['', '活跃'], w: [' w', '已暂停'], n: [' n', '待激活'] };
+  document.getElementById('rows').innerHTML = U.map((u, i) => `<tr class="${u[8] ? 'sel' : ''}">
+    <td><div class="who"><div class="av" style="background:linear-gradient(135deg,${PAL[i]})">${u[0]}</div><div><b>${u[1]}</b><small>${u[2]}</small></div></div></td>
+    <td class="muted">${u[3]}</td><td class="muted">${u[4]}</td>
+    <td><span class="dot${ST[u[5]][0]}">${ST[u[5]][1]}</span></td>
+    <td><span class="i shield${u[6] ? '' : ' off'}">${u[6] ? 'verified_user' : 'shield'}</span></td>
+    <td class="muted">${u[7]}</td><td class="go"><span class="i">chevron_right</span></td></tr>`).join('');
+}
+</script>
+</body>
+</html>
