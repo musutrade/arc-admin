@@ -76,7 +76,9 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--ui-space-4);
-  margin-top: var(--ui-space-4);
+  &:not(:first-child) {
+    margin-top: var(--ui-space-4);
+  }
 }
 
 .form-field {
@@ -100,7 +102,7 @@
     width: 100%;
     min-height: var(--ui-control-md);
     padding: var(--ui-space-2) var(--ui-space-3);
-    border: 1px solid var(--ui-color-border);
+    border: 1px solid var(--ui-color-border-strong);
     border-radius: var(--ui-radius-md);
     background: var(--ui-color-surface-panel);
     color: var(--ui-color-text-primary);
@@ -140,7 +142,13 @@
   }
 
   select[multiple] {
-    min-height: 112px;
+    min-height: 126px;
+    padding: var(--ui-space-1);
+
+    option {
+      padding: var(--ui-space-1) var(--ui-space-2);
+      border-radius: var(--ui-radius-sm);
+    }
   }
 
   textarea {
@@ -165,7 +173,7 @@
   width: 100%;
   min-height: var(--ui-control-md);
   padding: var(--ui-space-2) var(--ui-space-3);
-  border: 1px solid var(--ui-color-border);
+  border: 1px solid var(--ui-color-border-strong);
   border-radius: var(--ui-radius-md);
   background: var(--ui-color-surface-panel);
 

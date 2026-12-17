@@ -1,48 +1,62 @@
 <div class="page">
-  <app-page-header title="审计日志" description="查看账号、角色和权限的安全变更记录。" />
+  <app-page-header
+    title="审计日志"
+    [count]="hasLoaded() && !error() ? total() : null"
+    [description]="
+      hasLoaded() && !error()
+        ? '第 ' + page() + ' 页，共 ' + totalPages() + ' 页 · 按时间从新到旧排列'
+        : '查看账号、角色和权限的安全变更记录。'
+    "
+  />
 
-  <div class="filter-bar">
-    <app-search-input
-      [(value)]="keyword"
-      placeholder="按操作者、操作、对象或追踪号搜索..."
-      ariaLabel="搜索审计日志"
-      [debounceMs]="300"
-      (searchChange)="search($event)"
-    />
-    <div class="filter-right">
-      <label class="filter-select-group" for="audit-action-filter">
-        <span>操作：</span>
-        <select
-          id="audit-action-filter"
-          class="filter-select"
-          [value]="action()"
-          (change)="filterAction($any($event.target).value)"
-          aria-label="按操作类型筛选"
-        >
-          <option value="">全部操作</option>
-          @for (option of actionOptions; track option.value) {
-            <option [value]="option.value">{{ option.label }}</option>
+  <div class="table-card">
+    <div class="filter-bar">
+      <button
+        type="button"
+        class="action-filter"
+        [class.filtered]="action()"
+        [matMenuTriggerFor]="actionMenu"
+        [attr.aria-label]="'按操作类型筛选，当前' + (action() ? actionLabel(action()) : '全部操作')"
+      >
+        <mat-icon aria-hidden="true">tune</mat-icon>
+        {{ action() ? actionLabel(action()) : '全部操作' }}
+        <mat-icon aria-hidden="true">expand_more</mat-icon>
+      </button>
+      <mat-menu #actionMenu="matMenu">
+        <button mat-menu-item type="button" (click)="filterAction('')">
+          @if (!action()) {
+            <mat-icon aria-hidden="true">check</mat-icon>
           }
-        </select>
-      </label>
+          全部操作
+        </button>
+        @for (option of actionOptions; track option.value) {
+          <button mat-menu-item type="button" (click)="filterAction(option.value)">
+            @if (action() === option.value) {
+              <mat-icon aria-hidden="true">check</mat-icon>
+            }
+            {{ option.label }}
+          </button>
+        }
+      </mat-menu>
+      <app-search-input
+        [compact]="true"
+        [(value)]="keyword"
+        placeholder="搜索操作者、操作、对象或追踪号"
+        ariaLabel="搜索审计日志"
+        [debounceMs]="300"
+        (searchChange)="search($event)"
+      />
       <button
         type="button"
         class="reset-filters"
         (click)="resetFilters()"
         [disabled]="!hasActiveFilters()"
         aria-label="重置审计日志筛选条件"
+        matTooltip="重置筛选"
       >
-        <mat-icon aria-hidden="true">filter_list_off</mat-icon>
-        <span>重置筛选</span>
+        <mat-icon aria-hidden="true">restart_alt</mat-icon>
       </button>
-      <div class="filter-divider" aria-hidden="true"></div>
-      <span class="filter-count" aria-live="polite"
-        >共 <b>{{ total() }}</b> 条</span
-      >
     </div>
-  </div>
-
-  <div class="table-card">
     @if (error()) {
       <app-empty-state
         icon="error"
@@ -68,8 +82,8 @@
           (action)="resetFilters()"
         />
       } @else {
-        <div class="table-scroll" role="region" tabindex="0" aria-label="审计日志，可横向滚动">
-          <table class="audit-table">
+        <div class="table-scroll" role="region" tabindex="0" aria-label="审计日志">
+          <table class="data-table audit-table">
             <caption class="visually-hidden">
               审计日志列表
             </caption>
@@ -89,7 +103,9 @@
                   <td class="time">{{ log.createdAt | date: 'yyyy-MM-dd HH:mm:ss' : '+0800' }}</td>
                   <td>{{ log.actorUsername ?? '系统任务' }}</td>
                   <td>
-                    <span class="action-badge">{{ actionLabel(log.action) }}</span>
+                    <span class="action-badge" [class.failed]="log.action.endsWith('.failure')">{{
+                      actionLabel(log.action)
+                    }}</span>
                   </td>
                   <td>{{ targetLabel(log) }}</td>
                   <td>
@@ -140,9 +156,11 @@
             @for (log of logs(); track log.id) {
               <article class="audit-mobile-card" role="listitem">
                 <header>
-                  <span class="action-badge">{{ actionLabel(log.action) }}</span>
+                  <span class="action-badge" [class.failed]="log.action.endsWith('.failure')">{{
+                    actionLabel(log.action)
+                  }}</span>
                   <time [attr.datetime]="log.createdAt">{{
-                    log.createdAt | date: 'MM-dd HH:mm' : '+0800'
+                    log.createdAt | date: 'yyyy-MM-dd HH:mm:ss' : '+0800'
                   }}</time>
                 </header>
                 <dl>
@@ -154,13 +172,12 @@
                     <dt>对象</dt>
                     <dd>{{ targetLabel(log) }}</dd>
                   </div>
-                  <div>
+                  <div class="audit-mobile-trace">
                     <dt>追踪号</dt>
                     <dd>
                       @if (log.traceId) {
                         <app-code-badge
                           [value]="log.traceId"
-                          [truncate]="true"
                           [copyLabel]="'复制追踪号 ' + log.traceId"
                         />
                       } @else {

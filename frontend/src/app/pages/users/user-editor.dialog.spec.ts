@@ -1,6 +1,7 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { Role } from '../../core/models';
 import { UserEditorDialog, UserEditorData } from './user-editor.dialog';
 
 const user = {
@@ -47,6 +48,63 @@ describe('UserEditorDialog', () => {
     expect(text).not.toContain('新密码');
     expect(text).not.toContain('状态');
     expect(text).not.toContain('角色');
+  });
+
+  it('filters role choices without losing selections, disables inactive roles and guards unsaved edits', async () => {
+    const role: Role = {
+      id: '5',
+      name: '二线支持',
+      code: 'support',
+      category: '客服',
+      description: '受理工单',
+      icon: 'support',
+      color: 'primary',
+      dataScope: 'self',
+      members: 1,
+      isActive: true,
+      permissionGroupIds: [],
+    };
+    const fixture = await create({
+      user,
+      roles: [
+        role,
+        { ...role, id: '6', name: '审计', code: 'auditor', description: '查看操作记录' },
+        { ...role, id: '7', name: '访客', code: 'guest', description: '', isActive: false },
+      ],
+      departments: [],
+      defaultDepartmentId: null,
+      canResetPassword: false,
+      canManageStatus: false,
+      canManageRoles: true,
+      canManageDepartment: false,
+    });
+    const dialog = fixture.componentInstance;
+    const search = fixture.nativeElement.querySelector('input[type="search"]') as HTMLInputElement;
+    const options = () =>
+      [...fixture.nativeElement.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[];
+    expect(dialog.canDismiss()).toBe(true);
+    expect(options()[0].checked).toBe(true);
+    expect(options()[2].disabled).toBe(true);
+    search.value = 'AUDIT';
+    search.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(options()).toHaveLength(1);
+    options()[0].click();
+    await fixture.whenStable();
+    expect(dialog.userModel().roleIds).toEqual(['5', '6']);
+    search.value = '工单';
+    search.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(options()).toHaveLength(1);
+    options()[0].click();
+    expect(dialog.userModel().roleIds).toEqual(['6']);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    try {
+      expect(dialog.canDismiss()).toBe(false);
+      expect(confirm).toHaveBeenCalledOnce();
+    } finally {
+      confirm.mockRestore();
+    }
   });
 
   it('shows privileged controls, password field, and multi-select hint when all permissions are present', async () => {

@@ -1,0 +1,55 @@
+// 共用账号、密码、验证码和恢复码的表单外观，保留各组件自己的校验状态。
+.login-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+
+  > mat-icon {
+    position: absolute;
+    left: var(--ui-space-4);
+    width: 1em;
+    height: 1em;
+    font-size: 19px;
+    color: var(--ui-color-text-secondary);
+    pointer-events: none;
+  }
+
+  > input {
+    width: 100%;
+    min-width: 0;
+    min-height: var(--ui-control-lg);
+    padding: 0 var(--ui-space-4);
+    border: 1px solid transparent;
+    border-radius: 16px;
+    background: var(--ui-hover);
+    font: 400 14px var(--ui-font-sans);
+    color: var(--ui-color-text-primary);
+
+    &::placeholder {
+      color: var(--ui-color-text-secondary);
+    }
+
+    &:focus {
+      background: var(--ui-color-surface-panel);
+      border-color: var(--ui-color-text-primary);
+      box-shadow: 0 0 0 4px var(--ui-hair);
+      outline: 2px solid transparent;
+    }
+
+    &[aria-invalid='true'] {
+      border-color: var(--ui-color-error);
+
+      &:focus {
+        box-shadow: var(--ui-error-focus-ring);
+      }
+    }
+  }
+
+  > mat-icon + input {
+    padding-left: 46px;
+  }
+
+  &:has(button) > input {
+    padding-right: 48px;
+  }
+}

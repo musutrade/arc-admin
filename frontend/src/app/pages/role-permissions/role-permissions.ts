@@ -12,6 +12,7 @@ import { ModuleUnlockService } from '../../core/module-unlock.service';
 import { PermissionGroup, RolePermissionRow } from '../../core/models';
 import { StepUpCredentials, StepUpDialog } from '../../core/step-up.dialog';
 import { AssignPermissionsDialog } from './assign-permissions.dialog';
+import { RoleFilterBar, matchesRole } from '../roles/role-filter-bar';
 import { RoleEditorDialog, RoleEditorResult } from '../roles/role-editor.dialog';
 import {
   CodeBadgeComponent,
@@ -28,6 +29,7 @@ import {
     MatSnackBarModule,
     MatTooltipModule,
     PageHeaderComponent,
+    RoleFilterBar,
     TableSkeletonComponent,
     EmptyStateComponent,
     StatusBadgeComponent,
@@ -38,6 +40,13 @@ import {
 })
 export class RolePermissionsPage implements OnInit {
   readonly rows = signal<RolePermissionRow[]>([]);
+  readonly status = signal('all');
+  readonly search = signal('');
+  readonly filteredRows = computed(() =>
+    this.rows().filter((role) =>
+      matchesRole(role.roleName, role.roleCode, role.active, this.status(), this.search()),
+    ),
+  );
   readonly loading = signal(true);
   readonly hasLoaded = signal(false);
   readonly error = signal<string | null>(null);
@@ -51,6 +60,11 @@ export class RolePermissionsPage implements OnInit {
   private readonly snackBar = inject(MatSnackBar);
 
   readonly canCreateRole = computed(() => this.auth.hasPermission('role:write'));
+
+  readonly activeRoleCount = computed(() => this.rows().filter((role) => role.active).length);
+  readonly editableCount = computed(
+    () => this.rows().filter((row) => row.roleCode !== 'super_admin').length,
+  );
 
   ngOnInit(): void {
     void this.loadRows();

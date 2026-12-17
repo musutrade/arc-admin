@@ -96,6 +96,23 @@ describe('DepartmentsPage', () => {
     expect(page.departments()).toHaveLength(3);
     expect(page.activeCount()).toBe(2);
     expect(page.memberCount()).toBe(6);
+    expect(page.statCards()[1].ratio).toBeCloseTo(2 / 3);
+    expect(page.statCards()[3].ratio).toBeCloseTo(1 / 3);
+    page.departments.set([]);
+    expect(page.statCards()[1].ratio).toBeUndefined();
+    expect(page.statCards()[3].ratio).toBeUndefined();
+  });
+
+  it('reports department totals and filters by status while keeping the ancestor path', async () => {
+    expect(page.statusOptions().map((option) => option.count)).toEqual([3, 2, 1]);
+    expect(page.statCards().map((card) => card.value)).toEqual(['3', '2', '6', '1']);
+    const element: HTMLElement = fixture.nativeElement;
+    const tabs = element.querySelectorAll<HTMLButtonElement>('app-segmented [role="tab"]');
+    tabs[2].click();
+    await fixture.whenStable();
+    expect(page.statusFilter()).toBe('inactive');
+    expect(tabs[2].getAttribute('aria-selected')).toBe('true');
+    expect(page.visibleDepartments().map((department) => department.id)).toEqual([1, 2, 3]);
   });
 
   it('collapses descendants and keeps ancestors during search', async () => {

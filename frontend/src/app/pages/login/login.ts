@@ -1,14 +1,17 @@
+import { NgOptimizedImage } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormField, form, required, submit, validate } from '@angular/forms/signals';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router } from '@angular/router';
 import { apiErrorMessage } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
 import { authenticatorCodeError } from '../../core/authenticator-code';
 import { AuthenticatorCodeField } from '../../core/authenticator-code-field';
 import { APP_CONFIG } from '../../core/runtime-config';
+import { ThemeService } from '../../core/theme.service';
 import { LoginResponse } from '../../generated/api/models/login-response';
 import { MfaMethodSchema } from '../../generated/api/models/mfa-method-schema';
 import {
@@ -23,12 +26,14 @@ type LoginStep = 'password' | 'totp' | 'recovery' | 'recoveryCodes';
 @Component({
   selector: 'app-login',
   imports: [
+    NgOptimizedImage,
     AlertBannerComponent,
     AuthenticatorCodeField,
     CodeBadgeComponent,
     FormField,
     MatIconModule,
     MatProgressSpinnerModule,
+    MatTooltipModule,
     PasswordFieldComponent,
     RecoveryCodesPanelComponent,
   ],
@@ -45,6 +50,9 @@ export class LoginPage {
   readonly enrollmentQrCode = signal('');
   readonly recoveryCodes = signal<readonly string[]>([]);
   readonly appConfig = inject(APP_CONFIG);
+  readonly theme = inject(ThemeService);
+  readonly year = new Date().getFullYear();
+  readonly headline = (this.appConfig.loginTitle ?? '每一家店铺，\n权限井井有条。').split('\n');
 
   private readonly router = inject(Router);
   readonly auth = inject(AuthService);

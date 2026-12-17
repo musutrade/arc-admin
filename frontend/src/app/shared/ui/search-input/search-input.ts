@@ -1,4 +1,14 @@
-import { Component, DestroyRef, effect, inject, input, model, output } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  input,
+  model,
+  output,
+  viewChild,
+} from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
@@ -7,11 +17,13 @@ import { MatTooltipModule } from '@angular/material/tooltip';
   imports: [MatIconModule, MatTooltipModule],
   host: {
     '[attr.placeholder]': 'null',
+    '(document:keydown./)': 'focusShortcut($event)',
   },
   template: `
     <div class="search-input-wrap" [class.is-compact]="compact()">
       <mat-icon class="search-leading-icon" aria-hidden="true">search</mat-icon>
       <input
+        #search
         type="search"
         [value]="value()"
         [placeholder]="placeholder()"
@@ -20,6 +32,9 @@ import { MatTooltipModule } from '@angular/material/tooltip';
         (input)="onInput($event)"
         (keydown.escape)="onEscape($event)"
       />
+      @if (!value() && !disabled()) {
+        <kbd aria-hidden="true">/</kbd>
+      }
       @if (clearable() && value().length > 0 && !disabled()) {
         <button
           type="button"
@@ -37,7 +52,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
     :host {
       display: block;
       flex: 1;
-      min-width: 240px;
+      min-width: min(240px, 100%);
     }
 
     .search-input-wrap {
@@ -47,25 +62,35 @@ import { MatTooltipModule } from '@angular/material/tooltip';
       width: 100%;
     }
 
+    kbd {
+      position: absolute;
+      right: 14px;
+      color: var(--ui-text-3);
+      font: 500 12px var(--ui-font-sans);
+      pointer-events: none;
+    }
+    .search-input-wrap:focus-within kbd {
+      display: none;
+    }
     .search-leading-icon {
       position: absolute;
       left: var(--ui-space-3);
-      width: 20px;
-      height: 20px;
-      font-size: 20px;
+      width: 18px;
+      height: 18px;
+      font-size: 18px;
       color: var(--ui-color-text-tertiary);
       pointer-events: none;
     }
 
     input {
       width: 100%;
-      min-height: var(--ui-control-md);
+      min-height: var(--ui-control-sm);
       padding: 0 38px 0 40px;
-      border: 1px solid var(--ui-color-border);
-      border-radius: var(--ui-radius-lg);
-      background: var(--mat-sys-surface-container-lowest);
+      border: 1px solid transparent;
+      border-radius: var(--ui-radius-pill);
+      background: var(--ui-hover);
       font-family: inherit;
-      font-size: 14px;
+      font-size: 13px;
       color: var(--ui-color-text-primary);
       transition:
         border-color var(--ui-duration-fast) var(--ui-ease-standard),
@@ -94,7 +119,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
     }
 
     .search-input-wrap.is-compact input {
-      min-height: 36px;
+      min-height: var(--ui-control-sm);
       font-size: 13px;
     }
 
@@ -108,7 +133,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
       justify-content: center;
       padding: 0;
       border: none;
-      border-radius: var(--ui-radius-md);
+      border-radius: var(--ui-radius-pill);
       background: transparent;
       color: var(--ui-color-text-tertiary);
       cursor: pointer;
@@ -131,6 +156,20 @@ import { MatTooltipModule } from '@angular/material/tooltip';
     @media (max-width: 768px) {
       :host {
         min-width: 100%;
+      }
+
+      kbd {
+        display: none;
+      }
+      .search-input-wrap input,
+      .search-input-wrap.is-compact input {
+        min-height: var(--ui-control-md);
+      }
+
+      .search-clear-btn {
+        width: var(--ui-control-md);
+        height: var(--ui-control-md);
+        right: 0;
       }
     }
   `,
@@ -156,6 +195,28 @@ export class SearchInputComponent {
       }
     });
     this.destroyRef.onDestroy(() => this.cancelTimer());
+  }
+
+  private readonly search = viewChild.required<ElementRef<HTMLInputElement>>('search');
+
+  protected focusShortcut(event: Event): void {
+    if (event.defaultPrevented) return;
+    if (
+      event.target instanceof HTMLElement &&
+      event.target.closest('input, textarea, select, [contenteditable], [role="dialog"]')
+    )
+      return;
+    const input = this.search().nativeElement;
+    if (
+      input.disabled ||
+      !input.getClientRects().length ||
+      input.ownerDocument.querySelector(
+        '[aria-modal="true"], .cdk-overlay-pane [role="menu"], mat-dialog-container',
+      )
+    )
+      return;
+    event.preventDefault();
+    input.focus();
   }
 
   protected onInput(event: Event): void {

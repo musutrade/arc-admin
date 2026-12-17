@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatIconModule } from '@angular/material/icon';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
@@ -13,6 +14,7 @@ import { ModuleUnlockService } from '../../core/module-unlock.service';
 import { StepUpDialog } from '../../core/step-up.dialog';
 import { DataScope, PermissionGroup, Role, RolePermissionRow } from '../../core/models';
 import { AssignPermissionsDialog } from '../role-permissions/assign-permissions.dialog';
+import { RoleFilterBar, matchesRole } from './role-filter-bar';
 import { RoleEditorDialog, RoleEditorResult } from './role-editor.dialog';
 import {
   CodeBadgeComponent,
@@ -27,10 +29,12 @@ import {
   selector: 'app-roles',
   imports: [
     MatIconModule,
+    MatMenuModule,
     MatDialogModule,
     MatSnackBarModule,
     MatTooltipModule,
     PageHeaderComponent,
+    RoleFilterBar,
     TableSkeletonComponent,
     EmptyStateComponent,
     StatusBadgeComponent,
@@ -42,6 +46,13 @@ import {
 })
 export class RolesPage implements OnInit {
   readonly roles = signal<Role[]>([]);
+  readonly status = signal('all');
+  readonly search = signal('');
+  readonly filteredRoles = computed(() =>
+    this.roles().filter((role) =>
+      matchesRole(role.name, role.code, role.isActive, this.status(), this.search()),
+    ),
+  );
   readonly loading = signal(true);
   readonly hasLoaded = signal(false);
   readonly error = signal<string | null>(null);
@@ -59,6 +70,9 @@ export class RolesPage implements OnInit {
   readonly canWrite = computed(() => this.auth.hasPermission('role:write'));
   readonly canAssign = computed(() => this.auth.hasPermission('role:permissions:write'));
   readonly activeRoleCount = computed(() => this.roles().filter((role) => role.isActive).length);
+  readonly usedGroupCount = computed(
+    () => new Set(this.roles().flatMap((role) => role.permissionGroupIds)).size,
+  );
   readonly roleSummaryText = computed(
     () => `共 ${this.roles().length} 个角色，已启用 ${this.activeRoleCount()} 个`,
   );
@@ -191,6 +205,8 @@ export class RolesPage implements OnInit {
       roleId: role.id,
       roleCode: role.code,
       roleName: role.name,
+      icon: role.icon,
+      color: role.color,
       usersAssigned: role.members,
       active: role.isActive,
       groupIds: role.permissionGroupIds,

@@ -26,6 +26,18 @@ describe('runtime product config', () => {
     });
   });
 
+  it('normalizes optional login copy while preserving a deliberate line break', () => {
+    const config = resolveRuntimeConfig({
+      loginTitle: ' 欢迎回来，\n继续工作。 ',
+      loginSubtitle: ' 使用公司账号登录 ',
+    });
+
+    expect(config.loginTitle).toBe('欢迎回来，\n继续工作。');
+    expect(config.loginSubtitle).toBe('使用公司账号登录');
+    expect(resolveRuntimeConfig({ loginTitle: ' ' }).loginTitle).toBeUndefined();
+    expect(resolveRuntimeConfig({ loginSubtitle: ' ' }).loginSubtitle).toBeUndefined();
+  });
+
   it('derives a theme key from the product slug', () => {
     const config = resolveRuntimeConfig({ appSlug: 'company-oa', themeStorageKey: ' ' });
 

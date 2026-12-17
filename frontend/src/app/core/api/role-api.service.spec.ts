@@ -47,7 +47,13 @@ describe('RoleApiService', () => {
     const rows = service.getRolePermissionRows();
     http.expectOne('/api/v1/roles').flush([apiRole]);
     await expect(rows).resolves.toEqual([
-      expect.objectContaining({ roleId: '3', roleName: '查看者', usersAssigned: 4 }),
+      expect.objectContaining({
+        roleId: '3',
+        roleName: '查看者',
+        usersAssigned: 4,
+        icon: 'badge',
+        color: 'success',
+      }),
     ]);
   });
 

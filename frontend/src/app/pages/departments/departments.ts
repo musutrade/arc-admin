@@ -13,6 +13,7 @@ import { DepartmentApiService } from '../../features/departments/data-access/dep
 import { DEPARTMENT_PERMISSIONS } from '../../features/departments/departments.permissions';
 import { Department } from '../../features/departments/models/department.model';
 import { DepartmentEditorDialog, DepartmentEditorResult } from './department-editor.dialog';
+import { SegmentedComponent } from '../../shared/ui/segmented/segmented';
 import {
   CodeBadgeComponent,
   EmptyStateComponent,
@@ -32,6 +33,7 @@ import {
     MatTooltipModule,
     PageHeaderComponent,
     SearchInputComponent,
+    SegmentedComponent,
     TableSkeletonComponent,
     EmptyStateComponent,
     StatusBadgeComponent,
@@ -64,10 +66,29 @@ export class DepartmentsPage implements OnInit {
   readonly memberCount = computed(() =>
     this.departments().reduce((total, department) => total + department.memberCount, 0),
   );
+  readonly inactiveCount = computed(() => this.departments().length - this.activeCount());
+  readonly statusOptions = computed(() => [
+    { value: 'all', label: '全部', count: this.departments().length },
+    { value: 'active', label: '启用', count: this.activeCount() },
+    { value: 'inactive', label: '停用', count: this.inactiveCount() },
+  ]);
   readonly statCards = computed<StatCard[]>(() => [
-    { label: '部门总数', value: String(this.departments().length) },
-    { label: '启用部门', value: String(this.activeCount()), pulse: true },
-    { label: '部门成员', value: String(this.memberCount()) },
+    { label: '部门总数', value: String(this.departments().length), icon: 'account_tree' },
+    {
+      label: '启用部门',
+      value: String(this.activeCount()),
+      icon: 'check_circle',
+      ratio: this.departments().length ? this.activeCount() / this.departments().length : undefined,
+    },
+    { label: '部门成员', value: String(this.memberCount()), icon: 'group' },
+    {
+      label: '停用部门',
+      value: String(this.inactiveCount()),
+      icon: 'pause_circle',
+      ratio: this.departments().length
+        ? this.inactiveCount() / this.departments().length
+        : undefined,
+    },
   ]);
   readonly isFiltering = computed(
     () => this.search().trim().length > 0 || this.statusFilter() !== 'all',

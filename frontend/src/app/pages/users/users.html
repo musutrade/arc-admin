@@ -1,6 +1,20 @@
-<div class="page">
-  <!-- 页面头部 -->
-  <app-page-header title="用户管理" description="管理系统用户、账号状态及其安全角色。">
+<div class="page" [class.with-member-panel]="!!member()">
+  <app-page-header title="成员" [count]="hasLoaded() ? total() : null" [description]="summary()">
+    @if (canSelect()) {
+      <button
+        pageHeaderActions
+        type="button"
+        class="btn-outline batch-toggle"
+        [attr.aria-label]="batchMode() ? '退出批量操作' : '批量操作'"
+        [matTooltip]="batchMode() ? '退出批量操作' : '批量操作'"
+        [attr.aria-pressed]="batchMode()"
+        (click)="toggleBatchMode()"
+        [disabled]="busy()"
+      >
+        <mat-icon aria-hidden="true">{{ batchMode() ? 'close' : 'checklist' }}</mat-icon>
+        <span>{{ batchMode() ? '退出批量操作' : '批量操作' }}</span>
+      </button>
+    }
     @if (canWrite()) {
       <button
         pageHeaderActions
@@ -9,66 +23,68 @@
         (click)="onCreate()"
         [disabled]="busy()"
       >
-        <mat-icon aria-hidden="true">person_add</mat-icon>
-        <span>新增用户</span>
+        <mat-icon aria-hidden="true">add</mat-icon>
+        新增成员
       </button>
     }
   </app-page-header>
 
-  <!-- 过滤栏 -->
-  <div class="filter-bar">
-    <app-search-input
-      [(value)]="search"
-      placeholder="按用户名或邮箱搜索..."
-      ariaLabel="按用户名或邮箱搜索用户"
-      [debounceMs]="300"
-      (searchChange)="searchUsers($event)"
-    />
-    <div class="filter-select-group">
-      <span>角色：</span>
+  @if (stats().length) {
+    <app-stats-grid [items]="stats()" ariaLabel="用户统计概览" />
+  }
+
+  <div class="table-card">
+    <div class="member-toolbar">
+      <app-segmented
+        ariaLabel="按状态筛选用户"
+        [options]="statusOptions()"
+        [value]="statusFilter()"
+        (valueChange)="applyStatusFilter($event)"
+      />
+      <app-search-input
+        [(value)]="search"
+        placeholder="搜索成员"
+        ariaLabel="按用户名或邮箱搜索用户"
+        [compact]="true"
+        [debounceMs]="300"
+        (searchChange)="searchUsers($event)"
+      />
+      <button
+        type="button"
+        class="tools-btn"
+        aria-label="筛选与排序"
+        matTooltip="筛选与排序"
+        aria-controls="member-filters"
+        [attr.aria-expanded]="filtersOpen()"
+        (click)="filtersOpen.set(!filtersOpen())"
+      >
+        <mat-icon aria-hidden="true">tune</mat-icon>
+      </button>
+    </div>
+    <div id="member-filters" class="filter-options" [hidden]="!filtersOpen()">
       <select
         class="filter-select"
+        #roles
         aria-label="按角色筛选用户"
         [value]="roleFilter()"
-        (change)="applyRoleFilter($any($event.target).value)"
+        (change)="applyRoleFilter(roles.value)"
       >
         <option value="all">全部角色</option>
         @for (r of roleOptions(); track r) {
           <option [value]="r">{{ r }}</option>
         }
       </select>
-    </div>
-    <div class="filter-select-group">
-      <span>排序：</span>
       <select
         class="filter-select"
+        #sorting
         aria-label="按创建时间或姓名排序用户"
         [value]="sortOption()"
-        (change)="applySort($any($event.target).value)"
+        (change)="applySort(sorting.value)"
       >
-        <option value="createdAt:desc">最新创建</option>
-        <option value="createdAt:asc">最早创建</option>
-        <option value="displayName:asc">姓名升序</option>
-        <option value="displayName:desc">姓名降序</option>
-        <option value="lastLoginAt:desc">最近登录</option>
-        <option value="username:asc">用户名升序</option>
+        @for (option of sortOptions; track option.value) {
+          <option [value]="option.value">{{ option.label }}</option>
+        }
       </select>
-    </div>
-    <div class="filter-select-group">
-      <span>状态：</span>
-      <select
-        class="filter-select"
-        aria-label="按状态筛选用户"
-        [value]="statusFilter()"
-        (change)="applyStatusFilter($any($event.target).value)"
-      >
-        <option value="all">全部状态</option>
-        <option value="active">启用</option>
-        <option value="inactive">停用</option>
-        <option value="suspended">已暂停</option>
-      </select>
-    </div>
-    <div class="filter-meta">
       <button
         type="button"
         class="reset-filters"
@@ -76,21 +92,35 @@
         [disabled]="!hasActiveFilters()"
         aria-label="重置用户筛选条件"
       >
-        <mat-icon aria-hidden="true">filter_list_off</mat-icon>
-        <span>重置筛选</span>
+        <mat-icon aria-hidden="true">restart_alt</mat-icon>
+        重置筛选
       </button>
-      <div class="filter-divider" aria-hidden="true"></div>
-      <span class="filter-count" aria-live="polite">
-        @if (activeFilterCount() > 0) {
-          已选 <b>{{ activeFilterCount() }}</b> 项筛选 ·
-        }
-        共 <b>{{ total() }}</b> 条结果
-      </span>
     </div>
-  </div>
+    @if (!filtersOpen() && (roleFilter() !== 'all' || sortOption() !== 'createdAt:desc')) {
+      <div class="filter-options">
+        @if (roleFilter() !== 'all') {
+          <button
+            type="button"
+            class="filter-chip"
+            (click)="applyRoleFilter('all')"
+            [attr.aria-label]="'清除角色筛选 ' + roleFilter()"
+          >
+            {{ roleFilter() }} <mat-icon aria-hidden="true">close</mat-icon>
+          </button>
+        }
+        @if (sortOption() !== 'createdAt:desc') {
+          <button
+            type="button"
+            class="filter-chip"
+            (click)="applySort('createdAt:desc')"
+            aria-label="恢复默认排序"
+          >
+            {{ sorting.selectedOptions[0]?.text }} <mat-icon aria-hidden="true">close</mat-icon>
+          </button>
+        }
+      </div>
+    }
 
-  <!-- 数据表格 -->
-  <div class="table-card">
     @if (error()) {
       <app-empty-state
         icon="error"
@@ -101,145 +131,101 @@
         (action)="retry()"
       />
     } @else if (loading() && !hasLoaded()) {
-      <app-table-skeleton [rows]="6" [columns]="7" ariaLabel="正在加载用户" />
+      <app-table-skeleton [rows]="6" [columns]="6" ariaLabel="正在加载用户" />
     } @else {
       @if (loading()) {
         <div class="table-refresh-bar" role="status" aria-label="正在刷新用户列表"></div>
       }
-      <div class="table-scroll" role="region" tabindex="0" aria-label="用户列表，可横向滚动">
-        <table class="data-table sticky-actions users-table">
+      @if (batchMode()) {
+        <div class="batch-controls">
+          <mat-checkbox
+            aria-label="选择当前页全部可操作用户"
+            [checked]="allChecked()"
+            [indeterminate]="someChecked()"
+            [disabled]="busy()"
+            (change)="toggleAll($event.checked)"
+            >全选本页</mat-checkbox
+          >
+        </div>
+      }
+      <div class="table-scroll" role="region" tabindex="0" aria-label="用户列表">
+        <table class="data-table responsive-rows users-table">
           <caption class="visually-hidden">
             系统用户列表
           </caption>
           <thead>
             <tr>
-              <th scope="col" class="th-check">
-                <mat-checkbox
-                  aria-label="选择当前页全部可操作用户"
-                  [checked]="allChecked()"
-                  [indeterminate]="someChecked()"
-                  (change)="toggleAll($event.checked)"
-                  color="primary"
-                />
-              </th>
-              <th scope="col">用户</th>
-              <th scope="col">邮箱</th>
+              <th scope="col">成员</th>
               <th scope="col">角色</th>
+              @if (canManageDepartment()) {
+                <th scope="col">部门</th>
+              }
               <th scope="col">状态</th>
               <th scope="col">最近登录</th>
-              <th scope="col" class="th-actions">操作</th>
+              <th scope="col"><span class="visually-hidden">查看详情</span></th>
             </tr>
           </thead>
           <tbody>
             @for (u of pagedUsers(); track u.id) {
-              <tr [class.selected]="selected().has(u.id)">
-                <td>
-                  <mat-checkbox
-                    [attr.aria-label]="'选择用户 ' + u.name"
-                    [checked]="selected().has(u.id)"
-                    [disabled]="isCurrentUser(u) || busy()"
-                    (change)="toggleRow(u.id, $event.checked)"
-                    color="primary"
-                  />
-                </td>
-                <td>
+              <tr [class.selected]="selected().has(u.id) || member()?.id === u.id">
+                <td class="identity">
                   <div class="user-cell">
-                    <span class="avatar" [style.background]="u.avatarColor" aria-hidden="true">{{
+                    @if (batchMode()) {
+                      <mat-checkbox
+                        [attr.aria-label]="'选择用户 ' + u.name"
+                        [checked]="selected().has(u.id)"
+                        [disabled]="isCurrentUser(u) || busy()"
+                        (change)="toggleRow(u.id, $event.checked)"
+                      />
+                    }
+                    <span class="avatar" [attr.data-avatar]="u.avatarColor" aria-hidden="true">{{
                       initials(u.name)
                     }}</span>
-                    <span class="user-name">{{ u.name }}</span>
+                    <div>
+                      <strong>{{ u.name }}</strong><small>{{ u.email || u.username }}</small>
+                    </div>
                   </div>
                 </td>
-                <td class="cell-secondary">{{ u.email }}</td>
-                <td>
-                  <div class="role-tags">
-                    @for (r of u.roles; track r) {
-                      <span
-                        class="role-tag"
-                        [class.role-tag-accent]="
-                          r.includes('管理员') ||
-                          r.includes('负责人') ||
-                          r.includes('Admin') ||
-                          r.includes('Lead')
-                        "
-                      >
-                        {{ r }}
-                      </span>
-                    }
-                  </div>
+                <td class="cell-roles">
+                  <span class="mobile-label">角色 </span>{{ u.roles.join(' · ') || '未分配' }}
                 </td>
-                <td>
+                @if (canManageDepartment()) {
+                  <td class="cell-department">
+                    <span class="mobile-label">部门 </span>{{ departmentName(u) }}
+                  </td>
+                }
+                <td class="cell-status">
                   <app-status-badge
                     [label]="statusMeta[u.status].label"
                     [tone]="statusMeta[u.status].tone"
                   />
                 </td>
-                <td class="cell-tertiary">
+                <td class="cell-login">
                   @if (u.lastLogin) {
-                    {{ u.lastLogin | date: 'yyyy-MM-dd HH:mm' : '+0800' }}
+                    <span class="mobile-label">最近登录 </span
+                    >{{ u.lastLogin | date: 'yyyy-MM-dd HH:mm' : '+0800' }}
                   } @else {
                     从未登录
                   }
                 </td>
-                <td class="td-actions">
-                  @if (canWrite()) {
-                    <button
-                      type="button"
-                      class="row-btn"
-                      (click)="onEdit(u)"
-                      matTooltip="编辑用户"
-                      [attr.aria-label]="'编辑用户 ' + u.name"
-                      [disabled]="busy()"
-                    >
-                      <mat-icon aria-hidden="true">edit</mat-icon>
-                    </button>
-                  }
-                  @if (canResetPassword()) {
-                    <button
-                      type="button"
-                      class="row-btn"
-                      (click)="onResetPassword(u)"
-                      matTooltip="重置密码"
-                      [attr.aria-label]="'重置用户密码 ' + u.name"
-                      [disabled]="busy()"
-                    >
-                      <mat-icon aria-hidden="true">lock_reset</mat-icon>
-                    </button>
-                  }
-                  @if (canManageStatus() && !isCurrentUser(u)) {
-                    <button
-                      type="button"
-                      class="row-btn status-action"
-                      [class.is-activate]="u.status !== 'active'"
-                      (click)="onToggleStatus(u)"
-                      [matTooltip]="u.status === 'active' ? '停用用户' : '启用用户'"
-                      [attr.aria-label]="
-                        (u.status === 'active' ? '停用用户 ' : '启用用户 ') + u.name
-                      "
-                      [disabled]="busy()"
-                    >
-                      <mat-icon aria-hidden="true">{{
-                        u.status === 'active' ? 'person_off' : 'person_check'
-                      }}</mat-icon>
-                    </button>
-                  }
-                  @if (canDeactivate() && !isCurrentUser(u)) {
-                    <button
-                      type="button"
-                      class="row-btn danger"
-                      (click)="onDelete(u)"
-                      matTooltip="删除用户"
-                      [attr.aria-label]="'删除用户 ' + u.name"
-                      [disabled]="busy()"
-                    >
-                      <mat-icon aria-hidden="true">delete</mat-icon>
-                    </button>
-                  }
+                <td class="go">
+                  <button
+                    #trigger
+                    type="button"
+                    class="open-detail"
+                    (click)="showMember(u, trigger)"
+                    matTooltip="查看成员详情"
+                    [attr.aria-label]="'查看成员详情 ' + u.name"
+                    [attr.aria-expanded]="member()?.id === u.id"
+                    [disabled]="busy()"
+                  >
+                    <mat-icon aria-hidden="true">chevron_right</mat-icon>
+                  </button>
                 </td>
               </tr>
             } @empty {
               <tr>
-                <td colspan="7">
+                <td [attr.colspan]="canManageDepartment() ? 6 : 5">
                   <app-empty-state
                     icon="search_off"
                     [message]="hasActiveFilters() ? '没有匹配的用户' : '暂无用户数据'"
@@ -255,52 +241,56 @@
           </tbody>
         </table>
       </div>
-
-      <!-- 批量操作 + 分页 -->
       <app-pagination-bar
         mode="numbered"
         [page]="page()"
         [pageSize]="pageSize"
         [total]="total()"
         [itemCount]="users().length"
-        [highlight]="selectedCount() > 0"
         [disabled]="loading() || busy()"
         (pageChange)="goToPage($event)"
-      >
-        <div paginationLeading class="batch-actions">
-          <span class="batch-count"
-            >已选择 <b>{{ selectedCount() }}</b> 个用户</span
-          >
-          @if (selectedCount() > 0) {
-            <span class="batch-divider" aria-hidden="true"></span>
-            @if (canDeactivate()) {
-              <button
-                type="button"
-                class="batch-btn danger"
-                (click)="deleteSelected()"
-                [disabled]="busy()"
-              >
-                <mat-icon aria-hidden="true">delete</mat-icon>删除所选用户
-              </button>
-            }
-            @if (canManageRoles()) {
-              <button
-                type="button"
-                class="batch-btn primary"
-                (click)="changeSelectedRoles()"
-                [disabled]="busy()"
-              >
-                <mat-icon aria-hidden="true">rule</mat-icon>修改角色
-              </button>
-            }
-          }
-        </div>
-      </app-pagination-bar>
+      />
     }
   </div>
-
-  <!-- 统计卡片(Bento Grid) -->
-  @if (stats().length > 0) {
-    <app-stats-grid [items]="stats()" ariaLabel="用户统计概览" />
+  @if (batchMode() && selectedCount() > 0) {
+    <div class="batch-actions">
+      <span aria-live="polite">已选 {{ selectedCount() }} 人</span>
+      @if (canDeactivate()) {
+        <button type="button" class="batch-delete" (click)="deleteSelected()" [disabled]="busy()">
+          <mat-icon aria-hidden="true">delete</mat-icon>删除所选用户
+        </button>
+      }
+      @if (canManageRoles()) {
+        <button
+          type="button"
+          class="btn-primary"
+          (click)="changeSelectedRoles()"
+          [disabled]="busy()"
+        >
+          <mat-icon aria-hidden="true">rule</mat-icon>修改角色
+        </button>
+      }
+    </div>
   }
 </div>
+
+@if (member(); as u) {
+  <app-member-panel
+    [user]="u"
+    [initials]="initials(u.name)"
+    [department]="canManageDepartment() ? departmentName(u) : null"
+    [roleColors]="roleColors()"
+    [status]="statusMeta[u.status]"
+    [canWrite]="canWrite()"
+    [canResetPassword]="canResetPassword()"
+    [canManageRoles]="canManageRoles()"
+    [canManageStatus]="canManageStatus() && !isCurrentUser(u)"
+    [canDelete]="canDeactivate() && !isCurrentUser(u)"
+    [busy]="busy()"
+    (closed)="closeMember()"
+    (edited)="onEdit(u, $event)"
+    (passwordReset)="onResetPassword(u)"
+    (statusChanged)="onToggleStatus(u)"
+    (deleted)="onDelete(u)"
+  />
+}

@@ -1,3 +1,4 @@
+import { NgOptimizedImage } from '@angular/common';
 import {
   Component,
   computed,
@@ -19,11 +20,28 @@ import { ThemeService } from '../core/theme.service';
 import { AuthService } from '../core/auth.service';
 import { ChangePasswordDialog } from '../core/change-password.dialog';
 import { APP_CONFIG } from '../core/runtime-config';
-import { APP_NAVIGATION, NavigationGroup, NavigationItem } from '../app.navigation';
+import { APP_NAVIGATION, NavigationLink, NavigationItem } from '../app.navigation';
+
+import { QuickSearch, SearchResult } from './quick-search';
+
+const SECURITY: NavigationLink = {
+  kind: 'link',
+  id: 'security',
+  label: '账号安全',
+  icon: 'encrypted',
+  route: '/security',
+  permissions: [],
+};
+
+function linksOf(item: NavigationItem): readonly NavigationLink[] {
+  if (item.kind === 'link') return [item];
+  return item.children.map((child) => ({ ...child, icon: child.icon ?? item.icon }));
+}
 
 @Component({
   selector: 'app-layout',
   imports: [
+    NgOptimizedImage,
     RouterOutlet,
     RouterLink,
     RouterLinkActive,
@@ -36,18 +54,40 @@ import { APP_NAVIGATION, NavigationGroup, NavigationItem } from '../app.navigati
   templateUrl: './layout.html',
   styleUrl: './layout.scss',
   host: {
-    '(document:keydown.escape)': 'closeMobileNavigationOnEscape()',
+    '(document:keydown.control.k)': 'openSearch($event)',
+    '(document:keydown.meta.k)': 'openSearch($event)',
   },
 })
 export class LayoutComponent {
-  readonly collapsed = signal(false);
-  readonly sidebarOpen = signal(false);
-  readonly navigationItems = APP_NAVIGATION;
-  readonly expandedGroups = signal<ReadonlySet<string>>(new Set());
   readonly currentUrl = signal('');
-  private readonly sidebarPanel = viewChild.required<ElementRef<HTMLElement>>('sidebarPanel');
-  private readonly mobileMenuButton =
-    viewChild.required<ElementRef<HTMLButtonElement>>('mobileMenuButton');
+  private readonly allLinks = APP_NAVIGATION.flatMap(linksOf);
+  readonly navigationItems = computed(() =>
+    this.allLinks.filter((link) => this.auth.hasAllPermissions(link.permissions)),
+  );
+  readonly canSearchMembers = computed(() =>
+    this.navigationItems().some((item) => item.id === 'users'),
+  );
+  readonly mobileItems = computed(() => this.navigationItems().slice(0, 4));
+  readonly moreItems = computed(() => [...this.navigationItems().slice(4), SECURITY]);
+  readonly section = computed(() =>
+    [...this.allLinks, SECURITY].find((link) => this.isActive(link)),
+  );
+  readonly groupLabel = computed(() => {
+    switch (this.section()?.id) {
+      case 'users':
+      case 'departments':
+        return '组织';
+      case 'roles':
+      case 'permissions':
+      case 'role-permissions':
+        return '权限';
+      default:
+        return '';
+    }
+  });
+  readonly moreActive = computed(() => this.moreItems().some((link) => this.isActive(link)));
+  readonly security = SECURITY;
+  readonly shortcut = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
   private readonly mainContent = viewChild.required<ElementRef<HTMLElement>>('mainContent');
   private readonly theme = inject(ThemeService);
   private readonly router = inject(Router);
@@ -58,83 +98,48 @@ export class LayoutComponent {
   readonly appConfig = inject(APP_CONFIG);
   readonly isDark = this.theme.isDark;
 
-  readonly currentSectionLabel = computed(() => this.resolveSectionLabel(this.currentUrl()));
-
   constructor() {
-    this.syncNavigation(this.router.url);
+    this.currentUrl.set(this.router.url);
     this.router.events
       .pipe(
         filter((event): event is NavigationEnd => event instanceof NavigationEnd),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((event) => this.syncNavigation(event.urlAfterRedirects));
+      .subscribe((event) => this.currentUrl.set(event.urlAfterRedirects));
   }
 
   toggleTheme(): void {
     this.theme.toggle();
   }
 
-  toggleSidebar(): void {
-    this.collapsed.update((v) => !v);
+  isActive(link: NavigationLink): boolean {
+    const path = this.currentUrl().split(/[?#]/, 1)[0];
+    return path === link.route || path.startsWith(link.route + '/');
   }
 
-  canAccess(item: NavigationItem): boolean {
-    return this.auth.hasAllPermissions(item.permissions);
-  }
-
-  isNavigationActive(item: NavigationItem): boolean {
-    return item.kind === 'group'
-      ? item.children.some((child) => this.isRouteActive(child.route))
-      : this.isRouteActive(item.route);
-  }
-
-  isGroupExpanded(id: string): boolean {
-    return this.expandedGroups().has(id);
-  }
-
-  toggleNavigationGroup(group: NavigationGroup): void {
-    if (this.collapsed()) {
-      this.collapsed.set(false);
-      this.expandedGroups.update((current) => new Set(current).add(group.id));
-      return;
-    }
-    this.expandedGroups.update((current) => {
-      const next = new Set(current);
-      if (next.has(group.id)) {
-        next.delete(group.id);
-      } else {
-        next.add(group.id);
-      }
-      return next;
-    });
-  }
-
-  toggleMobileNavigation(): void {
-    if (this.sidebarOpen()) {
-      this.closeMobileNavigation(true);
-      return;
-    }
-
-    this.sidebarOpen.set(true);
-    requestAnimationFrame(() => this.sidebarPanel().nativeElement.focus());
-  }
-
-  closeMobileNavigation(restoreFocus = false): void {
-    this.sidebarOpen.set(false);
-    if (restoreFocus) {
-      requestAnimationFrame(() => this.mobileMenuButton().nativeElement.focus());
-    }
+  openSearch(event?: Event): void {
+    if (!this.auth.currentUser() || this.dialog.openDialogs.length) return;
+    event?.preventDefault();
+    this.dialog
+      .open<QuickSearch, readonly NavigationLink[], SearchResult>(QuickSearch, {
+        data: [...this.navigationItems(), SECURITY],
+        width: '600px',
+        ariaLabel: '快速跳转',
+        autoFocus: 'input',
+      })
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((result) => {
+        if (!result) return;
+        const user = result.member;
+        const queryParams = user ? { search: user.username, member: user.id } : undefined;
+        void this.router.navigate([result.route], { queryParams });
+      });
   }
 
   focusMainContent(event: MouseEvent): void {
     event.preventDefault();
     this.mainContent().nativeElement.focus();
-  }
-
-  closeMobileNavigationOnEscape(): void {
-    if (this.sidebarOpen()) {
-      this.closeMobileNavigation(true);
-    }
   }
 
   openChangePassword(): void {
@@ -158,43 +163,5 @@ export class LayoutComponent {
     } finally {
       await this.router.navigate(['/login']);
     }
-  }
-
-  private syncNavigation(url: string): void {
-    this.currentUrl.set(url);
-    this.expandedGroups.update((current) => {
-      const next = new Set(current);
-      for (const item of this.navigationItems) {
-        if (
-          item.kind === 'group' &&
-          item.children.some((child) => this.isRouteActive(child.route))
-        ) {
-          next.add(item.id);
-        }
-      }
-      return next;
-    });
-  }
-
-  private resolveSectionLabel(url: string): string | null {
-    if (this.matchesRoute(url, '/security')) {
-      return '账号安全';
-    }
-    for (const item of this.navigationItems) {
-      const links = item.kind === 'group' ? item.children : [item];
-      const match = links.find((link) => this.matchesRoute(url, link.route));
-      if (match) {
-        return match.label;
-      }
-    }
-    return null;
-  }
-
-  private isRouteActive(route: string): boolean {
-    return this.matchesRoute(this.currentUrl(), route);
-  }
-
-  private matchesRoute(url: string, route: string): boolean {
-    return url === route || url.startsWith(`${route}/`) || url.startsWith(`${route}?`);
   }
 }

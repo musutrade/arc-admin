@@ -59,7 +59,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
     .code-value.variant-accent {
       background: var(--ui-color-primary-soft);
       color: var(--ui-color-on-primary-soft);
-      font-weight: 600;
+      font-weight: 500;
     }
 
     .code-badge-wrap.is-truncated .code-value {
@@ -85,6 +85,13 @@ import { MatTooltipModule } from '@angular/material/tooltip';
       transition:
         background-color var(--ui-duration-fast) var(--ui-ease-standard),
         color var(--ui-duration-fast) var(--ui-ease-standard);
+    }
+
+    @media (max-width: 768px) {
+      .copy-btn {
+        width: var(--ui-control-md);
+        height: var(--ui-control-md);
+      }
     }
 
     .copy-btn mat-icon {

@@ -5,7 +5,12 @@ import { Component, input } from '@angular/core';
   template: `
     <header class="page-header">
       <div class="page-header-copy">
-        <h1>{{ title() }}</h1>
+        <h1>
+          {{ title() }}
+          @if (count() !== null) {
+            <span class="page-count"> {{ count() }}</span>
+          }
+        </h1>
         @if (description()) {
           <p>{{ description() }}</p>
         }
@@ -31,5 +36,6 @@ import { Component, input } from '@angular/core';
 })
 export class PageHeaderComponent {
   readonly title = input.required<string>();
+  readonly count = input<number | string | null>(null);
   readonly description = input<string | null>(null);
 }

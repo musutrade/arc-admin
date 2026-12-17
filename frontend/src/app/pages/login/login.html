@@ -1,35 +1,50 @@
 <div class="login-page">
-  <main class="login-card">
-    <div class="login-header">
-      <div class="logo-badge"><mat-icon class="filled" aria-hidden="true">shield</mat-icon></div>
-      <h1>
-        @switch (step()) {
-          @case ('password') {
-            欢迎回来
-          }
-          @case ('totp') {
-            安全验证
-          }
-          @case ('recovery') {
-            使用恢复码
-          }
-          @case ('recoveryCodes') {
-            保存恢复码
-          }
+  <div class="rings" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <header class="login-header">
+    <img ngSrc="arc.svg" width="32" height="32" alt="" priority />
+    <p>{{ appConfig.appName }}</p>
+    @let themeLabel = theme.isDark() ? '切换到亮色模式' : '切换到暗色模式';
+    <button
+      type="button"
+      class="theme-btn ui-glass"
+      [matTooltip]="themeLabel"
+      [attr.aria-label]="themeLabel"
+      (click)="theme.toggle()"
+    >
+      <mat-icon aria-hidden="true">{{ theme.isDark() ? 'light_mode' : 'dark_mode' }}</mat-icon>
+    </button>
+  </header>
+
+  <main class="login-card" [class.show-codes]="step() === 'recoveryCodes'">
+    <div class="login-intro">
+      @switch (step()) {
+        @case ('password') {
+          <h1 class="headline">
+            @for (line of headline; track $index) {
+              <span [class.accent]="$last">{{ line }}</span>
+            }
+          </h1>
+          <p>{{ appConfig.loginSubtitle ?? '集中管理成员、角色与权限，谁能做什么，一目了然。' }}</p>
         }
-      </h1>
-      <p>
-        @if (step() === 'password') {
-          登录 {{ appConfig.appName }}
-        } @else if (step() === 'recoveryCodes') {
-          恢复码只显示一次
-        } @else {
-          完成二次验证后继续
+        @case ('totp') {
+          <h1>安全验证</h1>
+          <p>
+            {{ enrollmentSecret() ? '使用身份验证器扫描二维码或输入密钥' : '完成二次验证后继续' }}
+          </p>
         }
-      </p>
+        @case ('recovery') {
+          <h1>使用恢复码</h1>
+          <p>输入一组尚未使用的恢复码</p>
+        }
+        @case ('recoveryCodes') {
+          <h1>保存恢复码</h1>
+          <p>恢复码只显示一次</p>
+        }
+      }
     </div>
 
-    <div class="login-panel">
+    <div class="login-panel ui-glass">
       @switch (step()) {
         @case ('password') {
           <form
@@ -38,14 +53,9 @@
             novalidate
           >
             <div class="field">
-              <label for="username">用户名</label>
-              <div
-                class="input-wrap"
-                [class.input-error]="
-                  loginForm.username().touched() && loginForm.username().invalid()
-                "
-              >
-                <mat-icon aria-hidden="true">person</mat-icon>
+              <label class="visually-hidden" for="username">用户名</label>
+              <div class="login-field">
+                <mat-icon aria-hidden="true">alternate_email</mat-icon>
                 <input
                   id="username"
                   type="text"
@@ -90,7 +100,7 @@
 
             <button
               type="submit"
-              class="submit-btn"
+              class="btn-primary submit-btn"
               [disabled]="loading()"
               [attr.aria-busy]="loading()"
             >
@@ -101,11 +111,30 @@
                 <span>登录</span><mat-icon aria-hidden="true">arrow_forward</mat-icon>
               }
             </button>
+            <p class="login-note">敏感操作需二次验证</p>
           </form>
         }
 
         @case ('totp') {
           <form (submit)="onTotpSubmit(); $event.preventDefault()" class="login-form" novalidate>
+            @let canUsePasskey =
+              challengeToken() &&
+              !enrollmentSecret() &&
+              methods().includes('passkey') &&
+              auth.supportsPasskeys();
+            @if (canUsePasskey) {
+              <button
+                type="button"
+                class="btn-primary submit-btn passkey"
+                (click)="usePasskey()"
+                [disabled]="loading()"
+                [attr.aria-busy]="loading()"
+              >
+                <mat-icon aria-hidden="true">passkey</mat-icon>
+                <span>使用通行密钥继续</span>
+              </button>
+              <div class="separator">或</div>
+            }
             @if (enrollmentSecret()) {
               <div class="enrollment-block">
                 @if (enrollmentQrCode()) {
@@ -138,6 +167,8 @@
             <button
               type="submit"
               class="submit-btn"
+              [class.btn-primary]="!canUsePasskey"
+              [class.btn-outline]="canUsePasskey"
               [disabled]="loading()"
               [attr.aria-busy]="loading()"
             >
@@ -149,33 +180,21 @@
               }
             </button>
 
-            @if (!enrollmentSecret()) {
-              <div class="alternative-actions">
-                @if (methods().includes('passkey')) {
-                  <button
-                    type="button"
-                    class="secondary-btn"
-                    (click)="usePasskey()"
-                    [disabled]="loading() || !auth.supportsPasskeys()"
-                  >
-                    <mat-icon aria-hidden="true">passkey</mat-icon><span>使用通行密钥</span>
-                  </button>
-                }
-                @if (methods().includes('recoveryCode')) {
-                  <button
-                    type="button"
-                    class="text-btn"
-                    (click)="chooseRecovery()"
-                    [disabled]="loading()"
-                  >
-                    使用恢复码
-                  </button>
-                }
-              </div>
-            }
-            <button type="button" class="text-btn" (click)="restart()" [disabled]="loading()">
-              返回账号登录
-            </button>
+            <div class="alternative-actions">
+              @if (!enrollmentSecret() && methods().includes('recoveryCode')) {
+                <button
+                  type="button"
+                  class="text-btn"
+                  (click)="chooseRecovery()"
+                  [disabled]="loading()"
+                >
+                  使用恢复码
+                </button>
+              }
+              <button type="button" class="text-btn" (click)="restart()" [disabled]="loading()">
+                返回账号登录
+              </button>
+            </div>
           </form>
         }
 
@@ -187,10 +206,7 @@
           >
             <div class="field">
               <label for="recovery-code">恢复码</label>
-              <div
-                class="input-wrap"
-                [class.input-error]="recoveryForm.code().touched() && recoveryForm.code().invalid()"
-              >
+              <div class="login-field">
                 <mat-icon aria-hidden="true">key</mat-icon>
                 <input
                   id="recovery-code"
@@ -219,7 +235,7 @@
             }
             <button
               type="submit"
-              class="submit-btn"
+              class="btn-primary submit-btn"
               [disabled]="loading()"
               [attr.aria-busy]="loading()"
             >
@@ -247,4 +263,6 @@
       }
     </div>
   </main>
+
+  <footer>© {{ year }} {{ appConfig.appShortName }}</footer>
 </div>

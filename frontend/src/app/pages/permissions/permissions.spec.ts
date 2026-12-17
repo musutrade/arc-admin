@@ -65,11 +65,19 @@ describe('PermissionsPage', () => {
     await fixture.whenStable();
   });
 
-  it('loads permission groups and filters by keyword and type', () => {
+  it('loads permission groups and filters by keyword and type', async () => {
     expect(page.loading()).toBe(false);
     expect(page.totalCount()).toBe(3);
 
+    const counts = () =>
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.group-count'), (el) =>
+        el.textContent?.trim(),
+      );
+    expect(counts()).toEqual(['2', '1']);
+
     page.applyTypeFilter('api');
+    await fixture.whenStable();
+    expect(counts()).toEqual(['1']);
     expect(page.filteredGroups()).toHaveLength(1);
     expect(page.filteredGroups()[0].id).toBe('audit');
 
@@ -81,6 +89,20 @@ describe('PermissionsPage', () => {
     page.searchPermissions('查询接口');
     expect(page.totalCount()).toBe(1);
     expect(page.filteredGroups()[0].permissions[0].id).toBe('3');
+  });
+
+  it('shows category totals and switches the visible permissions through the toolbar', async () => {
+    expect(page.typeOptions().map((option) => option.count)).toEqual([3, 1, 1, 1]);
+    const element: HTMLElement = fixture.nativeElement;
+    const tabs = element.querySelectorAll<HTMLButtonElement>('app-segmented [role="tab"]');
+    tabs[2].click();
+    await fixture.whenStable();
+    expect(page.typeFilter()).toBe('button');
+    expect(element.querySelectorAll('.perm-row')).toHaveLength(1);
+    expect(element.querySelector('.perm-name')?.textContent).toContain('编辑用户');
+    element.querySelector<HTMLButtonElement>('.reset-filters')!.click();
+    await fixture.whenStable();
+    expect(page.totalCount()).toBe(3);
   });
 
   it('toggles collapsed group state and auto-expands matching groups while searching', async () => {

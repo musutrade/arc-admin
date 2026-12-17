@@ -32,7 +32,8 @@
               }
             ],
             "styles": [
-              "@fontsource/material-symbols-outlined/index.css",
+              "@fontsource-variable/inter/index.css",
+              "@fontsource/material-symbols-outlined/300.css",
               "src/styles.scss"
             ]
           },

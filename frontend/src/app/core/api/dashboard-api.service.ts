@@ -11,9 +11,19 @@ export class DashboardApiService {
     const stats = await this.api.invoke(getDashboardStats);
     return [
       { label: '用户总数', value: String(stats.totalUsers), icon: 'group' },
-      { label: '启用用户', value: String(stats.activeUsers), icon: 'verified_user' },
+      {
+        label: '启用用户',
+        value: String(stats.activeUsers),
+        icon: 'verified_user',
+        ratio: stats.totalUsers ? stats.activeUsers / stats.totalUsers : undefined,
+      },
       { label: '角色总数', value: String(stats.totalRoles), icon: 'badge' },
-      { label: '已暂停用户', value: String(stats.suspendedUsers), icon: 'person_off' },
+      {
+        label: '已暂停用户',
+        value: String(stats.suspendedUsers),
+        icon: 'person_off',
+        ratio: stats.totalUsers ? stats.suspendedUsers / stats.totalUsers : undefined,
+      },
     ];
   }
 }

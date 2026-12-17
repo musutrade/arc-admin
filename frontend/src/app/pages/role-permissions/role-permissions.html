@@ -1,6 +1,14 @@
 <div class="page">
   <!-- 页面头部 -->
-  <app-page-header title="权限分配" description="按角色配置精细化功能访问权限。">
+  <app-page-header
+    title="权限分配"
+    [count]="hasLoaded() && !error() ? rows().length : null"
+    [description]="
+      hasLoaded() && !error()
+        ? '可为 ' + editableCount() + ' 个角色分配功能权限'
+        : '按角色配置功能访问权限。'
+    "
+  >
     @if (canCreateRole()) {
       <button
         pageHeaderActions
@@ -17,6 +25,13 @@
 
   <!-- 角色表格 -->
   <div class="table-card">
+    <app-role-filter-bar
+      #filters
+      [total]="rows().length"
+      [active]="activeRoleCount()"
+      [(status)]="status"
+      [(search)]="search"
+    />
     @if (error()) {
       <app-empty-state
         icon="error"
@@ -27,13 +42,13 @@
         (action)="retry()"
       />
     } @else if (loading() && !hasLoaded()) {
-      <app-table-skeleton [rows]="5" [columns]="4" ariaLabel="正在加载权限分配" />
+      <app-table-skeleton [rows]="5" [columns]="5" ariaLabel="正在加载权限分配" />
     } @else {
       @if (loading()) {
         <div class="table-refresh-bar" role="status" aria-label="正在刷新角色权限列表"></div>
       }
-      <div class="table-scroll" role="region" tabindex="0" aria-label="权限分配列表，可横向滚动">
-        <table class="data-table sticky-actions role-permission-table">
+      <div class="table-scroll" role="region" tabindex="0" aria-label="权限分配列表">
+        <table class="data-table sticky-actions responsive-rows role-permission-table">
           <caption class="visually-hidden">
             角色权限分配列表
           </caption>
@@ -41,24 +56,28 @@
             <tr>
               <th scope="col">角色名称</th>
               <th scope="col">已分配用户</th>
+              <th scope="col">权限组</th>
               <th scope="col">状态</th>
               <th scope="col" class="th-actions">操作</th>
             </tr>
           </thead>
           <tbody>
-            @for (row of rows(); track row.roleId) {
+            @for (row of filteredRows(); track row.roleId) {
               <tr>
                 <td>
                   <div class="role-name-cell">
-                    <span class="role-avatar"><mat-icon aria-hidden="true">badge</mat-icon></span>
+                    <span class="role-icon" [attr.data-color]="row.color"
+                      ><mat-icon aria-hidden="true">{{ row.icon }}</mat-icon></span
+                    >
                     <div class="role-identity">
                       <span class="role-name">{{ row.roleName }}</span>
                       <app-code-badge [value]="row.roleCode" copyLabel="复制角色编码" />
                     </div>
                   </div>
                 </td>
-                <td class="cell-secondary">{{ row.usersAssigned }} 名用户</td>
-                <td>
+                <td class="user-count">{{ row.usersAssigned }} 名用户</td>
+                <td class="group-count">{{ row.groupIds.length }} 个权限组</td>
+                <td class="role-status">
                   <app-status-badge
                     [label]="row.active ? '启用' : '停用'"
                     [tone]="row.active ? 'active' : 'inactive'"
@@ -77,21 +96,42 @@
                       <mat-icon aria-hidden="true">tune</mat-icon>
                       编辑权限
                     </button>
+                  } @else {
+                    <span
+                      class="locked"
+                      role="img"
+                      aria-label="系统内置角色，权限不可修改"
+                      matTooltip="系统内置角色，权限不可修改"
+                    >
+                      <mat-icon aria-hidden="true">lock</mat-icon>系统内置
+                    </span>
                   }
                 </td>
               </tr>
             } @empty {
               <tr>
-                <td colspan="4">
-                  <app-empty-state
-                    icon="tune"
-                    message="暂无可配置的角色"
-                    [description]="canCreateRole() ? '创建角色后即可在此配置功能访问权限。' : null"
-                    [actionLabel]="canCreateRole() ? '新增角色' : null"
-                    [actionIcon]="canCreateRole() ? 'add' : null"
-                    [compact]="true"
-                    (action)="onCreateRole()"
-                  />
+                <td colspan="5">
+                  @if (rows().length) {
+                    <app-empty-state
+                      icon="search_off"
+                      message="没有匹配的角色"
+                      actionLabel="清空筛选"
+                      actionIcon="filter_alt_off"
+                      (action)="filters.reset()"
+                    />
+                  } @else {
+                    <app-empty-state
+                      icon="tune"
+                      message="暂无可配置的角色"
+                      [description]="
+                        canCreateRole() ? '创建角色后即可在此配置功能访问权限。' : null
+                      "
+                      [actionLabel]="canCreateRole() ? '新增角色' : null"
+                      [actionIcon]="canCreateRole() ? 'add' : null"
+                      [compact]="true"
+                      (action)="onCreateRole()"
+                    />
+                  }
                 </td>
               </tr>
             }

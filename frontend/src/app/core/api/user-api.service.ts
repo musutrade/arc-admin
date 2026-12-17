@@ -12,7 +12,7 @@ import { UpdateUserRequest } from '../../generated/api/models/update-user-reques
 import { UserResponse } from '../../generated/api/models/user-response';
 import { User } from '../models';
 
-const AVATAR_COLORS = ['#165dff', '#067647', '#b54708', '#b42318', '#6941c6'];
+const AVATAR_PALETTE_SIZE = 7;
 
 export type UserListQuery = ListUsers$Params &
   Required<Pick<ListUsers$Params, 'page' | 'pageSize' | 'sortBy' | 'sortDirection'>>;
@@ -95,6 +95,6 @@ function mapUser(user: UserResponse): User {
     status: user.status,
     lastLogin: user.lastLoginAt,
     createdAt: user.createdAt,
-    avatarColor: AVATAR_COLORS[user.id % AVATAR_COLORS.length],
+    avatarColor: String((user.id % AVATAR_PALETTE_SIZE) + 1),
   };
 }
