@@ -14,6 +14,16 @@ export interface ListAuditLogs$Params {
   pageSize?: number;
   keyword?: string;
   action?: string;
+
+/**
+ * 按审计目标类型精确过滤（如 user、role、department、auth_session）
+ */
+  targetType?: string;
+
+/**
+ * 按审计目标 ID 精确过滤（正整数）
+ */
+  targetId?: number;
   cursor?: string;
 }
 
@@ -24,6 +34,8 @@ export function listAuditLogs(http: HttpClient, rootUrl: string, params?: ListAu
     rb.query('pageSize', params.pageSize, {});
     rb.query('keyword', params.keyword, {});
     rb.query('action', params.action, {});
+    rb.query('targetType', params.targetType, {});
+    rb.query('targetId', params.targetId, {});
     rb.query('cursor', params.cursor, {});
   }
 

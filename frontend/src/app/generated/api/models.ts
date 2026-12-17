@@ -9,6 +9,7 @@ export type { ChangePasswordRequest } from './models/change-password-request';
 export type { CreateDepartmentRequest } from './models/create-department-request';
 export type { CreateRoleRequest } from './models/create-role-request';
 export type { CreateUserRequest } from './models/create-user-request';
+export type { DailyCountPoint } from './models/daily-count-point';
 export type { DashboardStats } from './models/dashboard-stats';
 export type { DataScope } from './models/data-scope';
 export type { DepartmentResponse } from './models/department-response';
@@ -50,6 +51,7 @@ export type { UpdateDepartmentRequest } from './models/update-department-request
 export type { UpdateRolePermissionsRequest } from './models/update-role-permissions-request';
 export type { UpdateRoleRequest } from './models/update-role-request';
 export type { UpdateUserRequest } from './models/update-user-request';
+export type { UserMfaMethod } from './models/user-mfa-method';
 export type { UserResponse } from './models/user-response';
 export type { UserSortBy } from './models/user-sort-by';
 export type { UserStatus } from './models/user-status';

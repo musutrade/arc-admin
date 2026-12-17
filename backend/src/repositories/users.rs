@@ -56,9 +56,16 @@ pub struct UserListParams {
     pub keyword: Option<String>,
     pub status: Option<String>,
     pub role: Option<String>,
+    pub mfa_enabled: Option<bool>,
     pub sort: UserSort,
     pub page: i64,
     pub page_size: i64,
+}
+
+#[derive(Debug, Clone, Copy, Default, FromRow)]
+pub struct UserMfaFlags {
+    pub totp_enabled: bool,
+    pub passkey_enabled: bool,
 }
 
 pub(crate) struct NewUser {
@@ -193,7 +200,15 @@ pub async fn list(
                 COALESCE(
                     array_agg(DISTINCT r.name ORDER BY r.name) FILTER (WHERE r.id IS NOT NULL),
                     ARRAY[]::text[]
-                ) AS roles
+                ) AS roles,
+                EXISTS (
+                    SELECT 1 FROM user_mfa_settings ms
+                    WHERE ms.user_id = u.id AND ms.totp_enabled_at IS NOT NULL
+                ) AS totp_enabled,
+                EXISTS (
+                    SELECT 1 FROM user_passkeys pk
+                    WHERE pk.user_id = u.id
+                ) AS passkey_enabled
          FROM users u
          LEFT JOIN user_roles ur ON ur.user_id = u.id
          LEFT JOIN roles r ON r.id = ur.role_id AND r.is_active = TRUE
@@ -217,9 +232,18 @@ pub async fn list(
                  AND filter_role.is_active = TRUE
                  AND filter_role.name = $7
            ))
+           AND ($8::boolean IS NULL OR (
+               EXISTS (
+                   SELECT 1 FROM user_mfa_settings filter_ms
+                   WHERE filter_ms.user_id = u.id AND filter_ms.totp_enabled_at IS NOT NULL
+               ) OR EXISTS (
+                   SELECT 1 FROM user_passkeys filter_pk
+                   WHERE filter_pk.user_id = u.id
+               )
+           ) = $8)
          GROUP BY u.id
          ORDER BY {order_by}, u.id ASC
-         LIMIT $8 OFFSET $9"
+         LIMIT $9 OFFSET $10"
     );
     sqlx::query_as::<_, UserWithRolesRow>(AssertSqlSafe(query))
         .bind(actor.data_scope.as_str())
@@ -229,6 +253,7 @@ pub async fn list(
         .bind(like)
         .bind(&params.status)
         .bind(&params.role)
+        .bind(params.mfa_enabled)
         .bind(params.page_size)
         .bind((params.page - 1).saturating_mul(params.page_size))
         .fetch_all(pool)
@@ -272,7 +297,16 @@ pub async fn count(
                WHERE filter_ur.user_id = users.id
                  AND filter_role.is_active = TRUE
                  AND filter_role.name = $7
-           ))",
+           ))
+           AND ($8::boolean IS NULL OR (
+               EXISTS (
+                   SELECT 1 FROM user_mfa_settings filter_ms
+                   WHERE filter_ms.user_id = users.id AND filter_ms.totp_enabled_at IS NOT NULL
+               ) OR EXISTS (
+                   SELECT 1 FROM user_passkeys filter_pk
+                   WHERE filter_pk.user_id = users.id
+               )
+           ) = $8)",
     )
     .bind(actor.data_scope.as_str())
     .bind(actor.organization_id)
@@ -281,6 +315,7 @@ pub async fn count(
     .bind(like)
     .bind(&params.status)
     .bind(&params.role)
+    .bind(params.mfa_enabled)
     .fetch_one(pool)
     .await?;
     row.try_get::<i64, _>(0)
@@ -485,6 +520,23 @@ pub async fn role_names_by_user(pool: &PgPool, user_id: i64) -> Result<Vec<Strin
     )
     .bind(user_id)
     .fetch_all(pool)
+    .await
+}
+
+pub async fn mfa_flags_by_user(pool: &PgPool, user_id: i64) -> Result<UserMfaFlags, sqlx::Error> {
+    sqlx::query_as::<_, UserMfaFlags>(
+        "SELECT
+            EXISTS (
+                SELECT 1 FROM user_mfa_settings
+                WHERE user_id = $1 AND totp_enabled_at IS NOT NULL
+            ) AS totp_enabled,
+            EXISTS (
+                SELECT 1 FROM user_passkeys
+                WHERE user_id = $1
+            ) AS passkey_enabled",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
     .await
 }
 

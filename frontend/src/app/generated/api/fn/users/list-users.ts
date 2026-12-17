@@ -18,6 +18,11 @@ export interface ListUsers$Params {
   keyword?: string;
   status?: UserStatus;
   role?: string;
+
+/**
+ * 按是否启用二次验证（TOTP 或通行密钥）过滤
+ */
+  mfaEnabled?: boolean;
   sortBy?: UserSortBy;
   sortDirection?: SortDirection;
 }
@@ -30,6 +35,7 @@ export function listUsers(http: HttpClient, rootUrl: string, params?: ListUsers$
     rb.query('keyword', params.keyword, {});
     rb.query('status', params.status, {});
     rb.query('role', params.role, {});
+    rb.query('mfaEnabled', params.mfaEnabled, {});
     rb.query('sortBy', params.sortBy, {});
     rb.query('sortDirection', params.sortDirection, {});
   }

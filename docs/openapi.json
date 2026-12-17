@@ -57,6 +57,25 @@
             }
           },
           {
+            "name": "targetType",
+            "in": "query",
+            "description": "按审计目标类型精确过滤（如 user、role、department、auth_session）",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetId",
+            "in": "query",
+            "description": "按审计目标 ID 精确过滤（正整数）",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -78,6 +97,16 @@
           },
           "403": {
             "description": "无权读取审计日志",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "查询参数无效",
             "content": {
               "application/json": {
                 "schema": {
@@ -1977,6 +2006,15 @@
             }
           },
           {
+            "name": "mfaEnabled",
+            "in": "query",
+            "description": "按是否启用二次验证（TOTP 或通行密钥）过滤",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "sortBy",
             "in": "query",
             "required": false,
@@ -2836,6 +2874,22 @@
           }
         }
       },
+      "DailyCountPoint": {
+        "type": "object",
+        "required": [
+          "date",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "date": {
+            "type": "string"
+          }
+        }
+      },
       "DashboardStats": {
         "type": "object",
         "required": [
@@ -2843,10 +2897,52 @@
           "activeUsers",
           "totalRoles",
           "totalPermissions",
-          "suspendedUsers"
+          "suspendedUsers",
+          "mfaEnabledUsers",
+          "activeUsers30d",
+          "previousActiveUsers30d",
+          "activeUsers30dChangePercent",
+          "dailyActiveTrend",
+          "newUsers7d",
+          "dailyNewUsers"
         ],
         "properties": {
           "activeUsers": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "activeUsers30d": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "activeUsers30dChangePercent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "dailyActiveTrend": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailyCountPoint"
+            }
+          },
+          "dailyNewUsers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailyCountPoint"
+            }
+          },
+          "mfaEnabledUsers": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "newUsers7d": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "previousActiveUsers30d": {
             "type": "integer",
             "format": "int64"
           },
@@ -3757,6 +3853,13 @@
           }
         }
       },
+      "UserMfaMethod": {
+        "type": "string",
+        "enum": [
+          "totp",
+          "passkey"
+        ]
+      },
       "UserResponse": {
         "type": "object",
         "required": [
@@ -3767,6 +3870,8 @@
           "status",
           "departmentId",
           "roles",
+          "mfaEnabled",
+          "mfaMethods",
           "lastLoginAt",
           "createdAt"
         ],
@@ -3801,6 +3906,15 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "mfaEnabled": {
+            "type": "boolean"
+          },
+          "mfaMethods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserMfaMethod"
+            }
           },
           "roles": {
             "type": "array",

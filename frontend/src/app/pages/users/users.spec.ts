@@ -151,6 +151,8 @@ const currentUserState = signal<{
   departmentId: number | null;
   status: 'active' | 'inactive' | 'suspended';
   roles: string[];
+  mfaEnabled: boolean;
+  mfaMethods: ('totp' | 'passkey')[];
   lastLoginAt: string | null;
   createdAt: string;
 } | null>(null);
@@ -449,6 +451,8 @@ describe('UsersPage', () => {
       departmentId: 1,
       status: 'active',
       roles: ['Auditor'],
+      mfaEnabled: false,
+      mfaMethods: [],
       lastLoginAt: null,
       createdAt: '2026-01-01T00:00:00Z',
     });
@@ -565,6 +569,8 @@ describe('UsersPage', () => {
       departmentId: 1,
       status: 'active',
       roles: ['Super Admin'],
+      mfaEnabled: true,
+      mfaMethods: ['totp'],
       lastLoginAt: null,
       createdAt: '2026-01-01T00:00:00Z',
     });

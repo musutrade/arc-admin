@@ -1076,6 +1076,8 @@ async fn audit_logs_cursor_pagination_exceeds_page_10000_and_preserves_previous_
             page_size: Some(2),
             keyword: None,
             action: Some("audit.deep.pagination".to_string()),
+            target_type: None,
+            target_id: None,
             cursor: None,
         },
     )
@@ -1093,6 +1095,8 @@ async fn audit_logs_cursor_pagination_exceeds_page_10000_and_preserves_previous_
             page_size: Some(2),
             keyword: None,
             action: Some("audit.deep.pagination".to_string()),
+            target_type: None,
+            target_id: None,
             cursor: Some(cursor_2.clone()),
         },
     )
@@ -1113,6 +1117,8 @@ async fn audit_logs_cursor_pagination_exceeds_page_10000_and_preserves_previous_
             page_size: Some(2),
             keyword: None,
             action: Some("audit.deep.pagination".to_string()),
+            target_type: None,
+            target_id: None,
             cursor: Some(cursor_2.clone()),
         },
     )
@@ -1139,6 +1145,8 @@ async fn audit_logs_cursor_pagination_exceeds_page_10000_and_preserves_previous_
             page_size: Some(2),
             keyword: None,
             action: Some("audit.deep.pagination".to_string()),
+            target_type: None,
+            target_id: None,
             cursor: Some(cursor_3),
         },
     )
@@ -1156,6 +1164,8 @@ async fn audit_logs_cursor_pagination_exceeds_page_10000_and_preserves_previous_
             page_size: Some(2),
             keyword: None,
             action: Some("audit.deep.pagination".to_string()),
+            target_type: None,
+            target_id: None,
             cursor: Some(cursor_2),
         },
     )
@@ -1184,6 +1194,8 @@ async fn audit_logs_cursor_pagination_exceeds_page_10000_and_preserves_previous_
                 page_size: Some(2),
                 keyword: None,
                 action: Some("audit.deep.pagination".to_string()),
+                target_type: None,
+                target_id: None,
                 cursor: None,
             },
         )
@@ -1199,6 +1211,8 @@ async fn audit_logs_cursor_pagination_exceeds_page_10000_and_preserves_previous_
                 page_size: Some(2),
                 keyword: None,
                 action: Some("audit.deep.pagination".to_string()),
+                target_type: None,
+                target_id: None,
                 cursor: Some("invalid-cursor".to_string()),
             },
         )
@@ -1256,6 +1270,7 @@ async fn user_search_treats_lowercase_all_same_as_uppercase_all() {
                 keyword: Some(keyword.to_string()),
                 status: None,
                 role: None,
+                mfa_enabled: None,
                 sort_by: None,
                 sort_direction: None,
             },
@@ -1276,6 +1291,7 @@ async fn user_search_treats_lowercase_all_same_as_uppercase_all() {
             keyword: None,
             status: Some("all".to_string()),
             role: Some("all".to_string()),
+            mfa_enabled: None,
             sort_by: None,
             sort_direction: None,
         },

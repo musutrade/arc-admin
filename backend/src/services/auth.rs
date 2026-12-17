@@ -4,8 +4,8 @@ use crate::auth::{self, AuthSessionConfig};
 use crate::error::{db_error, ApiError};
 use crate::mfa::MfaConfig;
 use crate::models::{
-    user_response, ChangePasswordRequest, LoginRequest, LoginResponse, LoginStatusSchema,
-    PermissionCodes, UserResponse, UserRow,
+    ChangePasswordRequest, LoginRequest, LoginResponse, LoginStatusSchema, PermissionCodes,
+    UserResponse, UserRow,
 };
 use crate::repositories;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
@@ -183,12 +183,9 @@ pub(crate) async fn create_login_session(
         expires_at,
     };
     persist_login_session(pool, config, &throttle_keys, &session).await?;
-    let roles = repositories::users::role_names_by_user(pool, row.id)
-        .await
-        .map_err(db_error)?;
+    let user = crate::services::users::load_user_response(pool, row).await?;
     Ok(build_login_session_outcome(
-        row,
-        roles,
+        user,
         session_token,
         csrf_token,
         persistent,
@@ -299,8 +296,7 @@ async fn prune_and_audit_login(
 }
 
 fn build_login_session_outcome(
-    row: UserRow,
-    roles: Vec<String>,
+    user: UserResponse,
     session_token: String,
     csrf_token: String,
     persistent: bool,
@@ -311,7 +307,7 @@ fn build_login_session_outcome(
         response: LoginResponse {
             status: LoginStatusSchema::Authenticated,
             expires_at: Some(expires_at),
-            user: Some(user_response(row, roles)),
+            user: Some(user),
             challenge_token: None,
             methods: Vec::new(),
             totp_secret: None,
@@ -459,10 +455,7 @@ pub async fn me(pool: &PgPool, user_id: i64) -> Result<UserResponse, ApiError> {
         .await
         .map_err(db_error)?
         .ok_or_else(|| ApiError::not_found("用户不存在"))?;
-    let roles = repositories::users::role_names_by_user(pool, user_id)
-        .await
-        .map_err(db_error)?;
-    Ok(user_response(row, roles))
+    crate::services::users::load_user_response(pool, row).await
 }
 
 pub async fn change_password(
@@ -667,10 +660,7 @@ pub async fn bootstrap_super_admin(
     let password_hash = hash_password_async(password).await?;
     let row = persist_bootstrap_admin(pool, prereqs, username, password_hash, display_name, email)
         .await?;
-    let roles = repositories::users::role_names_by_user(pool, row.id)
-        .await
-        .map_err(db_error)?;
-    Ok(user_response(row, roles))
+    crate::services::users::load_user_response(pool, row).await
 }
 
 fn validate_bootstrap_inputs<'a>(
