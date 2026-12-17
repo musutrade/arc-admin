@@ -52,4 +52,8 @@
   &:has(button) > input {
     padding-right: 48px;
   }
+
+  &:has([passwordFieldSuffix]) > input {
+    padding-right: 90px;
+  }
 }

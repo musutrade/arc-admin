@@ -17,6 +17,8 @@ const administrator: ApiUser = {
   departmentId: 1,
   status: 'active',
   roles: ['超级管理员'],
+  mfaEnabled: true,
+  mfaMethods: ['totp'],
   lastLoginAt: '2026-08-01T00:00:00Z',
   createdAt: '2026-08-01T00:00:00Z',
 };
@@ -212,13 +214,34 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
         ],
       });
     } else if (path === '/api/v1/dashboard/stats') {
+      const mfaEnabledUsers = users.filter((user) => user.mfaEnabled).length;
+      const suspendedUsers = users.filter((user) => user.status === 'suspended').length;
+      const activeUsers = users.filter((user) => user.status === 'active').length;
       await route.fulfill({
         json: {
           totalUsers: users.length,
-          activeUsers: users.length,
+          activeUsers,
           totalRoles: 2,
           totalPermissions: 9,
-          suspendedUsers: 0,
+          suspendedUsers,
+          mfaEnabledUsers,
+          activeUsers30d: users.length,
+          previousActiveUsers30d: 1,
+          activeUsers30dChangePercent: users.length > 1 ? 100 : 0,
+          dailyActiveTrend: [
+            { date: '2026-08-03', count: 1 },
+            { date: '2026-08-04', count: users.length },
+          ],
+          newUsers7d: users.length,
+          dailyNewUsers: [
+            { date: '2026-07-29', count: 0 },
+            { date: '2026-07-30', count: 0 },
+            { date: '2026-07-31', count: 0 },
+            { date: '2026-08-01', count: 1 },
+            { date: '2026-08-02', count: 0 },
+            { date: '2026-08-03', count: 0 },
+            { date: '2026-08-04', count: Math.max(0, users.length - 1) },
+          ],
         },
       });
     } else if (path === '/api/v1/audit-logs') {
@@ -263,6 +286,8 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
         departmentId: payload.departmentId ?? null,
         status: payload.status ?? 'active',
         roles: ['查看者'],
+        mfaEnabled: false,
+        mfaMethods: [],
         lastLoginAt: null,
         createdAt: '2026-08-04T00:00:00Z',
       };
@@ -481,6 +506,7 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await expect(page.getByRole('searchbox', { name: '按用户名或邮箱搜索用户' })).toBeFocused();
   await page.getByRole('button', { name: '筛选与排序' }).click();
   await expect(page.getByRole('combobox', { name: '按角色筛选用户' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: '按二次验证状态筛选用户' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: '按创建时间或姓名排序用户' })).toBeVisible();
   await page.getByRole('button', { name: '筛选与排序' }).click();
   await expect(page.getByRole('tablist', { name: '按状态筛选用户' })).toBeVisible();
@@ -502,9 +528,9 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   const openMember = administratorRow.getByRole('button', { name: '查看成员详情 管理员' });
   await openMember.click();
   await expect(memberDetail).toBeVisible();
-  await expect(memberDetail.getByRole('button', { name: '停用用户 管理员' })).toHaveCount(0);
+  await expect(memberDetail.getByRole('button', { name: '暂停账号 管理员' })).toHaveCount(0);
   await expect(memberDetail.getByRole('button', { name: '更多操作' })).toHaveCount(0);
-  await expect(memberDetail.getByRole('button', { name: '编辑用户 管理员' })).toBeVisible();
+  await expect(memberDetail.getByRole('button', { name: '保存更改 管理员' })).toBeVisible();
   await expect(memberDetail.getByRole('button', { name: '重置用户密码 管理员' })).toBeVisible();
   await expect(page).toHaveURL(/member=1/);
   await page.keyboard.press('Escape');
@@ -593,9 +619,9 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
 
   const createdUserRow = page.getByRole('row').filter({ hasText: '新用户' });
   await createdUserRow.getByRole('button', { name: '查看成员详情 新用户' }).click();
-  await memberDetail.getByRole('button', { name: '停用用户 新用户' }).click();
+  await memberDetail.getByRole('button', { name: '暂停账号 新用户' }).click();
   const deactivateDialog = page.locator('mat-dialog-container');
-  await expect(deactivateDialog.getByRole('heading', { name: '停用用户' })).toBeVisible();
+  await expect(deactivateDialog.getByRole('heading', { name: '暂停账号' })).toBeVisible();
   await deactivateDialog.evaluate(async (element) => {
     await Promise.allSettled(
       element.getAnimations({ subtree: true }).map((animation) => animation.finished),
@@ -608,14 +634,14 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
       path: testInfo.outputPath('deactivate-user-dialog.png'),
     });
   }
-  await deactivateDialog.getByRole('button', { name: '停用用户' }).click();
+  await deactivateDialog.getByRole('button', { name: '暂停账号' }).click();
   await completeStepUp('敏感操作需要再认证');
-  await expect(createdUserRow.getByText('停用', { exact: true })).toBeVisible();
-  expect(statusUpdateRequest).toEqual({ status: 'inactive' });
-  await expect(memberDetail.getByRole('button', { name: '启用用户 新用户' })).toBeVisible();
+  await expect(createdUserRow.getByText('已暂停', { exact: true })).toBeVisible();
+  expect(statusUpdateRequest).toEqual({ status: 'suspended' });
+  await expect(memberDetail.getByRole('button', { name: '启用账号 新用户' })).toBeVisible();
 
   const statusSnackBar = page.locator('mat-snack-bar-container');
-  await expect(statusSnackBar).toContainText('已停用 新用户');
+  await expect(statusSnackBar).toContainText('已暂停 新用户');
   await statusSnackBar.getByRole('button', { name: '关闭' }).click();
   await expect(statusSnackBar).toBeHidden();
   await memberDetail.getByRole('button', { name: '关闭成员详情' }).click();

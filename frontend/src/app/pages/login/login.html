@@ -4,22 +4,60 @@
   <header class="login-header">
     <img ngSrc="arc.svg" width="32" height="32" alt="" priority />
     <p>{{ appConfig.appName }}</p>
-    @let themeLabel = theme.isDark() ? '切换到亮色模式' : '切换到暗色模式';
-    <button
-      type="button"
-      class="theme-btn ui-glass"
-      [matTooltip]="themeLabel"
-      [attr.aria-label]="themeLabel"
-      (click)="theme.toggle()"
-    >
-      <mat-icon aria-hidden="true">{{ theme.isDark() ? 'light_mode' : 'dark_mode' }}</mat-icon>
-    </button>
+    <div class="header-actions">
+      @if (appConfig.docsUrl; as docsUrl) {
+        <a
+          class="header-link ui-glass"
+          [href]="docsUrl"
+          [attr.target]="docsUrl.startsWith('http') ? '_blank' : null"
+          [attr.rel]="docsUrl.startsWith('http') ? 'noopener noreferrer' : null"
+        >
+          文档
+        </a>
+      }
+      @if (appConfig.statusUrl; as statusUrl) {
+        <a
+          class="header-link ui-glass"
+          [href]="statusUrl"
+          [attr.target]="statusUrl.startsWith('http') ? '_blank' : null"
+          [attr.rel]="statusUrl.startsWith('http') ? 'noopener noreferrer' : null"
+        >
+          状态
+        </a>
+      }
+      @if (appConfig.contactAdminUrl; as contactAdminUrl) {
+        <a
+          class="header-link ui-glass"
+          [href]="contactAdminUrl"
+          [attr.target]="contactAdminUrl.startsWith('http') ? '_blank' : null"
+          [attr.rel]="contactAdminUrl.startsWith('http') ? 'noopener noreferrer' : null"
+        >
+          联系管理员
+        </a>
+      }
+      @let themeLabel = theme.isDark() ? '切换到亮色模式' : '切换到暗色模式';
+      <button
+        type="button"
+        class="theme-btn ui-glass"
+        [matTooltip]="themeLabel"
+        [attr.aria-label]="themeLabel"
+        (click)="theme.toggle()"
+      >
+        <mat-icon aria-hidden="true">{{ theme.isDark() ? 'light_mode' : 'dark_mode' }}</mat-icon>
+      </button>
+    </div>
   </header>
 
   <main class="login-card" [class.show-codes]="step() === 'recoveryCodes'">
     <div class="login-intro">
       @switch (step()) {
         @case ('password') {
+          @if (appConfig.loginAnnouncement; as announcement) {
+            <div class="announcement-pill ui-glass" role="status">
+              <span class="announcement-dot" aria-hidden="true"></span>
+              <span>{{ announcement }}</span>
+            </div>
+          }
           <h1 class="headline">
             @for (line of headline; track $index) {
               <span [class.accent]="$last">{{ line }}</span>
@@ -87,7 +125,23 @@
               placeholder="请输入密码"
               autocomplete="current-password"
               [formField]="loginForm.password"
-            />
+            >
+              <button
+                passwordFieldSuffix
+                type="submit"
+                class="inline-submit-btn"
+                [disabled]="loading()"
+                [attr.aria-busy]="loading()"
+                [attr.aria-label]="loading() ? '正在登录' : '登录'"
+                [matTooltip]="loading() ? '正在登录' : '登录'"
+              >
+                @if (loading()) {
+                  <mat-progress-spinner diameter="16" mode="indeterminate" aria-hidden="true" />
+                } @else {
+                  <mat-icon aria-hidden="true">arrow_forward</mat-icon>
+                }
+              </button>
+            </app-password-field>
 
             <label class="remember-option">
               <input type="checkbox" [formField]="loginForm.remember" />
@@ -98,19 +152,6 @@
               <app-alert-banner tone="error" [message]="errorMessage" />
             }
 
-            <button
-              type="submit"
-              class="btn-primary submit-btn"
-              [disabled]="loading()"
-              [attr.aria-busy]="loading()"
-            >
-              @if (loading()) {
-                <mat-progress-spinner diameter="18" mode="indeterminate" aria-hidden="true" />
-                <span>正在登录...</span>
-              } @else {
-                <span>登录</span><mat-icon aria-hidden="true">arrow_forward</mat-icon>
-              }
-            </button>
             <p class="login-note">敏感操作需二次验证</p>
           </form>
         }
@@ -264,5 +305,43 @@
     </div>
   </main>
 
-  <footer>© {{ year }} {{ appConfig.appShortName }}</footer>
+  <footer class="login-footer">
+    @if (appConfig.systemStatusText; as statusText) {
+      @if (appConfig.statusUrl; as statusUrl) {
+        <a
+          class="footer-status"
+          [href]="statusUrl"
+          [attr.target]="statusUrl.startsWith('http') ? '_blank' : null"
+          [attr.rel]="statusUrl.startsWith('http') ? 'noopener noreferrer' : null"
+        >
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>{{ statusText }}</span>
+        </a>
+      } @else {
+        <span class="footer-status">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>{{ statusText }}</span>
+        </span>
+      }
+    }
+    <span>© {{ year }} {{ appConfig.appShortName }}</span>
+    @if (appConfig.privacyUrl; as privacyUrl) {
+      <a
+        [href]="privacyUrl"
+        [attr.target]="privacyUrl.startsWith('http') ? '_blank' : null"
+        [attr.rel]="privacyUrl.startsWith('http') ? 'noopener noreferrer' : null"
+      >
+        隐私
+      </a>
+    }
+    @if (appConfig.termsUrl; as termsUrl) {
+      <a
+        [href]="termsUrl"
+        [attr.target]="termsUrl.startsWith('http') ? '_blank' : null"
+        [attr.rel]="termsUrl.startsWith('http') ? 'noopener noreferrer' : null"
+      >
+        条款
+      </a>
+    }
+  </footer>
 </div>
