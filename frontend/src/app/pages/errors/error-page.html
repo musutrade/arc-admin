@@ -29,7 +29,7 @@
           您没有访问此页面的权限，<span>请联系管理员确认账号角色和权限配置。</span>
         </p>
         <div class="error-actions">
-          <button type="button" class="btn-primary" (click)="goHome()">
+          <button type="button" appButton variant="brand" (click)="goHome()">
             <mat-icon aria-hidden="true">home</mat-icon>
             返回首页
           </button>
@@ -41,11 +41,11 @@
           请求的页面不存在，<span>可能已被移动、删除，或访问地址有误。</span>
         </p>
         <div class="error-actions">
-          <button type="button" class="btn-primary" (click)="goHome()">
+          <button type="button" appButton variant="brand" (click)="goHome()">
             <mat-icon aria-hidden="true">home</mat-icon>
             返回首页
           </button>
-          <button type="button" class="btn-outline" (click)="goBack()">
+          <button type="button" appButton variant="glass" (click)="goBack()">
             <mat-icon aria-hidden="true">arrow_back</mat-icon>
             返回上一页
           </button>
@@ -57,11 +57,11 @@
           服务器暂时无法完成请求，请稍后重试；<span>如问题持续出现，请联系技术支持。</span>
         </p>
         <div class="error-actions">
-          <button type="button" class="btn-primary" (click)="reload()">
+          <button type="button" appButton variant="brand" (click)="reload()">
             <mat-icon aria-hidden="true">refresh</mat-icon>
             刷新页面
           </button>
-          <button type="button" class="btn-outline" (click)="goHome()">
+          <button type="button" appButton variant="glass" (click)="goHome()">
             <mat-icon aria-hidden="true">home</mat-icon>
             返回首页
           </button>

@@ -13,12 +13,12 @@ import { DepartmentApiService } from '../../features/departments/data-access/dep
 import { DEPARTMENT_PERMISSIONS } from '../../features/departments/departments.permissions';
 import { Department } from '../../features/departments/models/department.model';
 import { DepartmentEditorDialog, DepartmentEditorResult } from './department-editor.dialog';
-import { SegmentedComponent } from '../../shared/ui/segmented/segmented';
 import {
+  ButtonDirective,
   CodeBadgeComponent,
   EmptyStateComponent,
+  ListToolbarComponent,
   PageHeaderComponent,
-  SearchInputComponent,
   StatsGridComponent,
   StatusBadgeComponent,
   TableSkeletonComponent,
@@ -27,13 +27,13 @@ import {
 @Component({
   selector: 'app-departments',
   imports: [
+    ButtonDirective,
     MatDialogModule,
     MatIconModule,
     MatSnackBarModule,
     MatTooltipModule,
     PageHeaderComponent,
-    SearchInputComponent,
-    SegmentedComponent,
+    ListToolbarComponent,
     TableSkeletonComponent,
     EmptyStateComponent,
     StatusBadgeComponent,

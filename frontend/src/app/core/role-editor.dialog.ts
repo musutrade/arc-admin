@@ -11,8 +11,8 @@ import {
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
-import { DataScope, Role } from '../../core/models';
-import { DialogShellComponent } from '../../shared/ui';
+import { DataScope, Role } from './models';
+import { ButtonDirective, DialogShellComponent } from '../shared/ui';
 
 interface RoleIconOption {
   value: string;
@@ -98,9 +98,16 @@ const DEFAULT_DATA_SCOPE: DataScope = 'self';
 
 @Component({
   selector: 'app-role-editor-dialog',
-  imports: [DialogShellComponent, FormField, MatDialogModule, MatIconModule, MatSelectModule],
+  imports: [
+    ButtonDirective,
+    DialogShellComponent,
+    FormField,
+    MatDialogModule,
+    MatIconModule,
+    MatSelectModule,
+  ],
   templateUrl: './role-editor.dialog.html',
-  styleUrl: '../../core/editor-dialog.scss',
+  styleUrl: './editor-dialog.scss',
   styles: `
     .field-label {
       color: var(--ui-color-text-secondary);

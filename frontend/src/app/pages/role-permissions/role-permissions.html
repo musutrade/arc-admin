@@ -13,7 +13,8 @@
       <button
         pageHeaderActions
         type="button"
-        class="btn-primary"
+        appButton
+        variant="brand"
         (click)="onCreateRole()"
         [disabled]="busy()"
       >
@@ -25,12 +26,16 @@
 
   <!-- 角色表格 -->
   <div class="table-card">
-    <app-role-filter-bar
-      #filters
-      [total]="rows().length"
-      [active]="activeRoleCount()"
-      [(status)]="status"
+    <app-list-toolbar
+      [segments]="statusOptions()"
+      segmentAriaLabel="按角色状态筛选"
+      [(segmentValue)]="status"
       [(search)]="search"
+      searchPlaceholder="搜索角色名称或编码"
+      searchAriaLabel="搜索角色名称或编码"
+      [resetDisabled]="status() === 'all' && !search()"
+      resetAriaLabel="重置角色筛选条件"
+      (resetFilters)="resetFilters()"
     />
     @if (error()) {
       <app-empty-state
@@ -66,9 +71,7 @@
               <tr>
                 <td>
                   <div class="role-name-cell">
-                    <span class="role-icon" [attr.data-color]="row.color"
-                      ><mat-icon aria-hidden="true">{{ row.icon }}</mat-icon></span
-                    >
+                    <app-role-icon [icon]="row.icon" [color]="row.color" [muted]="!row.active" />
                     <div class="role-identity">
                       <span class="role-name">{{ row.roleName }}</span>
                       <app-code-badge [value]="row.roleCode" copyLabel="复制角色编码" />
@@ -87,7 +90,10 @@
                   @if (row.roleCode !== 'super_admin') {
                     <button
                       type="button"
-                      class="edit-link"
+                      appButton
+                      variant="glass"
+                      size="sm"
+                      class="perm-action"
                       (click)="onEditPermissions(row)"
                       matTooltip="配置该角色的功能权限"
                       [attr.aria-label]="'编辑权限 ' + row.roleName"
@@ -117,7 +123,7 @@
                       message="没有匹配的角色"
                       actionLabel="清空筛选"
                       actionIcon="filter_alt_off"
-                      (action)="filters.reset()"
+                      (action)="resetFilters()"
                     />
                   } @else {
                     <app-empty-state

@@ -9,11 +9,12 @@ import { firstValueFrom } from 'rxjs';
 import { apiErrorMessage } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
 import { authenticatorCodeError } from '../../core/authenticator-code';
-import { AuthenticatorCodeField } from '../../core/authenticator-code-field';
 import { StepUpCredentials, StepUpDialog } from '../../core/step-up.dialog';
 import { MfaStatusResponse } from '../../generated/api/models/mfa-status-response';
 import {
   AlertBannerComponent,
+  AuthenticatorCodeField,
+  ButtonDirective,
   EmptyStateComponent,
   PageHeaderComponent,
   PasswordFieldComponent,
@@ -27,6 +28,7 @@ import {
   imports: [
     AlertBannerComponent,
     AuthenticatorCodeField,
+    ButtonDirective,
     EmptyStateComponent,
     FormField,
     MatDialogModule,

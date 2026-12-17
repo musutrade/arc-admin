@@ -4,7 +4,9 @@
       <button
         pageHeaderActions
         type="button"
-        class="btn-outline batch-toggle"
+        appButton
+        variant="glass"
+        class="batch-toggle"
         [attr.aria-label]="batchMode() ? '退出批量操作' : '批量操作'"
         [matTooltip]="batchMode() ? '退出批量操作' : '批量操作'"
         [attr.aria-pressed]="batchMode()"
@@ -19,7 +21,8 @@
       <button
         pageHeaderActions
         type="button"
-        class="btn-primary"
+        appButton
+        variant="brand"
         (click)="onCreate()"
         [disabled]="busy()"
       >
@@ -34,24 +37,25 @@
   }
 
   <div class="table-card">
-    <div class="member-toolbar">
-      <app-segmented
-        ariaLabel="按状态筛选用户"
-        [options]="statusOptions()"
-        [value]="statusFilter()"
-        (valueChange)="applyStatusFilter($event)"
-      />
-      <app-search-input
-        [(value)]="search"
-        placeholder="搜索成员"
-        ariaLabel="按用户名或邮箱搜索用户"
-        [compact]="true"
-        [debounceMs]="300"
-        (searchChange)="searchUsers($event)"
-      />
+    <app-list-toolbar
+      [segments]="statusOptions()"
+      segmentAriaLabel="按状态筛选用户"
+      [segmentValue]="statusFilter()"
+      (segmentValueChange)="applyStatusFilter($event)"
+      [(search)]="search"
+      searchPlaceholder="搜索成员"
+      searchAriaLabel="按用户名或邮箱搜索用户"
+      [searchDebounceMs]="300"
+      [showReset]="false"
+      (searchCommitted)="searchUsers($event)"
+    >
       <button
+        toolbarActions
         type="button"
-        class="tools-btn"
+        appButton
+        variant="icon"
+        size="sm"
+        class="filter-toggle"
         aria-label="筛选与排序"
         matTooltip="筛选与排序"
         aria-controls="member-filters"
@@ -60,7 +64,7 @@
       >
         <mat-icon aria-hidden="true">tune</mat-icon>
       </button>
-    </div>
+    </app-list-toolbar>
     <div id="member-filters" class="filter-options" [hidden]="!filtersOpen()">
       <select
         class="filter-select"
@@ -98,7 +102,10 @@
       </select>
       <button
         type="button"
-        class="reset-filters"
+        appButton
+        variant="ghost"
+        size="sm"
+        tone="primary"
         (click)="resetFilters()"
         [disabled]="!hasActiveFilters()"
         aria-label="重置用户筛选条件"
@@ -208,16 +215,26 @@
                         (change)="toggleRow(u.id, $event.checked)"
                       />
                     }
-                    <span class="avatar" [attr.data-avatar]="u.avatarColor" aria-hidden="true">{{
-                      initials(u.name)
-                    }}</span>
+                    <app-avatar
+                      [name]="u.name"
+                      [initials]="initials(u.name)"
+                      [color]="u.avatarColor"
+                      size="sm"
+                    />
                     <div>
                       <strong>{{ u.name }}</strong><small>{{ u.email || u.username }}</small>
                     </div>
                   </div>
                 </td>
                 <td class="cell-roles">
-                  <span class="mobile-label">角色 </span>{{ u.roles.join(' · ') || '未分配' }}
+                  <span class="mobile-label">角色 </span>
+                  <div class="role-chip-list">
+                    @for (r of u.roles; track r) {
+                      <app-role-chip [label]="r" [tone]="roleColors().get(r) ?? 'neutral'" />
+                    } @empty {
+                      <span>未分配</span>
+                    }
+                  </div>
                 </td>
                 @if (canManageDepartment()) {
                   <td class="cell-department">
@@ -255,6 +272,9 @@
                   <button
                     #trigger
                     type="button"
+                    appButton
+                    variant="icon"
+                    size="sm"
                     class="open-detail"
                     (click)="showMember(u, trigger)"
                     matTooltip="查看成员详情"
@@ -299,14 +319,22 @@
     <div class="batch-actions">
       <span aria-live="polite">已选 {{ selectedCount() }} 人</span>
       @if (canDeactivate()) {
-        <button type="button" class="batch-delete" (click)="deleteSelected()" [disabled]="busy()">
+        <button
+          type="button"
+          appButton
+          variant="ghost"
+          tone="danger"
+          (click)="deleteSelected()"
+          [disabled]="busy()"
+        >
           <mat-icon aria-hidden="true">delete</mat-icon>删除所选用户
         </button>
       }
       @if (canManageRoles()) {
         <button
           type="button"
-          class="btn-primary"
+          appButton
+          variant="brand"
           (click)="changeSelectedRoles()"
           [disabled]="busy()"
         >

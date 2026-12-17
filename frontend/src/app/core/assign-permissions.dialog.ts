@@ -2,15 +2,16 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
-import { Permission, PermissionGroup, PermissionType, RolePermissionRow } from '../../core/models';
+import { Permission, PermissionGroup, PermissionType, RolePermissionRow } from './models';
 import {
+  ButtonDirective,
   CodeBadgeComponent,
   DialogShellComponent,
   EmptyStateComponent,
   SearchInputComponent,
   StatusBadgeComponent,
   StatusBadgeTone,
-} from '../../shared/ui';
+} from '../shared/ui';
 
 export interface AssignPermissionsData {
   role: RolePermissionRow;
@@ -27,6 +28,7 @@ const PERMISSION_TYPE_META: Record<PermissionType, { label: string; tone: Status
 @Component({
   selector: 'app-assign-permissions-dialog',
   imports: [
+    ButtonDirective,
     CodeBadgeComponent,
     DialogShellComponent,
     EmptyStateComponent,

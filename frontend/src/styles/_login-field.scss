@@ -37,9 +37,10 @@
     }
 
     &[aria-invalid='true'] {
-      border-color: var(--ui-color-error);
+      border-color: var(--ui-error-focus-border);
 
       &:focus {
+        border-color: var(--ui-error-focus-border);
         box-shadow: var(--ui-error-focus-ring);
       }
     }

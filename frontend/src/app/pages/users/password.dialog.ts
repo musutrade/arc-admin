@@ -1,11 +1,17 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormField, form, maxLength, minLength, required, submit } from '@angular/forms/signals';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { DialogShellComponent, PasswordFieldComponent } from '../../shared/ui';
+import { ButtonDirective, DialogShellComponent, PasswordFieldComponent } from '../../shared/ui';
 
 @Component({
   selector: 'app-password-dialog',
-  imports: [DialogShellComponent, FormField, MatDialogModule, PasswordFieldComponent],
+  imports: [
+    ButtonDirective,
+    DialogShellComponent,
+    FormField,
+    MatDialogModule,
+    PasswordFieldComponent,
+  ],
   template: `
     <form (submit)="submit(); $event.preventDefault()" novalidate>
       <app-dialog-shell
@@ -24,8 +30,8 @@ import { DialogShellComponent, PasswordFieldComponent } from '../../shared/ui';
         />
 
         <ng-container dialogFooter>
-          <button type="button" class="btn-outline" mat-dialog-close>取消</button>
-          <button type="submit" class="btn-primary">重置密码</button>
+          <button type="button" appButton variant="glass" mat-dialog-close>取消</button>
+          <button type="submit" appButton variant="brand">重置密码</button>
         </ng-container>
       </app-dialog-shell>
     </form>

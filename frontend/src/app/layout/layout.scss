@@ -64,9 +64,9 @@ a {
     color: var(--ui-color-text-primary);
   }
   &.active {
-    background: linear-gradient(160deg, #fc6022, var(--ui-brand-600));
+    background: var(--ui-brand-nav-bg);
     color: var(--ui-color-on-primary);
-    box-shadow: 0 8px 18px -6px #d4440ca6;
+    box-shadow: var(--ui-shadow-brand-nav);
   }
 }
 .security {
@@ -78,12 +78,8 @@ a {
   margin-top: 12px;
   border-radius: 50%;
   border: 0;
-  color: var(--ui-color-text-primary);
-  background: linear-gradient(135deg, var(--ui-color-surface-muted), var(--ui-color-border-strong));
-  font-weight: 600;
-  box-shadow:
-    0 0 0 2px var(--ui-color-surface-panel),
-    0 0 0 3.5px var(--ui-hair);
+  background: transparent;
+  box-shadow: 0 0 0 3.5px var(--ui-hair);
 }
 .user-info {
   padding: 8px 16px 12px;
@@ -266,8 +262,8 @@ a {
   }
   .mobile-user {
     margin-left: 4px;
-    width: 32px;
-    height: 32px;
+    width: 36px;
+    height: 36px;
   }
   .topbar {
     margin-block: 16px;
@@ -275,7 +271,7 @@ a {
     gap: 4px;
   }
   .org {
-    max-width: calc(100% - 130px);
+    max-width: calc(100% - 134px);
   }
   .bottom-nav {
     display: flex;

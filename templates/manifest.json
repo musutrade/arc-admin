@@ -15,7 +15,9 @@
     "@HostBinding\\b",
     "@HostListener\\b",
     "\\.mutate\\s*\\(",
-    "docs/openapi\\.yaml"
+    "docs/openapi\\.yaml",
+    "\\b(?:btn-primary|btn-outline|btn-danger|row-btn|reset-filters)\\b",
+    "\\bfilter-count\\b"
   ],
   "templates": [
     {
@@ -114,11 +116,15 @@
       "outputFile": "example-entity-list.page.ts",
       "targetPath": "frontend/src/app/features/{{DOMAIN_DIR}}/pages/{{FILE_NAME}}-list.page.ts",
       "requiredPatterns": [
+        "ButtonDirective",
         "PageHeaderComponent",
-        "SearchInputComponent",
+        "ListToolbarComponent",
         "TableSkeletonComponent",
         "EmptyStateComponent",
         "PaginationBarComponent",
+        "\\[count\\]=\"hasLoaded\\(\\) && !error\\(\\) \\? total\\(\\) : null\"",
+        "appButton",
+        "data-table responsive-rows",
         "scope=\"col\"",
         "@if",
         "@for"

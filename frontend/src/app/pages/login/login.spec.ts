@@ -81,7 +81,7 @@ describe('LoginPage', () => {
     auth.supportsPasskeys.mockReturnValue(false);
     await fixture.whenStable();
     expect(root.querySelector('.passkey')).toBeNull();
-    expect(root.querySelector('.btn-primary')?.textContent).toContain('验证');
+    expect(root.querySelector('button[data-variant="brand"]')?.textContent).toContain('验证');
 
     auth.supportsPasskeys.mockReturnValue(true);
     page.methods.set(['passkey', 'totp', 'recoveryCode']);
@@ -246,7 +246,9 @@ describe('LoginPage', () => {
 
     expect(fixture.nativeElement.querySelector('form')?.noValidate).toBe(true);
     const totpTextButtons = Array.from(
-      fixture.nativeElement.querySelectorAll('.text-btn') as NodeListOf<HTMLButtonElement>,
+      fixture.nativeElement.querySelectorAll(
+        'button[data-variant="ghost"]',
+      ) as NodeListOf<HTMLButtonElement>,
     );
     expect(totpTextButtons.length).toBe(2);
     expect(totpTextButtons.every((button) => button.disabled)).toBe(true);
@@ -257,7 +259,7 @@ describe('LoginPage', () => {
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('form')?.noValidate).toBe(true);
     const recoveryBackButton = fixture.nativeElement.querySelector(
-      '.text-btn',
+      'button[data-variant="ghost"]',
     ) as HTMLButtonElement;
     expect(recoveryBackButton.disabled).toBe(true);
 
@@ -276,7 +278,7 @@ describe('LoginPage', () => {
 
   it('submits password login via the inline circular button and renders configured optional header/announcement/footer items', async () => {
     const inlineBtn = fixture.nativeElement.querySelector(
-      'button.inline-submit-btn[type="submit"]',
+      'button[type="submit"]',
     ) as HTMLButtonElement;
     expect(inlineBtn).not.toBeNull();
     expect(inlineBtn.getAttribute('aria-label')).toBe('登录');
@@ -335,7 +337,7 @@ describe('LoginPage', () => {
     await fixture.whenStable();
 
     const form = root.querySelector('form') as HTMLFormElement;
-    const inlineBtn = root.querySelector('button.inline-submit-btn') as HTMLButtonElement;
+    const inlineBtn = root.querySelector('button[type="submit"]') as HTMLButtonElement;
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await fixture.whenStable();
 

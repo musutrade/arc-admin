@@ -39,6 +39,22 @@ strings = [
   { start = "`", end = "`", escape = '\' },
 ]
 
+[engine.comment_syntax.scss]
+line = ["//"]
+block = [{ start = "/*", end = "*/" }]
+strings = [
+  { start = "'", end = "'", escape = '\' },
+  { start = '"', end = '"', escape = '\' },
+]
+
+[engine.comment_syntax.html]
+line = []
+block = [{ start = "<!--", end = "-->" }]
+strings = [
+  { start = '"', end = '"' },
+  { start = "'", end = "'" },
+]
+
 [engine.comment_syntax.tmpl]
 line = ["//"]
 block = [{ start = "/*", end = "*/", nested = true }]
@@ -202,6 +218,32 @@ patterns = [
   'include_headers\s*\(\s*true\s*\)',
   '(?is)(?:tracing\s*::\s*)?(?:trace|debug|info|warn|error)!\s*\([^;]*?\b(?:authorization|cookie|password|(?:access_|refresh_)?token|database_url)\s*=',
   '(?is)(?:tracing\s*::\s*)?(?:trace|debug|info|warn|error)!\s*\([^;]*?[?%]\s*(?:authorization|cookie|password|(?:access_|refresh_)?token|database_url)\b',
+]
+allowlist = []
+exclude_patterns = []
+
+[[hard_rules]]
+name = "前端业务组件禁止硬编码十六进制色值与 !important"
+severity = "error"
+paths = ["frontend/src/app"]
+extensions = ["scss", "ts"]
+patterns = [
+  '#[0-9a-fA-F]{3,8}\b',
+  '(?i)!\s*important\b',
+]
+allowlist = [
+  { kind = "path-prefix", path = "frontend/src/app/generated" },
+  { kind = "regex", pattern = '\.spec\.ts$' },
+]
+exclude_patterns = []
+
+[[hard_rules]]
+name = "前端与模板禁止回退使用已废弃按钮类"
+severity = "error"
+paths = ["frontend/src/app", "templates"]
+extensions = ["ts", "html", "scss", "tmpl"]
+patterns = [
+  '\b(?:btn-primary|btn-outline|btn-danger|row-btn|reset-filters)\b',
 ]
 allowlist = []
 exclude_patterns = []

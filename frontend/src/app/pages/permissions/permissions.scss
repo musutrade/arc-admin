@@ -137,21 +137,3 @@
     }
   }
 }
-
-.filter-bar app-search-input {
-  max-width: 260px;
-  margin-inline-start: auto;
-}
-
-@container (max-width:768px) {
-  .filter-bar app-segmented {
-    width: 100%;
-  }
-
-  .filter-bar app-search-input {
-    flex: 1;
-    min-width: 0;
-    max-width: none;
-    margin: 0;
-  }
-}

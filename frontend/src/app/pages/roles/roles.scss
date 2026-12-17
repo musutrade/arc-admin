@@ -1,4 +1,27 @@
-@use 'role-icon';
+.role-card[data-color='primary'],
+tr[data-color='primary'] {
+  --role-color: var(--ui-brand-700);
+}
+
+.role-card[data-color='success'],
+tr[data-color='success'] {
+  --role-color: var(--ui-color-success);
+}
+
+.role-card[data-color='warning'],
+tr[data-color='warning'] {
+  --role-color: var(--ui-color-warning);
+}
+
+.role-card[data-color='danger'],
+tr[data-color='danger'] {
+  --role-color: var(--ui-color-error);
+}
+
+.role-card[data-color='neutral'],
+tr[data-color='neutral'] {
+  --role-color: var(--ui-color-text-secondary);
+}
 
 .view-toggle {
   display: flex;
@@ -80,16 +103,8 @@
     }
   }
 
-  .role-icon {
-    width: 44px;
-    height: 44px;
+  .card-role-icon {
     margin-inline-end: auto;
-
-    mat-icon {
-      font-size: 24px;
-      width: 24px;
-      height: 24px;
-    }
   }
 }
 
@@ -213,7 +228,13 @@ progress::-webkit-progress-value {
     display: none;
   }
 
-  .member-avatar,
+  .member-avatar + .member-avatar,
+  .member-avatar + .member-overflow,
+  .member-overflow + .member-avatar,
+  mat-icon + mat-icon {
+    margin-inline-start: -6px;
+  }
+
   .member-overflow,
   mat-icon {
     display: grid;
@@ -222,17 +243,6 @@ progress::-webkit-progress-value {
     height: 24px;
     border-radius: 50%;
     box-shadow: 0 0 0 2px var(--ui-color-surface-panel);
-
-    & + .member-avatar,
-    & + .member-overflow,
-    & + mat-icon {
-      margin-inline-start: -6px;
-    }
-  }
-
-  .member-avatar {
-    font-size: 11px;
-    font-weight: 600;
   }
 
   .member-overflow {

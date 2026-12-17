@@ -25,6 +25,9 @@
     <div class="panel-actions">
       <button
         type="button"
+        appButton
+        variant="icon"
+        size="sm"
         class="expand"
         [matTooltip]="expanded() ? '还原面板' : '展开面板'"
         [attr.aria-label]="expanded() ? '还原面板' : '展开面板'"
@@ -37,6 +40,9 @@
       @if (canDelete()) {
         <button
           type="button"
+          appButton
+          variant="icon"
+          size="sm"
           aria-label="更多操作"
           matTooltip="更多操作"
           [matMenuTriggerFor]="more"
@@ -58,6 +64,9 @@
       }
       <button
         type="button"
+        appButton
+        variant="icon"
+        size="sm"
         aria-label="关闭成员详情"
         matTooltip="关闭成员详情"
         (click)="requestClose()"
@@ -68,17 +77,10 @@
   </header>
   <div class="sheet-body custom-scrollbar">
     <div class="profile">
-      <span class="avatar" [attr.data-avatar]="u.avatarColor" aria-hidden="true">{{
-        initials()
-      }}</span>
+      <app-avatar [name]="u.name" [initials]="initials()" [color]="u.avatarColor" size="lg" />
       <h2>
-        {{ u.name
-        }}<span
-          class="status"
-          [class.active]="u.status === 'active'"
-          [class.paused]="u.status === 'suspended'"
-          >{{ status().label }}</span
-        >
+        {{ u.name }}
+        <app-status-badge [label]="status().label" [tone]="status().tone" size="sm" />
       </h2>
       <p>{{ u.email || u.username }}</p>
       <div class="meta">
@@ -169,7 +171,11 @@
         @if (canEditRoles()) {
           <button
             type="button"
-            class="text-btn"
+            appButton
+            variant="ghost"
+            size="sm"
+            tone="primary"
+            class="panel-link-action"
             [disabled]="busy()"
             [attr.aria-expanded]="rolePickerOpen()"
             (click)="toggleRolePicker()"
@@ -180,22 +186,20 @@
       </h3>
       <div class="chips">
         @for (r of displayedRoles(); track r) {
-          <span class="chip" [attr.data-tone]="roleColors().get(r)">{{ r }}</span>
+          <app-role-chip [label]="r" [tone]="roleColors().get(r) ?? 'neutral'" />
         } @empty {
           <span class="empty-copy">尚未分配角色</span>
         }
         @if (canEditRoles()) {
-          <button
-            type="button"
-            class="chip add"
+          <app-role-chip
+            [action]="true"
+            [label]="rolePickerOpen() ? '完成' : '添加'"
+            [icon]="rolePickerOpen() ? 'check' : 'add'"
             [disabled]="busy()"
-            [attr.aria-expanded]="rolePickerOpen()"
-            aria-label="添加或调整成员角色"
-            (click)="toggleRolePicker()"
-          >
-            <mat-icon aria-hidden="true">{{ rolePickerOpen() ? 'check' : 'add' }}</mat-icon>
-            {{ rolePickerOpen() ? '完成' : '添加' }}
-          </button>
+            [expanded]="rolePickerOpen()"
+            ariaLabel="添加或调整成员角色"
+            (pressed)="toggleRolePicker()"
+          />
         }
       </div>
       @if (roleNameAmbiguous() && canWrite() && canManageRoles() && !isSelf()) {
@@ -230,18 +234,24 @@
             totpEnabled() ? '已绑定 TOTP 动态口令' : '尚未启用身份验证器'
           }}</small>
         </div>
-        <span class="mfa-pill" [class.enabled]="totpEnabled()">{{
-          totpEnabled() ? '已启用' : '未启用'
-        }}</span>
+        <app-status-badge
+          class="mfa-badge"
+          [label]="totpEnabled() ? '已启用' : '未启用'"
+          [tone]="totpEnabled() ? 'success' : 'neutral'"
+          size="sm"
+        />
       </div>
       <div class="security-row">
         <mat-icon aria-hidden="true">passkey</mat-icon>
         <div>
           通行密钥<small>{{ passkeyEnabled() ? '已绑定设备通行密钥' : '尚未绑定通行密钥' }}</small>
         </div>
-        <span class="mfa-pill" [class.enabled]="passkeyEnabled()">{{
-          passkeyEnabled() ? '已启用' : '未启用'
-        }}</span>
+        <app-status-badge
+          class="mfa-badge"
+          [label]="passkeyEnabled() ? '已启用' : '未启用'"
+          [tone]="passkeyEnabled() ? 'success' : 'neutral'"
+          size="sm"
+        />
       </div>
       @if (canResetPassword()) {
         <div class="security-row">
@@ -249,7 +259,11 @@
           <div>登录密码<small>重置前需验证管理员身份</small></div>
           <button
             type="button"
-            class="text-btn"
+            appButton
+            variant="ghost"
+            size="sm"
+            tone="primary"
+            class="panel-link-action"
             [disabled]="busy()"
             (click)="passwordReset.emit()"
             [attr.aria-label]="'重置用户密码 ' + u.name"
@@ -274,30 +288,13 @@
           <a routerLink="/audit-logs">审计日志</a>
         }
       </h3>
-      <ol class="timeline">
-        @if (canReadAudit()) {
-          @if (activityState() === 'loading') {
-            <li role="status">正在加载审计记录</li>
-          } @else if (activityState() === 'error') {
-            <li role="status">审计记录加载失败</li>
-          } @else {
-            @for (log of logs(); track log.id) {
-              <li>
-                {{ actions[log.action] ?? log.action
-                }}<small
-                  >{{ log.createdAt | date: 'yyyy-MM-dd HH:mm' : '+0800' }} ·
-                  {{ log.actorUsername || '系统任务' }}</small
-                >
-              </li>
-            }
-          }
-        }
-        <li>
-          最近登录<small>{{
-            u.lastLogin ? (u.lastLogin | date: 'yyyy-MM-dd HH:mm' : '+0800') : '从未登录'
-          }}</small>
-        </li>
-      </ol>
+      <app-timeline
+        [status]="canReadAudit() ? activityState() : 'ready'"
+        loadingText="正在加载审计记录"
+        errorText="审计记录加载失败"
+        [items]="auditTimelineItems()"
+        [trailingItems]="lastLoginTimelineItems()"
+      />
     </section>
   </div>
   @if (canManageStatus() || canWrite()) {
@@ -305,7 +302,8 @@
       @if (canManageStatus()) {
         <button
           type="button"
-          class="btn-outline"
+          appButton
+          variant="glass"
           (click)="statusChanged.emit()"
           [disabled]="busy()"
           [attr.aria-label]="(u.status === 'active' ? '暂停账号 ' : '启用账号 ') + u.name"
@@ -319,7 +317,9 @@
         <button
           type="submit"
           form="member-edit-form"
-          class="btn-primary"
+          appButton
+          variant="brand"
+          [loading]="busy()"
           [disabled]="busy() || !dirty() || editForm().invalid()"
           [attr.aria-label]="'保存更改 ' + u.name"
         >

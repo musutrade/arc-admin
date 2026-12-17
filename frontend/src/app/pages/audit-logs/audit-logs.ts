@@ -9,12 +9,12 @@ import { AuditLogResponse } from '../../generated/api/models/audit-log-response'
 import {
   CodeBadgeComponent,
   EmptyStateComponent,
+  ListToolbarComponent,
   PageHeaderComponent,
   PaginationBarComponent,
-  SearchInputComponent,
   TableSkeletonComponent,
 } from '../../shared/ui';
-import { ACTION_LABELS } from './audit-action-labels';
+import { ACTION_LABELS } from '../../core/audit-action-labels';
 
 const TARGET_LABELS: Record<string, string> = {
   user: '用户',
@@ -32,7 +32,7 @@ const ACTION_OPTIONS = Object.entries(ACTION_LABELS).map(([value, label]) => ({ 
     MatMenuModule,
     MatTooltipModule,
     PageHeaderComponent,
-    SearchInputComponent,
+    ListToolbarComponent,
     TableSkeletonComponent,
     EmptyStateComponent,
     CodeBadgeComponent,

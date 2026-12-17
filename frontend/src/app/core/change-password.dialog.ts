@@ -10,17 +10,23 @@ import {
 } from '@angular/forms/signals';
 import { MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { AlertBannerComponent, DialogShellComponent, PasswordFieldComponent } from '../shared/ui';
+import {
+  AlertBannerComponent,
+  AuthenticatorCodeField,
+  ButtonDirective,
+  DialogShellComponent,
+  PasswordFieldComponent,
+} from '../shared/ui';
 import { apiErrorMessage } from './api-error';
 import { AuthService } from './auth.service';
 import { authenticatorCodeError } from './authenticator-code';
-import { AuthenticatorCodeField } from './authenticator-code-field';
 
 @Component({
   selector: 'app-change-password-dialog',
   imports: [
     AlertBannerComponent,
     AuthenticatorCodeField,
+    ButtonDirective,
     DialogShellComponent,
     FormField,
     MatDialogModule,
@@ -81,14 +87,21 @@ import { AuthenticatorCodeField } from './authenticator-code-field';
         }
 
         <ng-container dialogFooter>
-          <button type="button" class="btn-outline" mat-dialog-close [disabled]="submitting()">
+          <button
+            type="button"
+            appButton
+            variant="glass"
+            mat-dialog-close
+            [disabled]="submitting()"
+          >
             取消
           </button>
           <button
             type="submit"
-            class="btn-primary"
+            appButton
+            variant="brand"
+            [loading]="submitting()"
             [disabled]="submitDisabled()"
-            [attr.aria-busy]="submitting()"
           >
             @if (submitting()) {
               <mat-progress-spinner diameter="18" mode="indeterminate" aria-hidden="true" />

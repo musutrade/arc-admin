@@ -3,12 +3,11 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { PermissionApiService } from '../../core/api/permission-api.service';
 import { Permission, PermissionGroup, PermissionType } from '../../core/models';
-import { SegmentedComponent } from '../../shared/ui/segmented/segmented';
 import {
   CodeBadgeComponent,
   EmptyStateComponent,
+  ListToolbarComponent,
   PageHeaderComponent,
-  SearchInputComponent,
   StatusBadgeComponent,
   StatusBadgeTone,
   TableSkeletonComponent,
@@ -30,8 +29,7 @@ interface FilteredGroup extends PermissionGroup {
     MatIconModule,
     MatTooltipModule,
     PageHeaderComponent,
-    SearchInputComponent,
-    SegmentedComponent,
+    ListToolbarComponent,
     TableSkeletonComponent,
     EmptyStateComponent,
     CodeBadgeComponent,

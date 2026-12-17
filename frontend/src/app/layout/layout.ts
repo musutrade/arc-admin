@@ -21,6 +21,7 @@ import { AuthService } from '../core/auth.service';
 import { ChangePasswordDialog } from '../core/change-password.dialog';
 import { APP_CONFIG } from '../core/runtime-config';
 import { APP_NAVIGATION, NavigationLink, NavigationItem } from '../app.navigation';
+import { AvatarComponent } from '../shared/ui';
 
 import { QuickSearch, SearchResult } from './quick-search';
 
@@ -50,6 +51,7 @@ function linksOf(item: NavigationItem): readonly NavigationLink[] {
     MatMenuModule,
     MatSnackBarModule,
     MatTooltipModule,
+    AvatarComponent,
   ],
   templateUrl: './layout.html',
   styleUrl: './layout.scss',

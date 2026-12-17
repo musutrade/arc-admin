@@ -35,15 +35,17 @@ import { CreateUserRequest } from '../../generated/api/models/create-user-reques
 import { UpdateUserRequest } from '../../generated/api/models/update-user-request';
 import { HasUnsavedChanges } from '../../app.routes';
 import { MemberPanel, MemberPanelSavePayload, hasAmbiguousAssignedRole } from './member-panel';
-import { SegmentedComponent } from '../../shared/ui/segmented/segmented';
 import { PasswordDialog } from './password.dialog';
 import { RoleSelectionDialog } from './role-selection.dialog';
 import { UserEditorDialog, UserEditorResult } from './user-editor.dialog';
 import {
+  AvatarComponent,
+  ButtonDirective,
   EmptyStateComponent,
+  ListToolbarComponent,
   PageHeaderComponent,
   PaginationBarComponent,
-  SearchInputComponent,
+  RoleChipComponent,
   StatsGridComponent,
   StatusBadgeComponent,
   StatusBadgeTone,
@@ -103,6 +105,8 @@ const STATUS_META: Record<UserStatus, { tone: StatusBadgeTone; label: string }> 
 @Component({
   selector: 'app-users',
   imports: [
+    AvatarComponent,
+    ButtonDirective,
     MatIconModule,
     MatCheckboxModule,
     MatDialogModule,
@@ -110,14 +114,14 @@ const STATUS_META: Record<UserStatus, { tone: StatusBadgeTone; label: string }> 
     MatTooltipModule,
     DatePipe,
     PageHeaderComponent,
-    SearchInputComponent,
+    ListToolbarComponent,
+    RoleChipComponent,
     TableSkeletonComponent,
     EmptyStateComponent,
     StatusBadgeComponent,
     PaginationBarComponent,
     StatsGridComponent,
     MemberPanel,
-    SegmentedComponent,
   ],
   templateUrl: './users.html',
   styleUrl: './users.scss',
@@ -191,7 +195,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly panel = viewChild(MemberPanel);
-  private readonly statusSegmented = viewChild(SegmentedComponent);
+  private readonly toolbar = viewChild(ListToolbarComponent);
   private lastTrigger?: HTMLButtonElement;
   private requestSequence = 0;
   private mutationSequence = 0;
@@ -690,7 +694,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
         this.statusFilter.set(value);
         this.page.set(1);
       },
-      () => this.statusSegmented()?.restoreSelection(this.statusFilter()),
+      () => this.toolbar()?.restoreSegmentSelection(this.statusFilter()),
     );
   }
 

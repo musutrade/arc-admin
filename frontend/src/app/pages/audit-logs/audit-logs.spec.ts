@@ -218,7 +218,7 @@ describe('AuditLogs', () => {
       fixture.detectChanges();
 
       const resetButton = fixture.nativeElement.querySelector(
-        '.reset-filters',
+        'button[aria-label="重置审计日志筛选条件"]',
       ) as HTMLButtonElement;
       expect(resetButton.disabled).toBe(false);
       resetButton.click();

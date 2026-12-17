@@ -55,15 +55,16 @@ describe('ErrorPage', () => {
     expect(harness.routeNativeElement?.textContent).toContain(title);
   });
 
-  it('uses unified .btn-outline for the 404 secondary action and triggers history.back()', async () => {
+  it('uses unified appButton glass variant for the 404 secondary action and triggers history.back()', async () => {
     await harness.navigateByUrl('/404', ErrorPage);
     const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
     try {
       expect(harness.routeNativeElement?.querySelector('.btn-secondary')).toBeNull();
-      const outlineButton =
-        harness.routeNativeElement?.querySelector<HTMLButtonElement>('.btn-outline');
-      expect(outlineButton?.textContent).toContain('返回上一页');
-      outlineButton?.click();
+      const glassButton = harness.routeNativeElement?.querySelector<HTMLButtonElement>(
+        'button[data-variant="glass"]',
+      );
+      expect(glassButton?.textContent).toContain('返回上一页');
+      glassButton?.click();
       expect(backSpy).toHaveBeenCalledTimes(1);
     } finally {
       backSpy.mockRestore();
@@ -79,7 +80,9 @@ describe('ErrorPage', () => {
 
   it('navigates back to the application home page', async () => {
     await harness.navigateByUrl('/403', ErrorPage);
-    const button = harness.routeNativeElement?.querySelector<HTMLButtonElement>('.btn-primary');
+    const button = harness.routeNativeElement?.querySelector<HTMLButtonElement>(
+      'button[data-variant="brand"]',
+    );
 
     button?.click();
     await harness.fixture.whenStable();
@@ -90,13 +93,17 @@ describe('ErrorPage', () => {
   it('navigates to an accessible route or security when lacking permission directory access', async () => {
     granted = new Set(['user:directory:read']);
     await harness.navigateByUrl('/403', ErrorPage);
-    harness.routeNativeElement?.querySelector<HTMLButtonElement>('.btn-primary')?.click();
+    harness.routeNativeElement
+      ?.querySelector<HTMLButtonElement>('button[data-variant="brand"]')
+      ?.click();
     await harness.fixture.whenStable();
     expect(TestBed.inject(Router).url).toBe('/users');
 
     granted = new Set();
     await harness.navigateByUrl('/403', ErrorPage);
-    harness.routeNativeElement?.querySelector<HTMLButtonElement>('.btn-primary')?.click();
+    harness.routeNativeElement
+      ?.querySelector<HTMLButtonElement>('button[data-variant="brand"]')
+      ?.click();
     await harness.fixture.whenStable();
     expect(TestBed.inject(Router).url).toBe('/security');
   });

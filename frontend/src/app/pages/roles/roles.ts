@@ -12,6 +12,7 @@ import { apiErrorMessage } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
 import { ConfirmDialog } from '../../core/confirm.dialog';
 import { ModuleUnlockService } from '../../core/module-unlock.service';
+import { matchesRole } from '../../core/role-filter';
 import { StepUpDialog } from '../../core/step-up.dialog';
 import { DataScope, PermissionGroup, Role, RolePermissionRow, User } from '../../core/models';
 
@@ -21,14 +22,17 @@ export interface RoleMemberPreview {
   initials: string;
   avatarColor: string;
 }
-import { AssignPermissionsDialog } from '../role-permissions/assign-permissions.dialog';
-import { RoleFilterBar, matchesRole } from './role-filter-bar';
-import { RoleEditorDialog, RoleEditorResult } from './role-editor.dialog';
+import { AssignPermissionsDialog } from '../../core/assign-permissions.dialog';
+import { RoleEditorDialog, RoleEditorResult } from '../../core/role-editor.dialog';
 import {
+  AvatarComponent,
+  ButtonDirective,
   CodeBadgeComponent,
   EmptyStateComponent,
+  ListToolbarComponent,
   PageHeaderComponent,
   PaginationBarComponent,
+  RoleIconComponent,
   StatusBadgeComponent,
   TableSkeletonComponent,
 } from '../../shared/ui';
@@ -36,13 +40,16 @@ import {
 @Component({
   selector: 'app-roles',
   imports: [
+    AvatarComponent,
+    ButtonDirective,
     MatIconModule,
     MatMenuModule,
     MatDialogModule,
     MatSnackBarModule,
     MatTooltipModule,
     PageHeaderComponent,
-    RoleFilterBar,
+    ListToolbarComponent,
+    RoleIconComponent,
     TableSkeletonComponent,
     EmptyStateComponent,
     StatusBadgeComponent,
@@ -80,6 +87,11 @@ export class RolesPage implements OnInit {
   readonly canWrite = computed(() => this.auth.hasPermission('role:write'));
   readonly canAssign = computed(() => this.auth.hasPermission('role:permissions:write'));
   readonly activeRoleCount = computed(() => this.roles().filter((role) => role.isActive).length);
+  readonly statusOptions = computed(() => [
+    { value: 'all', label: '全部', count: this.roles().length },
+    { value: 'active', label: '启用', count: this.activeRoleCount() },
+    { value: 'inactive', label: '停用', count: this.roles().length - this.activeRoleCount() },
+  ]);
   readonly usedGroupCount = computed(
     () => new Set(this.roles().flatMap((role) => role.permissionGroupIds)).size,
   );
@@ -158,6 +170,11 @@ export class RolesPage implements OnInit {
 
   setView(v: 'grid' | 'list'): void {
     this.view.set(v);
+  }
+
+  resetFilters(): void {
+    this.status.set('all');
+    this.search.set('');
   }
 
   async onCreateRole(): Promise<void> {

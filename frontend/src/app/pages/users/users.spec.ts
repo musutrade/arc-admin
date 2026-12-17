@@ -347,7 +347,7 @@ describe('UsersPage', () => {
       .mockReturnValueOnce({ afterClosed: () => of(true) } as never);
 
     const addRoleBtn = fixture.nativeElement.querySelector(
-      'app-member-panel button.chip.add',
+      'button[aria-label="添加或调整成员角色"]',
     ) as HTMLButtonElement;
     addRoleBtn.click();
     await fixture.whenStable();
@@ -492,7 +492,7 @@ describe('UsersPage', () => {
       fixture.detectChanges();
 
       const resetButton = fixture.nativeElement.querySelector(
-        '.reset-filters',
+        'button[aria-label="重置用户筛选条件"]',
       ) as HTMLButtonElement;
       expect(resetButton.disabled).toBe(false);
       resetButton.click();
@@ -516,7 +516,9 @@ describe('UsersPage', () => {
   it('tracks active filter count and keeps the table mounted while refreshing', async () => {
     expect(page.activeFilterCount()).toBe(0);
     expect(page.hasActiveFilters()).toBe(false);
-    const resetButton = fixture.nativeElement.querySelector('.reset-filters') as HTMLButtonElement;
+    const resetButton = fixture.nativeElement.querySelector(
+      'button[aria-label="重置用户筛选条件"]',
+    ) as HTMLButtonElement;
     expect(resetButton.disabled).toBe(true);
 
     let resolveNext!: (value: Awaited<ReturnType<typeof getUsers>>) => void;
@@ -991,7 +993,7 @@ describe('UsersPage', () => {
     await fixture.whenStable();
 
     const panel = fixture.nativeElement.querySelector('app-member-panel') as HTMLElement;
-    expect(panel.querySelector('button.chip.add')).toBeNull();
+    expect(panel.querySelector('button[aria-label="添加或调整成员角色"]')).toBeNull();
     expect(panel.querySelector('.role-ambiguity-note')?.textContent).toContain(
       '检测到同名启用角色',
     );
@@ -1281,7 +1283,7 @@ describe('UsersPage', () => {
     });
 
     const saveBtn = fixture.nativeElement.querySelector(
-      'app-member-panel .btn-primary',
+      'app-member-panel button[type="submit"]',
     ) as HTMLButtonElement;
     saveBtn.click();
     await vi.waitFor(() => expect(updateUser).toHaveBeenCalledTimes(1));
@@ -1405,7 +1407,7 @@ describe('UsersPage', () => {
     getUsers.mockRejectedValueOnce(new Error('list refresh failed'));
 
     const saveBtn = fixture.nativeElement.querySelector(
-      'app-member-panel .btn-primary',
+      'app-member-panel button[type="submit"]',
     ) as HTMLButtonElement;
     saveBtn.click();
     await vi.waitFor(() => expect(page.busy()).toBe(false));
@@ -1492,7 +1494,7 @@ describe('UsersPage', () => {
     });
 
     const saveBtn = fixture.nativeElement.querySelector(
-      'app-member-panel .btn-primary',
+      'app-member-panel button[type="submit"]',
     ) as HTMLButtonElement;
     saveBtn.click();
     await vi.waitFor(() => expect(updateUser).toHaveBeenCalledTimes(1));
@@ -1599,7 +1601,7 @@ describe('UsersPage', () => {
     updateUser.mockResolvedValueOnce({ ...USERS[0], name: 'Sarah New' });
     getUsers.mockRejectedValueOnce(new Error('first GET failed'));
     const saveBtn = fixture.nativeElement.querySelector(
-      'app-member-panel .btn-primary',
+      'app-member-panel button[type="submit"]',
     ) as HTMLButtonElement;
     saveBtn.click();
     await vi.waitFor(() => expect(page.busy()).toBe(false));
@@ -1638,7 +1640,9 @@ describe('UsersPage', () => {
     updateUser.mockResolvedValueOnce({ ...USERS[0], name: 'Sarah Accepted' });
     getUsers.mockRejectedValueOnce(new Error('first GET failed again'));
     (
-      fixture.nativeElement.querySelector('app-member-panel .btn-primary') as HTMLButtonElement
+      fixture.nativeElement.querySelector(
+        'app-member-panel button[type="submit"]',
+      ) as HTMLButtonElement
     ).click();
     await vi.waitFor(() => expect(page.busy()).toBe(false));
     await fixture.whenStable();
@@ -1697,7 +1701,7 @@ describe('UsersPage', () => {
     });
 
     const saveBtn = fixture.nativeElement.querySelector(
-      'app-member-panel .btn-primary',
+      'app-member-panel button[type="submit"]',
     ) as HTMLButtonElement;
     saveBtn.click();
     await vi.waitFor(() => expect(ensureModuleUnlock).toHaveBeenCalledTimes(1));
@@ -1866,7 +1870,7 @@ describe('UsersPage', () => {
       '#member-display-name',
     ) as HTMLInputElement;
     const saveBtn = fixture.nativeElement.querySelector(
-      'app-member-panel .btn-primary',
+      'app-member-panel button[type="submit"]',
     ) as HTMLButtonElement;
 
     // 1. First save 'User 2 New' succeeds, but list GET fails
@@ -1999,7 +2003,9 @@ describe('UsersPage', () => {
     updateUser.mockResolvedValueOnce({ ...activeTarget, name: 'Renamed Target' });
     getUsers.mockRejectedValueOnce(new Error('first GET failed'));
     (
-      fixture.nativeElement.querySelector('app-member-panel .btn-primary') as HTMLButtonElement
+      fixture.nativeElement.querySelector(
+        'app-member-panel button[type="submit"]',
+      ) as HTMLButtonElement
     ).click();
     await vi.waitFor(() => expect(page.busy()).toBe(false));
     await fixture.whenStable();
@@ -2085,7 +2091,7 @@ describe('UsersPage', () => {
       '#member-display-name',
     ) as HTMLInputElement;
     const saveBtn = fixture.nativeElement.querySelector(
-      'app-member-panel .btn-primary',
+      'app-member-panel button[type="submit"]',
     ) as HTMLButtonElement;
     nameInput.value = 'New Only Name';
     nameInput.dispatchEvent(new Event('input'));

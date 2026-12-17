@@ -1,6 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
-import { DialogShellComponent } from '../shared/ui';
+import { ButtonDirective, DialogShellComponent } from '../shared/ui';
 
 export interface ConfirmDialogData {
   title: string;
@@ -11,7 +11,7 @@ export interface ConfirmDialogData {
 
 @Component({
   selector: 'app-confirm-dialog',
-  imports: [DialogShellComponent, MatDialogModule],
+  imports: [ButtonDirective, DialogShellComponent, MatDialogModule],
   template: `
     <app-dialog-shell
       [title]="data.title"
@@ -22,11 +22,11 @@ export interface ConfirmDialogData {
       <p class="confirm-message">{{ data.message }}</p>
 
       <ng-container dialogFooter>
-        <button type="button" class="btn-outline" mat-dialog-close>取消</button>
+        <button type="button" appButton variant="glass" mat-dialog-close>取消</button>
         <button
           type="button"
-          [class.btn-danger]="data.danger"
-          [class.btn-primary]="!data.danger"
+          appButton
+          [variant]="data.danger ? 'danger' : 'brand'"
           [mat-dialog-close]="true"
         >
           {{ data.confirmLabel }}

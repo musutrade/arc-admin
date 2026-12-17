@@ -235,7 +235,11 @@ describe('Shared UI interactive form & action components', () => {
       expect(clickSpy).toHaveBeenCalledTimes(1);
       expect(revokeObjectUrl).toHaveBeenCalledWith('blob:test');
 
-      (fixture.nativeElement.querySelector('.btn-primary') as HTMLButtonElement).click();
+      (
+        Array.from(fixture.nativeElement.querySelectorAll('button')).find((button) =>
+          (button as HTMLButtonElement).textContent?.includes('进入系统'),
+        ) as HTMLButtonElement
+      ).click();
       expect(primarySpy).toHaveBeenCalledTimes(1);
     } finally {
       createObjectUrl.mockRestore();

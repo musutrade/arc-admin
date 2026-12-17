@@ -10,14 +10,17 @@ import { apiErrorMessage } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
 import { ModuleUnlockService } from '../../core/module-unlock.service';
 import { PermissionGroup, RolePermissionRow } from '../../core/models';
+import { matchesRole } from '../../core/role-filter';
 import { StepUpCredentials, StepUpDialog } from '../../core/step-up.dialog';
-import { AssignPermissionsDialog } from './assign-permissions.dialog';
-import { RoleFilterBar, matchesRole } from '../roles/role-filter-bar';
-import { RoleEditorDialog, RoleEditorResult } from '../roles/role-editor.dialog';
+import { AssignPermissionsDialog } from '../../core/assign-permissions.dialog';
+import { RoleEditorDialog, RoleEditorResult } from '../../core/role-editor.dialog';
 import {
+  ButtonDirective,
   CodeBadgeComponent,
   EmptyStateComponent,
+  ListToolbarComponent,
   PageHeaderComponent,
+  RoleIconComponent,
   StatusBadgeComponent,
   TableSkeletonComponent,
 } from '../../shared/ui';
@@ -25,11 +28,13 @@ import {
 @Component({
   selector: 'app-role-permissions',
   imports: [
+    ButtonDirective,
     MatIconModule,
     MatSnackBarModule,
     MatTooltipModule,
     PageHeaderComponent,
-    RoleFilterBar,
+    ListToolbarComponent,
+    RoleIconComponent,
     TableSkeletonComponent,
     EmptyStateComponent,
     StatusBadgeComponent,
@@ -62,6 +67,11 @@ export class RolePermissionsPage implements OnInit {
   readonly canCreateRole = computed(() => this.auth.hasPermission('role:write'));
 
   readonly activeRoleCount = computed(() => this.rows().filter((role) => role.active).length);
+  readonly statusOptions = computed(() => [
+    { value: 'all', label: '全部', count: this.rows().length },
+    { value: 'active', label: '启用', count: this.activeRoleCount() },
+    { value: 'inactive', label: '停用', count: this.rows().length - this.activeRoleCount() },
+  ]);
   readonly editableCount = computed(
     () => this.rows().filter((row) => row.roleCode !== 'super_admin').length,
   );
@@ -72,6 +82,11 @@ export class RolePermissionsPage implements OnInit {
 
   retry(): void {
     void this.loadRows();
+  }
+
+  resetFilters(): void {
+    this.status.set('all');
+    this.search.set('');
   }
 
   private async loadRows(): Promise<void> {

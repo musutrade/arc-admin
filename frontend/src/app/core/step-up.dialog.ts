@@ -2,11 +2,16 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormField, form, required, submit, validate } from '@angular/forms/signals';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { AlertBannerComponent, DialogShellComponent, PasswordFieldComponent } from '../shared/ui';
+import {
+  AlertBannerComponent,
+  AuthenticatorCodeField,
+  ButtonDirective,
+  DialogShellComponent,
+  PasswordFieldComponent,
+} from '../shared/ui';
 import { apiErrorMessage } from './api-error';
 import { AuthService } from './auth.service';
 import { authenticatorCodeError } from './authenticator-code';
-import { AuthenticatorCodeField } from './authenticator-code-field';
 
 export interface StepUpDialogData {
   title: string;
@@ -23,6 +28,7 @@ export interface StepUpCredentials {
   imports: [
     AlertBannerComponent,
     AuthenticatorCodeField,
+    ButtonDirective,
     DialogShellComponent,
     FormField,
     MatDialogModule,
@@ -65,14 +71,21 @@ export interface StepUpCredentials {
         </div>
 
         <ng-container dialogFooter>
-          <button type="button" class="btn-outline" mat-dialog-close [disabled]="submitting()">
+          <button
+            type="button"
+            appButton
+            variant="glass"
+            mat-dialog-close
+            [disabled]="submitting()"
+          >
             取消
           </button>
           <button
             type="submit"
-            class="btn-primary"
+            appButton
+            variant="brand"
+            [loading]="submitting()"
             [disabled]="submitDisabled()"
-            [attr.aria-busy]="submitting()"
           >
             @if (submitting()) {
               <mat-progress-spinner diameter="18" mode="indeterminate" aria-hidden="true" />

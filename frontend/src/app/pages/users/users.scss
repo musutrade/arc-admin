@@ -4,7 +4,6 @@
   }
 }
 
-.member-toolbar,
 .filter-options:not([hidden]),
 .batch-controls,
 .batch-actions {
@@ -15,12 +14,16 @@
   padding: var(--ui-space-3) 14px var(--ui-space-2);
 }
 
-.member-toolbar app-search-input {
-  flex: 0 1 240px;
-  margin-inline-start: auto;
+.filter-toggle {
+  background: var(--ui-hover);
+
+  &:hover:not(:disabled),
+  &[aria-expanded='true'] {
+    background: var(--ui-brand-soft);
+    color: var(--ui-color-on-primary-soft);
+  }
 }
 
-.tools-btn,
 .filter-chip {
   display: inline-flex;
   align-items: center;
@@ -44,10 +47,6 @@
     background: var(--ui-brand-soft);
     color: var(--ui-color-on-primary-soft);
   }
-}
-
-.tools-btn {
-  width: var(--ui-control-sm);
 }
 
 .filter-options:not([hidden]),
@@ -94,16 +93,6 @@
       z-index: 2;
     }
 
-    .avatar {
-      flex: 0 0 34px;
-      height: 34px;
-      border-radius: 50%;
-      display: grid;
-      place-items: center;
-      font-size: 12.5px;
-      font-weight: 600;
-    }
-
     strong {
       color: var(--ui-color-text-primary);
       font-weight: 600;
@@ -115,6 +104,13 @@
       color: var(--ui-text-3);
       font-size: var(--ui-size-caption);
     }
+  }
+
+  .role-chip-list {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
   }
 
   .cell-mfa {
@@ -152,26 +148,7 @@
 }
 
 .open-detail {
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: var(--ui-radius-pill);
-  height: var(--ui-control-sm);
-  width: var(--ui-control-sm);
   color: var(--ui-text-3);
-  background: transparent;
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: 2px solid var(--ui-brand-500);
-    outline-offset: 1px;
-  }
-
-  mat-icon {
-    width: 18px;
-    height: 18px;
-    font-size: 18px;
-  }
 }
 
 .batch-actions {
@@ -188,40 +165,7 @@
   box-shadow: var(--ui-shadow-lg);
 }
 
-.batch-delete {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--ui-control-md);
-  gap: var(--ui-space-1);
-  font: inherit;
-  color: var(--ui-color-error);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-
-  mat-icon {
-    width: 18px;
-    height: 18px;
-    font-size: 18px;
-  }
-}
-
 @container (max-width: 768px) {
-  .member-toolbar {
-    app-segmented {
-      flex-basis: 100%;
-    }
-    app-search-input {
-      flex: 1;
-      min-width: 0;
-    }
-  }
-
-  .tools-btn {
-    width: 40px;
-    height: 40px;
-  }
-
   .users-table {
     .mobile-label {
       display: inline;

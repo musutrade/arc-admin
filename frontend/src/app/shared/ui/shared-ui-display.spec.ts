@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { MatDialogRef } from '@angular/material/dialog';
 import {
   AlertBannerComponent,
+  ButtonDirective,
   DialogShellComponent,
   EmptyStateComponent,
   PageHeaderComponent,
@@ -13,17 +14,17 @@ import {
 } from './index';
 
 @Component({
-  imports: [PageHeaderComponent],
+  imports: [ButtonDirective, PageHeaderComponent],
   template: `
     <app-page-header title="角色管理" description="配置系统角色与数据范围">
-      <button pageHeaderActions type="button" class="btn-primary">新建角色</button>
+      <button pageHeaderActions type="button" appButton>新建角色</button>
     </app-page-header>
   `,
 })
 class PageHeaderHostComponent {}
 
 @Component({
-  imports: [DialogShellComponent],
+  imports: [ButtonDirective, DialogShellComponent],
   template: `
     <app-dialog-shell
       title="删除确认"
@@ -36,7 +37,7 @@ class PageHeaderHostComponent {}
     >
       <p class="body-copy">确认删除所选数据？</p>
       <div dialogFooter>
-        <button type="button" class="btn-danger">确认</button>
+        <button type="button" appButton variant="danger">确认</button>
       </div>
     </app-dialog-shell>
   `,

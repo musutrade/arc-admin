@@ -45,7 +45,13 @@
         matTooltip="账户菜单"
         matTooltipPosition="right"
       >
-        {{ account.displayName.charAt(0) }}
+        <app-avatar
+          [name]="account.displayName"
+          [color]="account.id"
+          [maxChars]="1"
+          size="md"
+          [ring]="true"
+        />
       </button>
     </aside>
 
@@ -85,7 +91,13 @@
           aria-label="账户菜单"
           matTooltip="账户菜单"
         >
-          {{ account.displayName.charAt(0) }}
+          <app-avatar
+            [name]="account.displayName"
+            [color]="account.id"
+            [maxChars]="1"
+            size="md"
+            [ring]="true"
+          />
         </button>
       </div>
     </header>

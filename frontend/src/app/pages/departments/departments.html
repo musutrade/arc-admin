@@ -14,7 +14,8 @@
     @if (canWrite()) {
       <button
         pageHeaderActions
-        class="btn-primary"
+        appButton
+        variant="brand"
         type="button"
         (click)="onCreate()"
         [disabled]="busy()"
@@ -30,31 +31,19 @@
   }
 
   <div class="table-card">
-    <div class="filter-bar">
-      <app-segmented
-        ariaLabel="按状态筛选部门"
-        [options]="statusOptions()"
-        [value]="statusFilter()"
-        (valueChange)="setStatus($event)"
-      />
-      <app-search-input
-        [compact]="true"
-        [value]="search()"
-        placeholder="搜索部门名称或编码"
-        ariaLabel="搜索部门名称或编码"
-        (valueChange)="setSearch($event)"
-      />
-      <button
-        type="button"
-        class="reset-filters"
-        (click)="resetFilters()"
-        [disabled]="!isFiltering()"
-        aria-label="重置部门筛选条件"
-        matTooltip="重置筛选"
-      >
-        <mat-icon aria-hidden="true">restart_alt</mat-icon>
-      </button>
-    </div>
+    <app-list-toolbar
+      [segments]="statusOptions()"
+      segmentAriaLabel="按状态筛选部门"
+      [segmentValue]="statusFilter()"
+      (segmentValueChange)="setStatus($event)"
+      [search]="search()"
+      (searchChange)="setSearch($event)"
+      searchPlaceholder="搜索部门名称或编码"
+      searchAriaLabel="搜索部门名称或编码"
+      [resetDisabled]="!isFiltering()"
+      resetAriaLabel="重置部门筛选条件"
+      (resetFilters)="resetFilters()"
+    />
     @if (error()) {
       <app-empty-state
         icon="error"
@@ -166,7 +155,9 @@
                     >
                       <button
                         type="button"
-                        class="row-btn"
+                        appButton
+                        variant="icon"
+                        size="sm"
                         (click)="onCreate(department)"
                         [disabled]="busy() || department.status !== 'active'"
                         [attr.aria-label]="'在 ' + department.name + ' 下新建部门'"
@@ -177,7 +168,9 @@
                     @if (!isRoot(department)) {
                       <button
                         type="button"
-                        class="row-btn"
+                        appButton
+                        variant="icon"
+                        size="sm"
                         (click)="onEdit(department)"
                         [disabled]="busy()"
                         [attr.aria-label]="'编辑部门 ' + department.name"
@@ -195,7 +188,10 @@
                       >
                         <button
                           type="button"
-                          class="row-btn danger"
+                          appButton
+                          variant="icon"
+                          size="sm"
+                          tone="danger"
                           (click)="onDelete(department)"
                           [disabled]="
                             busy() || department.childCount > 0 || department.memberCount > 0

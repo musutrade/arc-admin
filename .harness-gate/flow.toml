@@ -26,6 +26,7 @@ required_steps = [
   "backend.crap",
   "frontend.lint",
   "frontend.format",
+  "frontend.pages-boundaries",
   "frontend.tests",
   "frontend.crap",
   "frontend.e2e",
@@ -317,6 +318,18 @@ log = "frontend_format.log"
 timeout_secs = 180
 
 [[steps]]
+id = "frontend.pages-boundaries"
+label = "frontend pages boundary gate"
+component = "frontend"
+profiles = ["full", "hook"]
+input = "repository"
+program = "node"
+args = ["{root}/scripts/check-pages-boundaries.mjs"]
+cwd = "{root}"
+log = "frontend_pages_boundaries.log"
+timeout_secs = 60
+
+[[steps]]
 id = "frontend.tests"
 label = "frontend tests and coverage"
 component = "frontend"
@@ -441,6 +454,7 @@ args = [
   "{root}/scripts/upgrade-framework.test.mjs",
   "{root}/scripts/check-templates.test.mjs",
   "{root}/scripts/scaffold-feature.test.mjs",
+  "{root}/scripts/check-pages-boundaries.test.mjs",
   "{root}/scripts/check-crap.test.mjs",
 ]
 cwd = "{root}"

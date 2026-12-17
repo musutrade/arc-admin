@@ -2,10 +2,11 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import { Component, inject, input, output, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { AlertBannerComponent } from '../alert-banner/alert-banner';
+import { ButtonDirective } from '../button/button';
 
 @Component({
   selector: 'app-recovery-codes-panel',
-  imports: [MatIconModule, AlertBannerComponent],
+  imports: [MatIconModule, AlertBannerComponent, ButtonDirective],
   template: `
     <div class="recovery-panel">
       <app-alert-banner tone="warning" [message]="warningText()" />
@@ -17,15 +18,15 @@ import { AlertBannerComponent } from '../alert-banner/alert-banner';
       </div>
 
       <div class="recovery-actions">
-        <button type="button" class="btn-outline" (click)="copyAll()">
+        <button type="button" appButton variant="glass" (click)="copyAll()">
           <mat-icon aria-hidden="true">{{ copied() ? 'check' : 'content_copy' }}</mat-icon>
           <span>{{ copied() ? '已复制全部' : '复制恢复码' }}</span>
         </button>
-        <button type="button" class="btn-outline" (click)="download()">
+        <button type="button" appButton variant="glass" (click)="download()">
           <mat-icon aria-hidden="true">download</mat-icon>
           <span>下载恢复码 (.txt)</span>
         </button>
-        <button type="button" class="btn-primary" (click)="primaryAction.emit()">
+        <button type="button" appButton variant="brand" (click)="primaryAction.emit()">
           <span>{{ primaryLabel() }}</span>
           @if (primaryIcon()) {
             <mat-icon aria-hidden="true">{{ primaryIcon() }}</mat-icon>

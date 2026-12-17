@@ -22,7 +22,7 @@ app.routes.ts / app.navigation.ts
 Router -> Handler -> Service -> Repository -> PostgreSQL
 ```
 
-`core` 不依赖 `features`，Handler 不直连 Repository，Repository 不依赖 Handler 或 Service；这些方向由 `audit.toml` 自动检查。
+`core` 不依赖 `features`，`pages/*` 禁止跨业务页相对引用，业务组件禁止硬编码十六进制色值、`!important` 与废弃按钮类，Handler 不直连 Repository，Repository 不依赖 Handler 或 Service；这些方向与规范均由 `audit.toml` 自动检查。
 
 ## 一键脚手架（推荐）
 
@@ -54,7 +54,7 @@ frontend/src/app/features/stock/
 └── stock-quote.routes.ts
 ```
 
-业务域内部负责 DTO 映射、页面状态和业务交互。页面优先复用 `frontend/src/app/shared/ui/` 中的共享组件（`PageHeaderComponent`、`SearchInputComponent`、`TableSkeletonComponent`、`EmptyStateComponent`、`StatusBadgeComponent`、`CodeBadgeComponent`、`DialogShellComponent`、`PaginationBarComponent`、`StatsGridComponent` 等）与 `@angular/forms/signals`；单例服务统一使用 `@Service()` 与 `inject()`；API DTO 由 Rust 契约生成到 `frontend/src/app/generated/api`，通过 `Api` 客户端调用，避免手写重复接口定义。
+业务域内部负责 DTO 映射、页面状态和业务交互。页面优先复用 `frontend/src/app/shared/ui/` 中的共享组件与指令（`ButtonDirective`、`PageHeaderComponent`、`ListToolbarComponent`、`SegmentedComponent`、`SearchInputComponent`、`AvatarComponent`、`RoleChipComponent`、`RoleIconComponent`、`RolePicker`、`SwitchComponent`、`TimelineComponent`、`TableSkeletonComponent`、`EmptyStateComponent`、`StatusBadgeComponent`、`CodeBadgeComponent`、`DialogShellComponent`、`PaginationBarComponent`、`StatsGridComponent`、`AuthenticatorCodeField` 等）与 `@angular/forms/signals`；按钮统一使用 `appButton` 指令，列表工具栏置于 `.table-card` 内部，单例服务统一使用 `@Service()` 与 `inject()`；API DTO 由 Rust 契约生成到 `frontend/src/app/generated/api`，通过 `Api` 客户端调用，避免手写重复接口定义。
 
 在 `app.navigation.ts` 增加权限要求和中文导航项，再由 `app.routes.ts` 懒加载业务路由。两处必须引用同一个 `ROUTE_ACCESS` 成员，受保护路由未声明权限时守卫会拒绝访问。
 
