@@ -4,9 +4,10 @@ use arc_admin_backend::access::{ActorContext, DataScope};
 use arc_admin_backend::auth::{self, AuthSessionConfig, CSRF_HEADER};
 use arc_admin_backend::mfa::MfaConfig;
 use arc_admin_backend::models::{
-    AssignRolesRequest, BatchAssignRolesRequest, BatchUserIdsRequest, ChangePasswordRequest,
-    CreateDepartmentRequest, CreateRoleRequest, CreateUserRequest, NullablePatch,
-    UpdateDepartmentRequest, UpdateRolePermissionsRequest, UpdateRoleRequest, UpdateUserRequest,
+    AssignRolesRequest, AuditLogQuery, BatchAssignRolesRequest, BatchUserIdsRequest,
+    ChangePasswordRequest, CreateDepartmentRequest, CreateRoleRequest, CreateUserRequest,
+    NullablePatch, PageQuery, UpdateDepartmentRequest, UpdateRolePermissionsRequest,
+    UpdateRoleRequest, UpdateUserRequest,
 };
 use arc_admin_backend::services::auth::LoginContext;
 use arc_admin_backend::{build_router, repositories, services, ApiError, AppState};
@@ -995,6 +996,294 @@ async fn department_delete_with_audit_logs_cycle_guard_and_audit_log_page_bounds
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    db.cleanup().await;
+}
+
+async fn seed_org_dept_user(
+    pool: &sqlx::PgPool,
+    org_code: &str,
+    dept_code: &str,
+    username: &str,
+) -> (i64, i64, i64) {
+    let org_id: i64 =
+        sqlx::query_scalar("INSERT INTO organizations (code, name) VALUES ($1, $1) RETURNING id")
+            .bind(org_code)
+            .fetch_one(pool)
+            .await
+            .expect("insert org");
+    let dept_id: i64 = sqlx::query_scalar(
+        "INSERT INTO departments (organization_id, code, name) VALUES ($1, $2, $2) RETURNING id",
+    )
+    .bind(org_id)
+    .bind(dept_code)
+    .fetch_one(pool)
+    .await
+    .expect("insert dept");
+    let password_hash = services::auth::hash_password(&runtime_password()).expect("hash password");
+    let user_id: i64 = sqlx::query_scalar(
+        "INSERT INTO users (username, password_hash, display_name, email, status, organization_id, department_id)
+         VALUES ($1, $2, $1, $3, 'active', $4, $5)
+         RETURNING id",
+    )
+    .bind(username)
+    .bind(&password_hash)
+    .bind(format!("{username}@example.com"))
+    .bind(org_id)
+    .bind(dept_id)
+    .fetch_one(pool)
+    .await
+    .expect("insert user");
+    (org_id, dept_id, user_id)
+}
+
+#[tokio::test]
+async fn audit_logs_cursor_pagination_exceeds_page_10000_and_preserves_previous_page() {
+    let db = IsolatedTestDb::create().await;
+    let pool = db.pool();
+
+    let (org_id, dept_id, admin_id) =
+        seed_org_dept_user(pool, "org_audit_deep", "root", "audit_deep_admin").await;
+    let actor = ActorContext {
+        user_id: admin_id,
+        session_id: 1,
+        organization_id: org_id,
+        department_id: Some(dept_id),
+        data_scope: DataScope::All,
+        permission_codes: BTreeSet::from(["audit:logs:read".to_string()]),
+    };
+
+    for idx in 1..=5_i64 {
+        let mut tx = pool.begin().await.expect("begin tx");
+        repositories::audit_logs::record(
+            &mut tx,
+            Some(admin_id),
+            "audit.deep.pagination",
+            "user",
+            Some(idx),
+            json!({ "seq": idx }),
+        )
+        .await
+        .expect("record audit log");
+        tx.commit().await.expect("commit tx");
+    }
+
+    let page_1 = services::audit_logs::list(
+        pool,
+        &actor,
+        &AuditLogQuery {
+            page: Some(1),
+            page_size: Some(2),
+            keyword: None,
+            action: Some("audit.deep.pagination".to_string()),
+            cursor: None,
+        },
+    )
+    .await
+    .expect("first page");
+    assert_eq!(page_1.total, 5);
+    assert_eq!(page_1.items.len(), 2);
+    let cursor_2 = page_1.next_cursor.clone().expect("cursor to page 2");
+
+    let page_2_with_huge_page = services::audit_logs::list(
+        pool,
+        &actor,
+        &AuditLogQuery {
+            page: Some(10_001),
+            page_size: Some(2),
+            keyword: None,
+            action: Some("audit.deep.pagination".to_string()),
+            cursor: Some(cursor_2.clone()),
+        },
+    )
+    .await
+    .expect("cursor page past 10000 must succeed");
+    assert_eq!(page_2_with_huge_page.total, 5);
+    assert_eq!(page_2_with_huge_page.items.len(), 2);
+    let cursor_3 = page_2_with_huge_page
+        .next_cursor
+        .clone()
+        .expect("cursor to page 3");
+
+    let page_2_cursor_only = services::audit_logs::list(
+        pool,
+        &actor,
+        &AuditLogQuery {
+            page: None,
+            page_size: Some(2),
+            keyword: None,
+            action: Some("audit.deep.pagination".to_string()),
+            cursor: Some(cursor_2.clone()),
+        },
+    )
+    .await
+    .expect("cursor-only page must succeed");
+    assert_eq!(
+        page_2_cursor_only
+            .items
+            .iter()
+            .map(|item| item.id)
+            .collect::<Vec<_>>(),
+        page_2_with_huge_page
+            .items
+            .iter()
+            .map(|item| item.id)
+            .collect::<Vec<_>>(),
+    );
+
+    let last_page = services::audit_logs::list(
+        pool,
+        &actor,
+        &AuditLogQuery {
+            page: Some(10_001),
+            page_size: Some(2),
+            keyword: None,
+            action: Some("audit.deep.pagination".to_string()),
+            cursor: Some(cursor_3),
+        },
+    )
+    .await
+    .expect("last page with cursor past 10000");
+    assert_eq!(last_page.items.len(), 1);
+    assert_eq!(last_page.next_cursor, None);
+
+    // Navigating back using the previous page's cursor returns the exact page 2 records.
+    let back_to_page_2 = services::audit_logs::list(
+        pool,
+        &actor,
+        &AuditLogQuery {
+            page: None,
+            page_size: Some(2),
+            keyword: None,
+            action: Some("audit.deep.pagination".to_string()),
+            cursor: Some(cursor_2),
+        },
+    )
+    .await
+    .expect("previous page via saved cursor");
+    assert_eq!(
+        back_to_page_2
+            .items
+            .iter()
+            .map(|item| item.id)
+            .collect::<Vec<_>>(),
+        page_2_with_huge_page
+            .items
+            .iter()
+            .map(|item| item.id)
+            .collect::<Vec<_>>(),
+    );
+
+    // Without cursor, page > 10000 is still rejected; with invalid cursor, validation error is returned.
+    assert!(matches!(
+        services::audit_logs::list(
+            pool,
+            &actor,
+            &AuditLogQuery {
+                page: Some(10_001),
+                page_size: Some(2),
+                keyword: None,
+                action: Some("audit.deep.pagination".to_string()),
+                cursor: None,
+            },
+        )
+        .await,
+        Err(ApiError::Validation(_))
+    ));
+    assert!(matches!(
+        services::audit_logs::list(
+            pool,
+            &actor,
+            &AuditLogQuery {
+                page: Some(10_001),
+                page_size: Some(2),
+                keyword: None,
+                action: Some("audit.deep.pagination".to_string()),
+                cursor: Some("invalid-cursor".to_string()),
+            },
+        )
+        .await,
+        Err(ApiError::Validation(_))
+    ));
+
+    db.cleanup().await;
+}
+
+#[tokio::test]
+async fn user_search_treats_lowercase_all_same_as_uppercase_all() {
+    let db = IsolatedTestDb::create().await;
+    let pool = db.pool();
+
+    let (org_id, dept_id, admin_id) =
+        seed_org_dept_user(pool, "org_user_kw", "root", "kw_admin").await;
+    let hash = services::auth::hash_password(&runtime_password()).expect("hash");
+    for (username, display_name, email) in [
+        ("operator", "Operator", "operator@example.com"),
+        ("sally", "Sally", "sally@example.com"),
+        ("bob", "Bob", "bob@example.com"),
+    ] {
+        sqlx::query(
+            "INSERT INTO users (username, password_hash, display_name, email, status, organization_id, department_id)
+             VALUES ($1, $2, $3, $4, 'active', $5, $6)",
+        )
+        .bind(username)
+        .bind(&hash)
+        .bind(display_name)
+        .bind(email)
+        .bind(org_id)
+        .bind(dept_id)
+        .execute(pool)
+        .await
+        .expect("insert user");
+    }
+
+    let actor = ActorContext {
+        user_id: admin_id,
+        session_id: 1,
+        organization_id: org_id,
+        department_id: Some(dept_id),
+        data_scope: DataScope::Organization,
+        permission_codes: BTreeSet::from(["user:directory:read".to_string()]),
+    };
+
+    for keyword in ["all", "ALL", "sally"] {
+        let page = services::users::list(
+            pool,
+            &actor,
+            &PageQuery {
+                page: Some(1),
+                page_size: Some(20),
+                keyword: Some(keyword.to_string()),
+                status: None,
+                role: None,
+                sort_by: None,
+                sort_direction: None,
+            },
+        )
+        .await
+        .expect("list users by keyword");
+        assert_eq!(page.total, 1, "keyword {keyword:?} total");
+        let usernames: Vec<&str> = page.items.iter().map(|u| u.username.as_str()).collect();
+        assert_eq!(usernames, vec!["sally"], "keyword {keyword:?} items");
+    }
+
+    let unfiltered = services::users::list(
+        pool,
+        &actor,
+        &PageQuery {
+            page: Some(1),
+            page_size: Some(20),
+            keyword: None,
+            status: Some("all".to_string()),
+            role: Some("all".to_string()),
+            sort_by: None,
+            sort_direction: None,
+        },
+    )
+    .await
+    .expect("list users with select all filters");
+    assert_eq!(unfiltered.total, 4);
+    assert_eq!(unfiltered.items.len(), 4);
 
     db.cleanup().await;
 }

@@ -22,8 +22,8 @@ pub async fn list(
 ) -> Result<PageUser, ApiError> {
     let requested_page = query.page.unwrap_or(1).max(1);
     let page_size = query.page_size.unwrap_or(20).clamp(1, 100);
-    let keyword = normalized_filter(query.keyword.as_deref());
-    let status = normalized_filter(query.status.as_deref());
+    let keyword = normalized_keyword(query.keyword.as_deref());
+    let status = normalized_select_filter(query.status.as_deref());
     if status
         .as_deref()
         .is_some_and(|value| !matches!(value, "active" | "inactive" | "suspended"))
@@ -32,7 +32,7 @@ pub async fn list(
             "status 必须是 active、inactive 或 suspended",
         ));
     }
-    let role = normalized_filter(query.role.as_deref());
+    let role = normalized_select_filter(query.role.as_deref());
     let sort = user_sort(query.sort_by.as_deref(), query.sort_direction.as_deref())?;
     let mut params = repositories::users::UserListParams {
         keyword,
@@ -63,11 +63,15 @@ pub async fn list(
     })
 }
 
-fn normalized_filter(value: Option<&str>) -> Option<String> {
+fn normalized_keyword(value: Option<&str>) -> Option<String> {
     value
         .map(str::trim)
-        .filter(|value| !value.is_empty() && *value != "all")
+        .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
+}
+
+fn normalized_select_filter(value: Option<&str>) -> Option<String> {
+    normalized_keyword(value).filter(|value| value != "all")
 }
 
 fn user_sort(
@@ -1051,6 +1055,23 @@ mod tests {
         assert!(validate_optional_email(Some(&format!("{}@e.co", "a".repeat(252)))).is_err());
         assert!(validate_user_status("deleted").is_err());
         assert_eq!(validate_user_status("active").expect("status"), "active");
+    }
+
+    #[test]
+    fn preserves_literal_all_keyword_while_clearing_select_all_filter() {
+        assert_eq!(normalized_keyword(None), None);
+        assert_eq!(normalized_keyword(Some("   ")), None);
+        assert_eq!(normalized_keyword(Some(" all ")), Some("all".to_string()));
+        assert_eq!(normalized_keyword(Some("ALL")), Some("ALL".to_string()));
+
+        assert_eq!(normalized_select_filter(None), None);
+        assert_eq!(normalized_select_filter(Some("   ")), None);
+        assert_eq!(normalized_select_filter(Some("all")), None);
+        assert_eq!(normalized_select_filter(Some(" all ")), None);
+        assert_eq!(
+            normalized_select_filter(Some(" active ")),
+            Some("active".to_string())
+        );
     }
 
     #[test]

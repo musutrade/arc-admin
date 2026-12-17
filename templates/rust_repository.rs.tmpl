@@ -32,6 +32,8 @@ const DATA_SCOPE_PREDICATE: &str = "($1 = 'all' OR organization_id = $2 AND (
         AND department_id IN (SELECT id FROM visible_departments)
  ))";
 
+const KEYWORD_PREDICATE: &str = "($5::text IS NULL OR name ILIKE $5)";
+
 pub(crate) struct New{{ENTITY_NAME}} {
     pub(crate) name: String,
     pub(crate) description: Option<String>,
@@ -66,22 +68,26 @@ pub async fn find_by_id<'e>(
 pub async fn list<'e>(
     executor: impl PgExecutor<'e>,
     actor: &ActorContext,
+    keyword: Option<&str>,
     page: i64,
     page_size: i64,
 ) -> Result<Vec<{{ENTITY_NAME}}Row>, sqlx::Error> {
+    let like = keyword.map(|value| format!("%{value}%"));
     sqlx::query_as::<_, {{ENTITY_NAME}}Row>(AssertSqlSafe(format!(
         "{DATA_SCOPE_CTE}
          SELECT {ENTITY_COLUMNS}
          FROM {{TABLE_NAME}}
          WHERE deleted_at IS NULL
            AND {DATA_SCOPE_PREDICATE}
+           AND {KEYWORD_PREDICATE}
          ORDER BY id DESC
-         LIMIT $5 OFFSET $6"
+         LIMIT $6 OFFSET $7"
     )))
     .bind(actor.data_scope.as_str())
     .bind(actor.organization_id)
     .bind(actor.user_id)
     .bind(actor.department_id)
+    .bind(like)
     .bind(page_size)
     .bind((page - 1).saturating_mul(page_size))
     .fetch_all(executor)
@@ -91,18 +97,22 @@ pub async fn list<'e>(
 pub async fn count<'e>(
     executor: impl PgExecutor<'e>,
     actor: &ActorContext,
+    keyword: Option<&str>,
 ) -> Result<i64, sqlx::Error> {
+    let like = keyword.map(|value| format!("%{value}%"));
     sqlx::query_scalar::<_, i64>(AssertSqlSafe(format!(
         "{DATA_SCOPE_CTE}
          SELECT count(*)
          FROM {{TABLE_NAME}}
          WHERE deleted_at IS NULL
-           AND {DATA_SCOPE_PREDICATE}"
+           AND {DATA_SCOPE_PREDICATE}
+           AND {KEYWORD_PREDICATE}"
     )))
     .bind(actor.data_scope.as_str())
     .bind(actor.organization_id)
     .bind(actor.user_id)
     .bind(actor.department_id)
+    .bind(like)
     .fetch_one(executor)
     .await
 }

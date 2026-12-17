@@ -61,12 +61,21 @@ impl IsolatedTestDb {
         &self.isolated_url
     }
 
+    #[allow(dead_code, reason = "read by isolated db cleanup regression tests")]
+    pub fn db_name(&self) -> &str {
+        &self.db_name
+    }
+
     pub fn pool(&self) -> &PgPool {
         self.pool
             .as_ref()
             .expect("isolated test pool is still open")
     }
 
+    #[allow(
+        dead_code,
+        reason = "explicit cleanup is optional for implicit Drop regression tests"
+    )]
     pub async fn cleanup(mut self) {
         if let Some(pool) = self.pool.take() {
             pool.close().await;
@@ -75,6 +84,10 @@ impl IsolatedTestDb {
         self.cleaned = true;
     }
 }
+
+const DROP_POOL_CLOSE_TIMEOUT: Duration = Duration::from_millis(50);
+const DROP_DATABASE_TIMEOUT: Duration = Duration::from_secs(10);
+const DROP_JOIN_TIMEOUT: Duration = Duration::from_secs(12);
 
 impl Drop for IsolatedTestDb {
     fn drop(&mut self) {
@@ -86,21 +99,34 @@ impl Drop for IsolatedTestDb {
         let db_name = self.db_name.clone();
         self.cleaned = true;
 
-        let handle = std::thread::spawn(move || {
-            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-            else {
-                return;
-            };
-            runtime.block_on(async move {
-                if let Some(pool) = pool {
-                    pool.close().await;
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let spawn_result = std::thread::Builder::new()
+            .name("isolated-test-db-drop".to_string())
+            .spawn(move || {
+                if let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    runtime.block_on(async move {
+                        if let Some(pool) = pool {
+                            // 仅在极短超时内尝试关闭池；单线程 Tokio 测试运行时若被当前 Drop 阻塞，
+                            // 归还连接的异步任务无法推进，随后由管理连接强制终止后端并删库。
+                            let _ =
+                                tokio::time::timeout(DROP_POOL_CLOSE_TIMEOUT, pool.close()).await;
+                            drop(pool);
+                        }
+                        let _ = tokio::time::timeout(
+                            DROP_DATABASE_TIMEOUT,
+                            drop_isolated_database(&admin_url, &db_name),
+                        )
+                        .await;
+                    });
                 }
-                drop_isolated_database(&admin_url, &db_name).await;
+                let _ = done_tx.send(());
             });
-        });
-        let _ = handle.join();
+        if spawn_result.is_ok() {
+            let _ = done_rx.recv_timeout(DROP_JOIN_TIMEOUT);
+        }
     }
 }
 
@@ -116,30 +142,38 @@ async fn connect_admin_pool(admin_url: &str) -> PgPool {
 async fn drop_isolated_database(admin_url: &str, db_name: &str) {
     let Ok(admin_pool) = PgPoolOptions::new()
         .max_connections(1)
-        .acquire_timeout(Duration::from_secs(10))
+        .acquire_timeout(Duration::from_secs(5))
         .connect(admin_url)
         .await
     else {
         return;
     };
 
-    let _ = sqlx::query(
-        "SELECT pg_terminate_backend(pid) \
-         FROM pg_stat_activity \
-         WHERE datname = $1 AND pid <> pg_backend_pid()",
-    )
-    .bind(db_name)
-    .execute(&admin_pool)
-    .await;
-
     assert_safe_identifier(db_name);
-    let _ = sqlx::query(AssertSqlSafe(format!(
-        r#"DROP DATABASE IF EXISTS "{db_name}""#
+    let force_drop = sqlx::query(AssertSqlSafe(format!(
+        r#"DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)"#
     )))
     .execute(&admin_pool)
     .await;
 
-    admin_pool.close().await;
+    if force_drop.is_err() {
+        let _ = sqlx::query(
+            "SELECT pg_terminate_backend(pid) \
+             FROM pg_stat_activity \
+             WHERE datname = $1 AND pid <> pg_backend_pid()",
+        )
+        .bind(db_name)
+        .execute(&admin_pool)
+        .await;
+
+        let _ = sqlx::query(AssertSqlSafe(format!(
+            r#"DROP DATABASE IF EXISTS "{db_name}""#
+        )))
+        .execute(&admin_pool)
+        .await;
+    }
+
+    let _ = tokio::time::timeout(Duration::from_secs(2), admin_pool.close()).await;
 }
 
 fn assert_safe_identifier(name: &str) {

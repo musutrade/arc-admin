@@ -13,7 +13,8 @@ pub async fn list(
     actor: &ActorContext,
     query: &AuditLogQuery,
 ) -> Result<PageAuditLog, ApiError> {
-    let page = validate_page(query.page)?;
+    let cursor = query.cursor.as_deref().map(parse_cursor).transpose()?;
+    let page = resolve_page(query.page, cursor.is_some())?;
     let page_size = query.page_size.unwrap_or(20).clamp(1, 100);
     let keyword = query
         .keyword
@@ -27,7 +28,6 @@ pub async fn list(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string);
-    let cursor = query.cursor.as_deref().map(parse_cursor).transpose()?;
     let (mut rows, total) = tokio::try_join!(
         repositories::audit_logs::list(
             pool,
@@ -55,9 +55,9 @@ pub async fn list(
     })
 }
 
-fn validate_page(page: Option<i64>) -> Result<i64, ApiError> {
+fn resolve_page(page: Option<i64>, has_cursor: bool) -> Result<i64, ApiError> {
     let page = page.unwrap_or(1).max(1);
-    if page > MAX_AUDIT_LOG_PAGE {
+    if !has_cursor && page > MAX_AUDIT_LOG_PAGE {
         return Err(ApiError::validation(
             "page 不能超过 10000，深分页请改用 cursor 游标参数",
         ));
@@ -110,10 +110,19 @@ mod tests {
                 "cursor {invalid:?} should be rejected"
             );
         }
-        assert_eq!(validate_page(None).expect("default page"), 1);
-        assert_eq!(validate_page(Some(0)).expect("clamped page"), 1);
-        assert_eq!(validate_page(Some(10_000)).expect("max page"), 10_000);
-        assert!(validate_page(Some(10_001)).is_err());
-        assert!(validate_page(Some(i64::MAX)).is_err());
+        assert_eq!(resolve_page(None, false).expect("default page"), 1);
+        assert_eq!(resolve_page(Some(0), false).expect("clamped page"), 1);
+        assert_eq!(resolve_page(Some(10_000), false).expect("max page"), 10_000);
+        assert!(resolve_page(Some(10_001), false).is_err());
+        assert!(resolve_page(Some(i64::MAX), false).is_err());
+        assert_eq!(
+            resolve_page(Some(10_001), true).expect("cursor page past 10000"),
+            10_001
+        );
+        assert_eq!(
+            resolve_page(Some(i64::MAX), true).expect("cursor page max"),
+            i64::MAX
+        );
+        assert_eq!(resolve_page(None, true).expect("cursor default page"), 1);
     }
 }

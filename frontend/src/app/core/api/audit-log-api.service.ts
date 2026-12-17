@@ -16,11 +16,10 @@ export class AuditLogApiService {
   ): Promise<PageAuditLog> {
     const normalizedKeyword = keyword.trim();
     return this.api.invoke(listAuditLogs, {
-      page,
+      ...(cursor ? { cursor } : { page }),
       pageSize,
       ...(normalizedKeyword ? { keyword: normalizedKeyword } : {}),
       ...(action ? { action } : {}),
-      ...(cursor ? { cursor } : {}),
     });
   }
 }

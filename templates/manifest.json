@@ -162,6 +162,7 @@
         "tokio::try_join!",
         "repositories::audit_logs::record",
         "示例实体不存在或超出数据范围",
+        "normalize_keyword",
         "pub async fn update"
       ],
       "values": {
@@ -180,6 +181,7 @@
         "ActorContext",
         "DATA_SCOPE_CTE",
         "DATA_SCOPE_PREDICATE",
+        "KEYWORD_PREDICATE",
         "impl PgExecutor<'e>",
         "query_scalar::<_, i64>",
         "struct NewExampleEntity",

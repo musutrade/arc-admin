@@ -1,7 +1,13 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   extractPlaceholders,
@@ -112,6 +118,137 @@ export function formatUtcTimestamp(date) {
     pad(date.getUTCMinutes()) +
     pad(date.getUTCSeconds())
   );
+}
+
+function parseMigrationVersion(fileName) {
+  const match = /^(\d+)_.*\.sql$/.exec(fileName);
+  if (!match) {
+    return null;
+  }
+  return {
+    digits: match[1],
+    version: BigInt(match[1]),
+  };
+}
+
+function parseUtcTimestampMs(digits) {
+  if (!/^\d{14}$/.test(digits)) {
+    return null;
+  }
+  const year = Number(digits.slice(0, 4));
+  const month = Number(digits.slice(4, 6));
+  const day = Number(digits.slice(6, 8));
+  const hour = Number(digits.slice(8, 10));
+  const minute = Number(digits.slice(10, 12));
+  const second = Number(digits.slice(12, 14));
+  const ms = Date.UTC(year, month - 1, day, hour, minute, second);
+  if (Number.isNaN(ms)) {
+    return null;
+  }
+  const roundTrip = formatUtcTimestamp(new Date(ms));
+  return roundTrip === digits ? ms : null;
+}
+
+function collectExistingMigrations(targetRoot) {
+  const migrationsDir = join(targetRoot, "backend", "migrations");
+  const versions = new Map();
+  let maxTimestampMs = null;
+
+  if (!existsSync(migrationsDir)) {
+    return { versions, maxTimestampMs };
+  }
+
+  for (const entry of readdirSync(migrationsDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".sql")) {
+      continue;
+    }
+    const parsed = parseMigrationVersion(entry.name);
+    if (!parsed) {
+      continue;
+    }
+    const existing = versions.get(parsed.version) ?? [];
+    existing.push(`backend/migrations/${entry.name}`);
+    versions.set(parsed.version, existing);
+
+    const timestampMs = parseUtcTimestampMs(parsed.digits);
+    if (
+      timestampMs !== null &&
+      (maxTimestampMs === null || timestampMs > maxTimestampMs)
+    ) {
+      maxTimestampMs = timestampMs;
+    }
+  }
+
+  return { versions, maxTimestampMs };
+}
+
+function nextUnusedTimestamp(startMs, usedVersions) {
+  let candidateMs = startMs;
+  while (true) {
+    const timestamp = formatUtcTimestamp(new Date(candidateMs));
+    const version = BigInt(timestamp);
+    if (!usedVersions.has(version)) {
+      usedVersions.add(version);
+      return { timestamp, ms: candidateMs };
+    }
+    candidateMs += 1000;
+  }
+}
+
+export function allocateMigrationTimestamps(targetRoot, now = new Date()) {
+  const { versions, maxTimestampMs } = collectExistingMigrations(targetRoot);
+  const usedVersions = new Set(versions.keys());
+  const nowFloorMs = Math.floor(now.getTime() / 1000) * 1000;
+  const startMs =
+    maxTimestampMs !== null && maxTimestampMs >= nowFloorMs
+      ? maxTimestampMs + 1000
+      : nowFloorMs;
+
+  const table = nextUnusedTimestamp(startMs, usedVersions);
+  const permission = nextUnusedTimestamp(table.ms + 1000, usedVersions);
+  return {
+    tableTimestamp: table.timestamp,
+    permissionTimestamp: permission.timestamp,
+  };
+}
+
+function assertUniqueMigrationVersions(plan, force) {
+  const { versions: existingVersions } = collectExistingMigrations(
+    plan.context.targetRoot,
+  );
+  const plannedVersions = new Map();
+  const conflicts = [];
+
+  for (const file of plan.files) {
+    if (!file.relativePath.startsWith("backend/migrations/") || !file.relativePath.endsWith(".sql")) {
+      continue;
+    }
+    const parsed = parseMigrationVersion(basename(file.relativePath));
+    if (!parsed) {
+      continue;
+    }
+    const previous = plannedVersions.get(parsed.version);
+    if (previous) {
+      conflicts.push(
+        `版本 ${parsed.digits} 在本次生成中重复: ${previous} 与 ${file.relativePath}`,
+      );
+    } else {
+      plannedVersions.set(parsed.version, file.relativePath);
+    }
+
+    const existingFiles = (existingVersions.get(parsed.version) ?? []).filter(
+      (existingPath) => !(force && existingPath === file.relativePath),
+    );
+    if (existingFiles.length > 0) {
+      conflicts.push(
+        `版本 ${parsed.digits} 与已有迁移冲突: ${file.relativePath} <-> ${existingFiles.join(", ")}`,
+      );
+    }
+  }
+
+  if (conflicts.length > 0) {
+    fail(`检测到重复的 SQLx 迁移版本号，已中止写入:\n- ${conflicts.join("\n- ")}`);
+  }
 }
 
 export function parseArguments(argv) {
@@ -236,8 +373,10 @@ export function deriveFeatureContext(options, now = new Date()) {
   const resourceName = pascalToSnake(options.entity);
   const fileName = resourceName.replace(/_/g, "-");
   const entityUpper = resourceName.toUpperCase();
-  const tableTimestamp = formatUtcTimestamp(now);
-  const permissionTimestamp = formatUtcTimestamp(new Date(now.getTime() + 1000));
+  const { tableTimestamp, permissionTimestamp } = allocateMigrationTimestamps(
+    targetRoot,
+    now,
+  );
 
   const placeholders = {
     DOMAIN_DIR: domainKebab,
@@ -374,6 +513,9 @@ export function scaffoldFeature(options, config = {}) {
       `目标文件已存在，拒绝覆盖（如需覆盖请显式传入 --force）:\n- ${conflicts.join("\n- ")}`,
     );
   }
+  if (!dryRun) {
+    assertUniqueMigrationVersions(plan, force);
+  }
 
   if (!dryRun) {
     for (const file of plan.files) {
@@ -394,7 +536,7 @@ export function formatManualChecklist(context) {
   return [
     "手工装配清单（请按顺序完成接线与契约同步）:",
     `  1. backend/src/models.rs`,
-    `     新增 ${p.ENTITY_NAME}Row、Create${p.ENTITY_NAME}Request、Update${p.ENTITY_NAME}Request、${p.ENTITY_NAME}Query、${p.ENTITY_NAME}Response、Page${p.ENTITY_NAME} 及 From<${p.ENTITY_NAME}Row> 转换`,
+    `     新增 ${p.ENTITY_NAME}Row、Create${p.ENTITY_NAME}Request、Update${p.ENTITY_NAME}Request、${p.ENTITY_NAME}Query（含 page、page_size、keyword）、${p.ENTITY_NAME}Response、Page${p.ENTITY_NAME} 及 From<${p.ENTITY_NAME}Row> 转换`,
     `  2. backend/src/permissions.rs`,
     `     增加: pub mod ${p.PERMISSION_MODULE};`,
     `  3. backend/src/repositories/mod.rs`,

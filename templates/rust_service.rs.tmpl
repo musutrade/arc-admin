@@ -22,16 +22,23 @@ pub async fn list(
     query: &{{ENTITY_NAME}}Query,
 ) -> Result<Page{{ENTITY_NAME}}, ApiError> {
     let (requested_page, page_size) = normalize_pagination(query);
+    let keyword = normalize_keyword(query.keyword.as_deref());
     let (rows, total) = tokio::try_join!(
-        repositories::{{MODULE_NAME}}::list(pool, actor, requested_page, page_size),
-        repositories::{{MODULE_NAME}}::count(pool, actor),
+        repositories::{{MODULE_NAME}}::list(
+            pool,
+            actor,
+            keyword.as_deref(),
+            requested_page,
+            page_size,
+        ),
+        repositories::{{MODULE_NAME}}::count(pool, actor, keyword.as_deref()),
     )
     .map_err(db_error)?;
     let page = clamp_page(requested_page, total, page_size);
     let rows = if page == requested_page {
         rows
     } else {
-        repositories::{{MODULE_NAME}}::list(pool, actor, page, page_size)
+        repositories::{{MODULE_NAME}}::list(pool, actor, keyword.as_deref(), page, page_size)
             .await
             .map_err(db_error)?
     };
@@ -174,6 +181,12 @@ fn validate_name(raw: &str) -> Result<String, ApiError> {
         ));
     }
     Ok(name.to_owned())
+}
+
+fn normalize_keyword(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
 }
 
 fn normalize_description(raw: Option<&str>) -> Option<String> {

@@ -50,6 +50,25 @@ describe('Shared UI interactive form & action components', () => {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       fixture.detectChanges();
       expect(fixture.componentInstance.value()).toBe('');
+
+      fixture.componentRef.setInput('debounceMs', 300);
+      emitted.length = 0;
+      input.value = 'sally';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+
+      fixture.componentInstance.value.set('');
+      fixture.detectChanges();
+      vi.advanceTimersByTime(400);
+      expect(fixture.componentInstance.value()).toBe('');
+      expect(emitted).toEqual([]);
+
+      // Also verify callback guard when value changes before effect flushes
+      input.value = 'pending';
+      input.dispatchEvent(new Event('input'));
+      fixture.componentInstance.value.set('');
+      vi.advanceTimersByTime(400);
+      expect(emitted).toEqual([]);
     } finally {
       vi.useRealTimers();
     }

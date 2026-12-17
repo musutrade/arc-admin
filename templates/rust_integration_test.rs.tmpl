@@ -272,6 +272,29 @@ async fn {{MODULE_NAME}}_permission_crud_and_org_isolation_flow() {
     assert_eq!(list_status, StatusCode::OK);
     assert_eq!(listed["total"].as_i64(), Some(1));
 
+    let (match_status, matched) = send_json(
+        &app,
+        Method::GET,
+        &format!("{COLLECTION_PATH}?page=1&pageSize=20&keyword=%E9%A6%96%E6%9D%A1"),
+        Some(&org_a_session),
+        None,
+    )
+    .await;
+    assert_eq!(match_status, StatusCode::OK);
+    assert_eq!(matched["total"].as_i64(), Some(1));
+
+    let (miss_status, missed) = send_json(
+        &app,
+        Method::GET,
+        &format!("{COLLECTION_PATH}?page=1&pageSize=20&keyword=NoMatch"),
+        Some(&org_a_session),
+        None,
+    )
+    .await;
+    assert_eq!(miss_status, StatusCode::OK);
+    assert_eq!(missed["total"].as_i64(), Some(0));
+    assert_eq!(missed["items"].as_array().map(Vec::len), Some(0));
+
     let item_path = format!("{COLLECTION_PATH}/{record_id}");
     let (update_status, updated) = send_json(
         &app,
