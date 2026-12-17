@@ -1573,4 +1573,284 @@ describe('UsersPage', () => {
     expect(nameInput.value).toBe('A');
     expect(emailInput.value).toBe('b|c@example.test');
   });
+
+  it('preserves accepted mutation snapshot across failed refresh and clears or retains on retry (R4-1)', async () => {
+    grantedPermissions.set(
+      new Set(['dashboard:analytics:read', 'user:write', 'user:admin:deactivate']),
+    );
+    const router = TestBed.inject(Router);
+    page.searchUsers('Jenkins');
+    await fixture.whenStable();
+    expect(page.users().map((u) => u.id)).toEqual(['1']);
+
+    const trigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+    expect(router.url).toContain('member=1');
+
+    // Part A: Save succeeds -> first GET fails -> no new edits -> retry returns [] -> clears member & URL
+    const nameInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    nameInput.value = 'Sarah New';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    updateUser.mockResolvedValueOnce({ ...USERS[0], name: 'Sarah New' });
+    getUsers.mockRejectedValueOnce(new Error('first GET failed'));
+    const saveBtn = fixture.nativeElement.querySelector(
+      'app-member-panel .btn-primary',
+    ) as HTMLButtonElement;
+    saveBtn.click();
+    await vi.waitFor(() => expect(page.busy()).toBe(false));
+    await fixture.whenStable();
+    expect(page.error()).toBeTruthy();
+
+    getUsers.mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    page.retry();
+    await fixture.whenStable();
+    expect(page.memberId()).toBeNull();
+    expect(page.member()).toBeUndefined();
+    expect(router.url).not.toContain('member=');
+
+    // Part B: If user adds new edit before retry -> retry returning [] retains panel with new draft
+    page.resetFilters();
+    await fixture.whenStable();
+    page.searchUsers('Jenkins');
+    await fixture.whenStable();
+    const retryTrigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+    retryTrigger.click();
+    await fixture.whenStable();
+
+    const retryInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    retryInput.value = 'Sarah Accepted';
+    retryInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    updateUser.mockResolvedValueOnce({ ...USERS[0], name: 'Sarah Accepted' });
+    getUsers.mockRejectedValueOnce(new Error('first GET failed again'));
+    (
+      fixture.nativeElement.querySelector('app-member-panel .btn-primary') as HTMLButtonElement
+    ).click();
+    await vi.waitFor(() => expect(page.busy()).toBe(false));
+    await fixture.whenStable();
+
+    retryInput.value = 'Sarah Post-Fail Edit';
+    retryInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    getUsers.mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    page.retry();
+    await fixture.whenStable();
+    expect(page.memberId()).toBe('1');
+    expect(page.member()?.name).toBe('Sarah Accepted');
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('Sarah Post-Fail Edit');
+  });
+
+  it('uses committed server user as detached comparison baseline so reverting to old name stays dirty and saveable (R4-2)', async () => {
+    grantedPermissions.set(new Set(['dashboard:analytics:read', 'user:write']));
+    page.searchUsers('Jenkins');
+    await fixture.whenStable();
+
+    const trigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    nameInput.value = 'Sarah Renamed';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    // Delay module unlock so user can revert input back to original 'Sarah Jenkins' before write finishes
+    let resolveUnlock!: (ok: boolean) => void;
+    ensureModuleUnlock.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveUnlock = resolve;
+        }),
+    );
+    updateUser.mockResolvedValueOnce({ ...USERS[0], name: 'Sarah Renamed' });
+    getUsers.mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+
+    const saveBtn = fixture.nativeElement.querySelector(
+      'app-member-panel .btn-primary',
+    ) as HTMLButtonElement;
+    saveBtn.click();
+    await vi.waitFor(() => expect(ensureModuleUnlock).toHaveBeenCalledTimes(1));
+
+    // User reverts input back to original display name 'Sarah Jenkins' during unlock wait
+    nameInput.value = 'Sarah Jenkins';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    resolveUnlock(true);
+    await vi.waitFor(() => expect(updateUser).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(page.busy()).toBe(false));
+    await fixture.whenStable();
+
+    // Panel stays mounted with server baseline 'Sarah Renamed', so 'Sarah Jenkins' is dirty & saveable
+    const panel = fixture.debugElement.query(By.directive(MemberPanel))
+      .componentInstance as MemberPanel;
+    expect(page.member()?.name).toBe('Sarah Renamed');
+    expect(panel.hasUnsavedChanges()).toBe(true);
+    expect(saveBtn.disabled).toBe(false);
+
+    // Closing triggers discard confirmation
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const dialogOpen = vi
+      .spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(false) } as never);
+    await panel.requestClose();
+    expect(dialogOpen).toHaveBeenCalledTimes(1);
+    expect(page.member()?.id).toBe('1');
+
+    // Saving again sends 'Sarah Jenkins' back to the server
+    updateUser.mockClear();
+    updateUser.mockResolvedValueOnce({ ...USERS[0], name: 'Sarah Jenkins' });
+    getUsers.mockResolvedValueOnce({
+      items: [{ ...USERS[0], name: 'Sarah Jenkins' }],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    saveBtn.click();
+    await vi.waitFor(() => expect(updateUser).toHaveBeenCalledTimes(1));
+    expect(updateUser).toHaveBeenCalledWith(
+      '1',
+      { displayName: 'Sarah Jenkins', email: USERS[0].email },
+      undefined,
+    );
+  });
+
+  it('clears open dirty member panel after single or batch deletion succeeds and preserves draft on cancel or deleting others (R4-3)', async () => {
+    grantedPermissions.set(
+      new Set(['dashboard:analytics:read', 'user:write', 'user:admin:deactivate']),
+    );
+    const router = TestBed.inject(Router);
+    const triggers = fixture.nativeElement.querySelectorAll(
+      '.open-detail',
+    ) as NodeListOf<HTMLButtonElement>;
+    triggers[0].click();
+    await fixture.whenStable();
+    expect(router.url).toContain('member=1');
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    nameInput.value = 'Sarah Dirty Before Delete';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const dialogOpen = vi
+      .spyOn(dialog, 'open')
+      // 1. Cancel single delete -> keeps member & draft
+      .mockReturnValueOnce({ afterClosed: () => of(false) } as never)
+      // 2. Delete OTHER user (id '2') -> keeps member '1' & draft
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never)
+      // 3. Delete CURRENT dirty user (id '1') -> unmounts panel & clears URL
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never)
+      // 4. Batch delete including CURRENT dirty user (id '3') -> unmounts panel & clears URL
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never);
+
+    // 1. Cancel delete
+    await page.onDelete(USERS[0]);
+    await fixture.whenStable();
+    expect(deleteUser).not.toHaveBeenCalled();
+    expect(page.member()?.id).toBe('1');
+    expect(nameInput.value).toBe('Sarah Dirty Before Delete');
+
+    // 2. Delete another user (id '2')
+    getUsers.mockResolvedValueOnce({
+      items: USERS.filter((u) => u.id !== '2').slice(0, 10),
+      total: USERS.length - 1,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    await page.onDelete(USERS[1]);
+    await fixture.whenStable();
+    expect(deleteUser).toHaveBeenCalledWith('2', 'user-step-up');
+    expect(page.member()?.id).toBe('1');
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('Sarah Dirty Before Delete');
+
+    // 3. Delete current dirty user (id '1')
+    getUsers.mockResolvedValueOnce({
+      items: USERS.filter((u) => u.id !== '1' && u.id !== '2').slice(0, 10),
+      total: USERS.length - 2,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    await page.onDelete(USERS[0]);
+    await fixture.whenStable();
+    expect(deleteUser).toHaveBeenCalledWith('1', 'user-step-up');
+    expect(page.memberId()).toBeNull();
+    expect(page.member()).toBeUndefined();
+    expect(router.url).not.toContain('member=');
+
+    // 4. Batch delete including current open dirty member (id '3')
+    const nextTrigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+    nextTrigger.click();
+    await fixture.whenStable();
+    expect(page.member()?.id).toBe('3');
+    const thirdInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    thirdInput.value = 'User 3 Dirty';
+    thirdInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    page.toggleRow('3', true);
+    getUsers.mockResolvedValueOnce({
+      items: USERS.filter((u) => !['1', '2', '3'].includes(u.id)).slice(0, 10),
+      total: USERS.length - 3,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    await page.deleteSelected();
+    await fixture.whenStable();
+    expect(batchDeleteUsers).toHaveBeenCalledWith(['3'], 'user-step-up');
+    expect(page.memberId()).toBeNull();
+    expect(page.member()).toBeUndefined();
+    expect(router.url).not.toContain('member=');
+    expect(dialogOpen).toHaveBeenCalledTimes(7);
+  });
 });
