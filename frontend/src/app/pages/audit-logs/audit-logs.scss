@@ -28,11 +28,6 @@
   }
 }
 
-.filter-bar app-search-input {
-  margin-inline-start: auto;
-  max-width: 320px;
-}
-
 .audit-table {
   table-layout: fixed;
 
@@ -222,17 +217,7 @@
 }
 
 @container (max-width:768px) {
-  .filter-bar app-search-input {
-    margin: 0;
-    order: -1;
-    max-width: none;
-  }
-
   .action-filter {
     min-height: 40px;
-  }
-
-  .reset-filters {
-    margin-inline-start: auto;
   }
 }

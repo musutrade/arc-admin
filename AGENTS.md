@@ -38,6 +38,7 @@
   - 特性路由统一懒加载（`loadComponent`）；静态图片使用 `NgOptimizedImage`（内联 base64 图片除外）。
 
 ## 🌐 界面语言与 UI 规范
+- 视觉与组件规范以 [v2 设计规范](docs/design/v2/README.md) 与 [UI 与 CSS 规范](docs/ui-design-system.md) 为准。
 - 用户可见文案（标题、按钮、标签、提示、错误消息、Tooltip、ARIA）统一使用简体中文；`RBAC`、`API`、角色/权限代码、接口字段及用户录入内容不自动翻译。
-- 遵循现有 Angular Material M3 主题 token、Material Symbols Outlined 图标与组件样式，避免全局污染、重复嵌套卡片与 `!important`。
+- 新增或修改页面与弹窗须优先复用 `frontend/src/app/shared/ui/` 共享组件与 `appButton` 指令；禁止 `frontend/src/app/pages/<feature>` 跨业务目录互相引用私有代码/样式，禁止业务组件硬编码十六进制颜色、回退使用已废弃按钮类（`.btn-primary`/`.btn-outline`/`.btn-danger`/`.row-btn`/`.reset-filters`）或 `!important`（由 `.harness-gate/audit.toml` 自动阻断）。
 - 图标按钮须提供中文 Tooltip、可访问名称及禁用/加载状态；布局须覆盖桌面与移动视口，满足键盘导航、焦点可见与 WCAG AA 对比度要求。

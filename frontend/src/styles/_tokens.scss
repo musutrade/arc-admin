@@ -49,7 +49,9 @@
   --ui-color-info-border: var(--ui-hair);
   --ui-focus-ring: 0 0 0 3px color-mix(in srgb, var(--ui-brand-500) 22%, transparent);
   --ui-error-focus-ring: 0 0 0 3px color-mix(in srgb, var(--ui-color-error) 20%, transparent);
+  --ui-brand-nav-bg: linear-gradient(160deg, #fc6022, var(--ui-brand-600));
   --ui-shadow-brand: inset 0 1px 0 #ffffff40, 0 8px 20px -8px #d4440cb3;
+  --ui-shadow-brand-nav: 0 8px 18px -6px #d4440ca6;
   --ui-shadow-glass: inset 0 1px 0 var(--ui-rim), var(--ui-shadow-sm);
   --ui-blur: blur(28px) saturate(1.6);
   --mat-sys-font-family: var(--ui-font-sans);

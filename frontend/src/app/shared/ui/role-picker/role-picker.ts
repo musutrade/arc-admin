@@ -1,6 +1,6 @@
 import { Component, computed, input, model, signal } from '@angular/core';
-import { Role } from '../../core/models';
-import { SearchInputComponent } from '../../shared/ui';
+import { Role } from '../../../core/models';
+import { SearchInputComponent } from '../search-input/search-input';
 
 @Component({
   selector: 'app-role-picker',

@@ -14,7 +14,7 @@
 | RBAC     | 组织、层级部门、用户、角色、权限目录、角色授权，以及 organization/department/self 数据范围             |
 | 契约     | Rust DTO/utoipa 生成 OpenAPI 3.1，再生成 Angular DTO 与 API Client；漂移由门禁阻断                     |
 | 前端     | Angular 22 standalone、signals、zoneless、Signal Forms、真实 API、权限守卫、亮暗主题和运行时产品配置   |
-| UI       | 12 个 `shared/ui/` 共享组件覆盖全部 9 个页面与 9 个弹窗，统一视觉、加载骨架、暗黑模式与键盘无障碍      |
+| UI       | 22 项 `shared/ui/` 共享组件与 `appButton` 指令覆盖全部页面与弹窗；v2 暖橙主题、WCAG 2.1 AA 自动对比度单测、Bento 真实趋势图、成员面板内联编辑与 GateHouse 前端防破窗规则均已落地 |
 | 模板     | `templates/` 13 个全栈业务模板 + `scripts/scaffold-feature.sh` 一键脚手架 + 初始化/登记/升级工具链     |
 | 响应式   | Desktop Chrome 与 Pixel 7 双端覆盖；审计日志在手机切换卡片，权限分配保留可操作的固定末列               |
 | 无障碍   | 跳转链接、唯一 main landmark、表格 caption、`scope="col"`、`MatTooltip`、焦点管理、状态播报与减少动效 |

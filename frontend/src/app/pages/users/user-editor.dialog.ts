@@ -12,10 +12,14 @@ import {
   validate,
 } from '@angular/forms/signals';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { RolePicker } from './role-picker';
 import { Role, User, UserStatus } from '../../core/models';
 import { Department } from '../../features/departments/models/department.model';
-import { DialogShellComponent, PasswordFieldComponent } from '../../shared/ui';
+import {
+  ButtonDirective,
+  DialogShellComponent,
+  PasswordFieldComponent,
+  RolePicker,
+} from '../../shared/ui';
 
 export interface UserEditorData {
   user?: User;
@@ -40,7 +44,14 @@ export interface UserEditorResult {
 
 @Component({
   selector: 'app-user-editor-dialog',
-  imports: [DialogShellComponent, FormField, MatDialogModule, PasswordFieldComponent, RolePicker],
+  imports: [
+    ButtonDirective,
+    DialogShellComponent,
+    FormField,
+    MatDialogModule,
+    PasswordFieldComponent,
+    RolePicker,
+  ],
   templateUrl: './user-editor.dialog.html',
   styleUrl: '../../core/editor-dialog.scss',
   styles: `
@@ -49,8 +60,7 @@ export interface UserEditorResult {
       .form-grid {
         grid-template-columns: minmax(0, 1fr);
       }
-      .btn-primary,
-      .btn-outline {
+      .ui-btn {
         flex: 1;
       }
     }

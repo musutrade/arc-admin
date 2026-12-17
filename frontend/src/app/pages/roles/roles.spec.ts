@@ -124,7 +124,7 @@ describe('RolesPage', () => {
     page.status.set('all');
     await fixture.whenStable();
     expect(page.filteredRoles()).toHaveLength(1);
-    element.querySelector<HTMLButtonElement>('.reset-filters')!.click();
+    element.querySelector<HTMLButtonElement>('button[aria-label="重置角色筛选条件"]')!.click();
     await fixture.whenStable();
     expect(page.search()).toBe('');
     expect(page.filteredRoles()).toEqual(page.roles());

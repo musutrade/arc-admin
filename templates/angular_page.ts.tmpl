@@ -9,10 +9,11 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { apiErrorMessage } from '../../../core/api-error';
 import {
+  ButtonDirective,
   EmptyStateComponent,
+  ListToolbarComponent,
   PageHeaderComponent,
   PaginationBarComponent,
-  SearchInputComponent,
   TableSkeletonComponent,
 } from '../../../shared/ui';
 import { {{ENTITY_NAME}}ApiService } from '../data-access/{{FILE_NAME}}-api.service';
@@ -21,11 +22,12 @@ import { {{ENTITY_NAME}} } from '../models/{{FILE_NAME}}.model';
 @Component({
   selector: 'app-{{FILE_NAME}}-list-page',
   imports: [
+    ButtonDirective,
     DatePipe,
     MatIconModule,
     MatTooltipModule,
     PageHeaderComponent,
-    SearchInputComponent,
+    ListToolbarComponent,
     TableSkeletonComponent,
     EmptyStateComponent,
     PaginationBarComponent,
@@ -34,12 +36,15 @@ import { {{ENTITY_NAME}} } from '../models/{{FILE_NAME}}.model';
     <div class="page">
       <app-page-header
         title="{{ENTITY_LABEL}}管理"
+        [count]="hasLoaded() && !error() ? total() : null"
         description="按组织与部门数据范围查看和维护{{ENTITY_LABEL}}记录。"
       >
         <button
           pageHeaderActions
           type="button"
-          class="btn-outline"
+          appButton
+          variant="glass"
+          [loading]="loading()"
           [disabled]="loading()"
           aria-label="刷新{{ENTITY_LABEL}}列表"
           matTooltip="刷新{{ENTITY_LABEL}}列表"
@@ -50,32 +55,17 @@ import { {{ENTITY_NAME}} } from '../models/{{FILE_NAME}}.model';
         </button>
       </app-page-header>
 
-      <div class="filter-bar">
-        <app-search-input
-          [(value)]="keyword"
-          placeholder="搜索{{ENTITY_LABEL}}名称..."
-          ariaLabel="搜索{{ENTITY_LABEL}}"
-          [debounceMs]="300"
-          (searchChange)="search($event)"
-        />
-        <div class="filter-right">
-          <button
-            type="button"
-            class="reset-filters"
-            [disabled]="!hasActiveFilters()"
-            aria-label="重置{{ENTITY_LABEL}}筛选条件"
-            (click)="resetFilters()"
-          >
-            <mat-icon aria-hidden="true">filter_list_off</mat-icon>
-            <span>重置筛选</span>
-          </button>
-          <span class="filter-count" aria-live="polite">
-            共 <b>{{ total() }}</b> 条
-          </span>
-        </div>
-      </div>
-
       <div class="table-card">
+        <app-list-toolbar
+          [(search)]="keyword"
+          searchPlaceholder="搜索{{ENTITY_LABEL}}名称..."
+          searchAriaLabel="搜索{{ENTITY_LABEL}}"
+          [searchDebounceMs]="300"
+          [resetDisabled]="!hasActiveFilters()"
+          resetAriaLabel="重置{{ENTITY_LABEL}}筛选条件"
+          (searchCommitted)="search($event)"
+          (resetFilters)="resetFilters()"
+        />
         @if (error(); as errorMessage) {
           <app-empty-state
             icon="error"
@@ -104,7 +94,7 @@ import { {{ENTITY_NAME}} } from '../models/{{FILE_NAME}}.model';
             />
           } @else {
             <div class="table-scroll" role="region" tabindex="0" aria-label="{{ENTITY_LABEL}}列表，可横向滚动">
-              <table class="data-table">
+              <table class="data-table responsive-rows">
                 <caption class="visually-hidden">
                   {{ENTITY_LABEL}}列表
                 </caption>

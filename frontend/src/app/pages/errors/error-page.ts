@@ -3,12 +3,13 @@ import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, Router } from '@angular/router';
 import { defaultLandingRoute } from '../../app.navigation';
 import { AuthService } from '../../core/auth.service';
+import { ButtonDirective } from '../../shared/ui';
 
 type ErrorStatus = 403 | 404 | 500;
 
 @Component({
   selector: 'app-error-page',
-  imports: [MatIconModule],
+  imports: [ButtonDirective, MatIconModule],
   templateUrl: './error-page.html',
   styleUrl: './error-page.scss',
 })

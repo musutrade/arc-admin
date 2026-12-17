@@ -83,7 +83,10 @@
               </div>
               <button
                 type="button"
-                class="row-btn danger"
+                appButton
+                variant="icon"
+                size="lg"
+                tone="danger"
                 (click)="confirmRevoke(passkey.id)"
                 [disabled]="submitting()"
                 matTooltip="撤销通行密钥"
@@ -149,9 +152,10 @@
             <div class="form-actions">
               <button
                 type="submit"
-                class="btn-primary"
+                appButton
+                variant="brand"
+                [loading]="submitting()"
                 [disabled]="submitting()"
-                [attr.aria-busy]="submitting()"
               >
                 @if (submitting()) {
                   <mat-progress-spinner diameter="18" mode="indeterminate" aria-hidden="true" />
@@ -198,9 +202,10 @@
           <div class="form-actions">
             <button
               type="submit"
-              class="btn-outline"
+              appButton
+              variant="glass"
+              [loading]="submitting()"
               [disabled]="submitting()"
-              [attr.aria-busy]="submitting()"
             >
               @if (submitting()) {
                 <mat-progress-spinner diameter="18" mode="indeterminate" aria-hidden="true" />

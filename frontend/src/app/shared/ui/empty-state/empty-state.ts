@@ -1,9 +1,10 @@
 import { Component, input, output } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
+import { ButtonDirective } from '../button/button';
 
 @Component({
   selector: 'app-empty-state',
-  imports: [MatIconModule],
+  imports: [ButtonDirective, MatIconModule],
   template: `
     <div
       class="empty-state"
@@ -17,7 +18,7 @@ import { MatIconModule } from '@angular/material/icon';
         <p class="empty-description">{{ description() }}</p>
       }
       @if (actionLabel()) {
-        <button type="button" class="btn-outline" (click)="action.emit()">
+        <button type="button" appButton variant="glass" (click)="action.emit()">
           @if (actionIcon()) {
             <mat-icon aria-hidden="true">{{ actionIcon() }}</mat-icon>
           }

@@ -10,8 +10,18 @@
   />
 
   <div class="table-card">
-    <div class="filter-bar">
+    <app-list-toolbar
+      [(search)]="keyword"
+      searchPlaceholder="搜索操作者、操作、对象或追踪号"
+      searchAriaLabel="搜索审计日志"
+      [searchDebounceMs]="300"
+      [resetDisabled]="!hasActiveFilters()"
+      resetAriaLabel="重置审计日志筛选条件"
+      (searchCommitted)="search($event)"
+      (resetFilters)="resetFilters()"
+    >
       <button
+        toolbarLeading
         type="button"
         class="action-filter"
         [class.filtered]="action()"
@@ -22,41 +32,23 @@
         {{ action() ? actionLabel(action()) : '全部操作' }}
         <mat-icon aria-hidden="true">expand_more</mat-icon>
       </button>
-      <mat-menu #actionMenu="matMenu">
-        <button mat-menu-item type="button" (click)="filterAction('')">
-          @if (!action()) {
+    </app-list-toolbar>
+    <mat-menu #actionMenu="matMenu">
+      <button mat-menu-item type="button" (click)="filterAction('')">
+        @if (!action()) {
+          <mat-icon aria-hidden="true">check</mat-icon>
+        }
+        全部操作
+      </button>
+      @for (option of actionOptions; track option.value) {
+        <button mat-menu-item type="button" (click)="filterAction(option.value)">
+          @if (action() === option.value) {
             <mat-icon aria-hidden="true">check</mat-icon>
           }
-          全部操作
+          {{ option.label }}
         </button>
-        @for (option of actionOptions; track option.value) {
-          <button mat-menu-item type="button" (click)="filterAction(option.value)">
-            @if (action() === option.value) {
-              <mat-icon aria-hidden="true">check</mat-icon>
-            }
-            {{ option.label }}
-          </button>
-        }
-      </mat-menu>
-      <app-search-input
-        [compact]="true"
-        [(value)]="keyword"
-        placeholder="搜索操作者、操作、对象或追踪号"
-        ariaLabel="搜索审计日志"
-        [debounceMs]="300"
-        (searchChange)="search($event)"
-      />
-      <button
-        type="button"
-        class="reset-filters"
-        (click)="resetFilters()"
-        [disabled]="!hasActiveFilters()"
-        aria-label="重置审计日志筛选条件"
-        matTooltip="重置筛选"
-      >
-        <mat-icon aria-hidden="true">restart_alt</mat-icon>
-      </button>
-    </div>
+      }
+    </mat-menu>
     @if (error()) {
       <app-empty-state
         icon="error"

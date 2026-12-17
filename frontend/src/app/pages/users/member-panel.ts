@@ -1,6 +1,6 @@
 import { CdkTrapFocus } from '@angular/cdk/a11y';
 import { BreakpointObserver } from '@angular/cdk/layout';
-import { DatePipe } from '@angular/common';
+import { DatePipe, formatDate } from '@angular/common';
 import {
   Component,
   ElementRef,
@@ -27,9 +27,17 @@ import { ConfirmDialog } from '../../core/confirm.dialog';
 import { Role, User } from '../../core/models';
 import { Department } from '../../features/departments/models/department.model';
 import { AuditLogResponse } from '../../generated/api/models/audit-log-response';
-import { StatusBadgeTone } from '../../shared/ui';
-import { ACTION_LABELS } from '../audit-logs/audit-action-labels';
-import { RolePicker } from './role-picker';
+import {
+  AvatarComponent,
+  ButtonDirective,
+  RoleChipComponent,
+  RolePicker,
+  StatusBadgeComponent,
+  StatusBadgeTone,
+  TimelineComponent,
+  TimelineItem,
+} from '../../shared/ui';
+import { ACTION_LABELS } from '../../core/audit-action-labels';
 
 export interface MemberPanelSavePayload {
   displayName: string;
@@ -62,6 +70,8 @@ export function hasAmbiguousAssignedRole(user: User, allRoles: readonly Role[]):
 @Component({
   selector: 'app-member-panel',
   imports: [
+    AvatarComponent,
+    ButtonDirective,
     CdkTrapFocus,
     DatePipe,
     FormField,
@@ -69,8 +79,11 @@ export function hasAmbiguousAssignedRole(user: User, allRoles: readonly Role[]):
     MatIconModule,
     MatMenuModule,
     MatTooltipModule,
+    RoleChipComponent,
     RolePicker,
     RouterLink,
+    StatusBadgeComponent,
+    TimelineComponent,
   ],
   templateUrl: './member-panel.html',
   styleUrl: './member-panel.scss',
@@ -125,6 +138,25 @@ export class MemberPanel {
   readonly actions = ACTION_LABELS;
   readonly logs = signal<AuditLogResponse[]>([]);
   readonly activityState = signal<'loading' | 'ready' | 'error'>('loading');
+  readonly auditTimelineItems = computed<readonly TimelineItem[]>(() =>
+    this.canReadAudit()
+      ? this.logs().map((log) => ({
+          id: log.id,
+          title: this.actions[log.action] ?? log.action,
+          meta: `${formatDate(log.createdAt, 'yyyy-MM-dd HH:mm', 'en-US', '+0800')} · ${log.actorUsername || '系统任务'}`,
+        }))
+      : [],
+  );
+  readonly lastLoginTimelineItems = computed<readonly TimelineItem[]>(() => {
+    const lastLogin = this.user().lastLogin;
+    return [
+      {
+        id: 'last-login',
+        title: '最近登录',
+        meta: lastLogin ? formatDate(lastLogin, 'yyyy-MM-dd HH:mm', 'en-US', '+0800') : '从未登录',
+      },
+    ];
+  });
 
   readonly rolePickerOpen = signal(false);
   readonly draftRoleIds = signal<string[]>([]);

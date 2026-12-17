@@ -253,6 +253,18 @@ test("scaffoldFeature generates 13 valid files with zero leftover placeholders",
   );
   assert.match(pageContent, /export class InvoiceListPage/);
   assert.match(pageContent, /title="发票管理"/);
+  assert.match(pageContent, /\[count\]="hasLoaded\(\) && !error\(\) \? total\(\) : null"/);
+  assert.match(pageContent, /<app-list-toolbar/);
+  assert.match(pageContent, /\bappButton\b/);
+  assert.match(pageContent, /class="data-table responsive-rows"/);
+  assert.doesNotMatch(
+    pageContent,
+    /\b(?:btn-primary|btn-outline|btn-danger|row-btn|reset-filters|filter-count|filter-right)\b/,
+  );
+  assert.ok(
+    pageContent.indexOf('<div class="table-card">') < pageContent.indexOf("<app-list-toolbar"),
+    "list toolbar must be rendered inside .table-card",
+  );
   assert.match(pageContent, /\{\{ item\.name \}\}/);
 
   const permSql = readFileSync(

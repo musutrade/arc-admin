@@ -1,12 +1,11 @@
 import { Component, inject, signal } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { RolePicker } from './role-picker';
 import { Role } from '../../core/models';
-import { DialogShellComponent } from '../../shared/ui';
+import { ButtonDirective, DialogShellComponent, RolePicker } from '../../shared/ui';
 
 @Component({
   selector: 'app-role-selection-dialog',
-  imports: [DialogShellComponent, MatDialogModule, RolePicker],
+  imports: [ButtonDirective, DialogShellComponent, MatDialogModule, RolePicker],
   template: `
     <form (submit)="submit(); $event.preventDefault()" novalidate>
       <app-dialog-shell
@@ -18,8 +17,8 @@ import { DialogShellComponent } from '../../shared/ui';
         <app-role-picker [roles]="roles" [(selected)]="selectedRoleIds" />
 
         <ng-container dialogFooter>
-          <button type="button" class="btn-outline" mat-dialog-close>取消</button>
-          <button type="submit" class="btn-primary">应用角色</button>
+          <button type="button" appButton variant="glass" mat-dialog-close>取消</button>
+          <button type="submit" appButton variant="brand">应用角色</button>
         </ng-container>
       </app-dialog-shell>
     </form>

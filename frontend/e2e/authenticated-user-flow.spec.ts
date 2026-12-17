@@ -663,7 +663,7 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await completeStepUp('角色分配需要再认证');
   await roleAssignResponse;
   await expect(createdUserRow).toContainText('运营专员');
-  await expect(memberDetail.locator('.chip', { hasText: '运营专员' })).toBeVisible();
+  await expect(memberDetail.locator('app-role-chip', { hasText: '运营专员' })).toBeVisible();
   await expect(memberDetail.getByRole('button', { name: '保存更改 新用户' })).toBeDisabled();
   expect(roleAssignRequest).toEqual({
     userId: 2,

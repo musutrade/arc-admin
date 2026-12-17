@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormField, form, validate } from '@angular/forms/signals';
-import { authenticatorCodeError } from './authenticator-code';
+import { authenticatorCodeError } from '../../../core/authenticator-code';
 import { AuthenticatorCodeField } from './authenticator-code-field';
 
 @Component({

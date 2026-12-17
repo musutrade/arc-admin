@@ -39,6 +39,22 @@ strings = [
   { start = "`", end = "`", escape = '\' },
 ]
 
+[engine.comment_syntax.scss]
+line = ["//"]
+block = [{ start = "/*", end = "*/" }]
+strings = [
+  { start = "'", end = "'", escape = '\' },
+  { start = '"', end = '"', escape = '\' },
+]
+
+[engine.comment_syntax.html]
+line = []
+block = [{ start = "<!--", end = "-->" }]
+strings = [
+  { start = '"', end = '"' },
+  { start = "'", end = "'" },
+]
+
 [engine.comment_syntax.tmpl]
 line = ["//"]
 block = [{ start = "/*", end = "*/", nested = true }]
@@ -163,6 +179,21 @@ allowlist = []
 exclude_patterns = []
 
 [[arch_rules]]
+name = "业务页面禁止跨目录引用兄弟业务页私有代码或样式"
+layer = "frontend-pages"
+paths = ["frontend/src/app/pages"]
+extensions = ["ts", "scss"]
+forbidden_patterns = [
+  '''from\s+['"]\.\./[^./][^'"]*['"]''',
+  '''import\s*\(\s*['"]\.\./[^./][^'"]*['"]''',
+  '''@(?:use|forward|import)\s+['"]\.\./[^./][^'"]*['"]''',
+]
+allowed_patterns = []
+suggestion = "请将跨页面复用的基础组件移至 frontend/src/app/shared/ui/，或将平台级共享弹窗/辅助模块移至 frontend/src/app/core/"
+allowlist = []
+exclude_patterns = []
+
+[[arch_rules]]
 name = "Handler 层不应直接依赖 Repository"
 layer = "handler"
 paths = ["backend/src/handlers"]
@@ -204,4 +235,32 @@ patterns = [
   '(?is)(?:tracing\s*::\s*)?(?:trace|debug|info|warn|error)!\s*\([^;]*?[?%]\s*(?:authorization|cookie|password|(?:access_|refresh_)?token|database_url)\b',
 ]
 allowlist = []
+exclude_patterns = []
+
+[[hard_rules]]
+name = "前端业务组件禁止硬编码十六进制色值与 !important"
+severity = "error"
+paths = ["frontend/src/app"]
+extensions = ["scss", "ts"]
+patterns = [
+  '#[0-9a-fA-F]{3,8}\b',
+  '!important',
+]
+allowlist = [
+  { kind = "path-prefix", path = "frontend/src/app/generated" },
+  { kind = "regex", pattern = '\.spec\.ts$' },
+]
+exclude_patterns = []
+
+[[hard_rules]]
+name = "前端与模板禁止回退使用已废弃按钮类"
+severity = "error"
+paths = ["frontend/src/app", "templates"]
+extensions = ["ts", "html", "scss", "tmpl"]
+patterns = [
+  '\b(?:btn-primary|btn-outline|btn-danger|row-btn|reset-filters)\b',
+]
+allowlist = [
+  { kind = "path-prefix", path = "frontend/src/app/generated" },
+]
 exclude_patterns = []

@@ -1,5 +1,6 @@
 @use '@angular/material' as mat;
 @use './styles/tokens';
+@use './styles/button';
 @use './styles/login-field';
 
 :root {
@@ -46,10 +47,19 @@
   box-shadow: var(--ui-shadow-glass);
 }
 
-@for $index from 1 through 7 {
-  .avatar[data-avatar='#{$index}'] {
-    background: linear-gradient(135deg, var(--ui-avatar-#{$index}));
-    color: var(--ui-color-text-primary);
+.locked {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  vertical-align: middle;
+  color: var(--ui-color-text-secondary);
+  font-weight: 500;
+  font-size: 13px;
+
+  mat-icon {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
   }
 }
 
@@ -287,123 +297,6 @@ body {
   flex-wrap: wrap;
 }
 
-.btn-primary,
-.btn-danger,
-.btn-outline {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: var(--ui-control-md);
-  padding: 0 16px;
-  border: 0;
-  border-radius: var(--ui-radius-pill);
-  cursor: pointer;
-  font: 550 var(--ui-size-body) var(--ui-font-sans);
-  transition:
-    background-color var(--ui-duration-fast),
-    box-shadow var(--ui-duration-fast);
-  mat-icon {
-    width: 18px;
-    height: 18px;
-    font-size: 18px;
-  }
-  mat-progress-spinner {
-    --mdc-circular-progress-active-indicator-color: currentColor;
-  }
-  &:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
-    box-shadow: none;
-  }
-}
-.btn-primary {
-  background: var(--ui-brand-600);
-  color: var(--ui-color-on-primary);
-  box-shadow: var(--ui-shadow-brand);
-  &:hover:not(:disabled) {
-    background: var(--ui-color-primary-hover);
-  }
-  &:active:not(:disabled) {
-    background: var(--ui-color-primary-active);
-  }
-}
-.btn-danger {
-  background: var(--ui-color-error);
-  color: var(--ui-color-on-error);
-  &:hover:not(:disabled) {
-    background: var(--ui-color-error-hover);
-  }
-  &:active:not(:disabled) {
-    background: var(--ui-color-error-active);
-  }
-}
-.btn-outline {
-  border: 1px solid var(--ui-hair);
-  background: var(--ui-glass);
-  color: var(--ui-color-text-primary);
-  box-shadow: var(--ui-shadow-glass);
-  &:hover:not(:disabled) {
-    background: var(--ui-color-surface-panel);
-    border-color: var(--ui-color-border-strong);
-  }
-}
-
-/* 表格行操作在多个页面共用，状态规则集中维护。 */
-.row-btn {
-  width: var(--ui-control-sm);
-  height: var(--ui-control-sm);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: none;
-  border-radius: var(--ui-radius-pill);
-  background: transparent;
-  color: var(--ui-color-text-secondary);
-  cursor: pointer;
-  transition:
-    color var(--ui-duration-fast) var(--ui-ease-standard),
-    background-color var(--ui-duration-fast) var(--ui-ease-standard);
-
-  mat-icon {
-    width: 20px;
-    height: 20px;
-    font-size: 20px;
-  }
-
-  &:hover:not(:disabled) {
-    background: var(--mat-sys-surface-container);
-    color: var(--ui-color-link);
-  }
-
-  &.danger:hover:not(:disabled) {
-    background: var(--ui-color-error-soft);
-    color: var(--mat-sys-error);
-  }
-
-  &.status-action {
-    color: var(--mat-sys-warning);
-
-    &:hover:not(:disabled) {
-      background: var(--ui-color-warning-soft);
-    }
-
-    &.is-activate {
-      color: var(--mat-sys-success);
-
-      &:hover:not(:disabled) {
-        background: var(--ui-color-success-soft);
-      }
-    }
-  }
-
-  &:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-}
-
 /* 列表状态在用户、角色、部门和权限页面共用同一视觉语义。 */
 .status-badge {
   display: inline-flex;
@@ -495,35 +388,6 @@ body {
     background-position: right 9px center;
     background-size: 16px;
     background-repeat: no-repeat;
-  }
-}
-.reset-filters {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--ui-space-1);
-  min-height: var(--ui-control-md);
-  padding: 0 var(--ui-space-2);
-  border: none;
-  border-radius: var(--ui-radius-pill);
-  background: transparent;
-  color: var(--ui-color-link);
-  font: inherit;
-  cursor: pointer;
-
-  mat-icon {
-    width: 18px;
-    height: 18px;
-    font-size: 18px;
-  }
-
-  &:hover:not(:disabled) {
-    background: var(--ui-color-primary-soft);
-  }
-
-  &:disabled {
-    color: var(--ui-color-text-tertiary);
-    cursor: not-allowed;
   }
 }
 
@@ -639,7 +503,7 @@ body {
     font-size: 14px;
   }
 
-  .btn-outline {
+  .ui-btn {
     margin-top: var(--ui-space-2);
   }
 }
@@ -796,10 +660,6 @@ body {
       grid-area: 1 / 2;
     }
 
-    .btn-primary {
-      padding-inline: var(--ui-space-3);
-    }
-
     h1 {
       font-size: 28px;
       line-height: 34px;
@@ -833,11 +693,6 @@ body {
 
   .filter-count {
     margin-left: auto;
-  }
-
-  .reset-filters {
-    font-size: 13px;
-    padding: 0;
   }
 
   .data-table.responsive-rows {
@@ -965,7 +820,6 @@ body {
     gap: 12px;
   }
 
-  .row-btn,
   .pagination .page-btn,
   .pagination .page-num {
     width: var(--ui-control-md);
@@ -1000,10 +854,6 @@ body {
 }
 
 @media (forced-colors: active) {
-  .btn-primary,
-  .btn-danger {
-    border: 1px solid ButtonText;
-  }
   :where(button, a, input, select, textarea, [tabindex]):focus-visible {
     outline-color: Highlight;
   }

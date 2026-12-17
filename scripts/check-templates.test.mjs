@@ -25,6 +25,38 @@ test("production template catalog passes the quality gate", () => {
   assert.deepEqual(result.byLanguage, { typescript: 6, rust: 5, sql: 2 });
 });
 
+test("catalog rejects deprecated button classes and external filter-count in page templates", () => {
+  const fixture = createFixture();
+  writeFileSync(
+    join(fixture.templates, "legacy_page.ts.tmpl"),
+    "export class {{ENTITY_NAME}}Page { readonly html = `<button class=\"btn-outline\">刷新</button><span class=\"filter-count\">1</span>`; }\n",
+  );
+  writeManifest(
+    fixture.manifest,
+    [
+      {
+        file: "legacy_page.ts.tmpl",
+        language: "typescript",
+        outputFile: "legacy-page.ts",
+        values: { ENTITY_NAME: "Demo" },
+      },
+    ],
+    ["\\b(?:btn-primary|btn-outline|btn-danger|row-btn|reset-filters)\\b", "\\bfilter-count\\b"],
+  );
+
+  assert.throws(
+    () =>
+      checkTemplates({
+        templateDir: fixture.templates,
+        manifestPath: fixture.manifest,
+      }),
+    (error) => {
+      assert.match(error.message, /命中禁止模式/);
+      return true;
+    },
+  );
+});
+
 test("renderer requires an exact UPPER_SNAKE placeholder value set", () => {
   const source = "export interface {{ENTITY_NAME}} {}\n";
   assert.deepEqual(extractPlaceholders(source), new Set(["ENTITY_NAME"]));

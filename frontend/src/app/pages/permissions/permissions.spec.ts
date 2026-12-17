@@ -100,7 +100,7 @@ describe('PermissionsPage', () => {
     expect(page.typeFilter()).toBe('button');
     expect(element.querySelectorAll('.perm-row')).toHaveLength(1);
     expect(element.querySelector('.perm-name')?.textContent).toContain('编辑用户');
-    element.querySelector<HTMLButtonElement>('.reset-filters')!.click();
+    element.querySelector<HTMLButtonElement>('button[aria-label="重置权限筛选条件"]')!.click();
     await fixture.whenStable();
     expect(page.totalCount()).toBe(3);
   });

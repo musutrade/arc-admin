@@ -1,5 +1,3 @@
-@use '../roles/role-icon';
-
 .role-name-cell {
   display: flex;
   align-items: center;
@@ -30,42 +28,15 @@
   }
 }
 
-.edit-link,
 .locked {
   min-height: 34px;
   padding: 0 var(--ui-space-3);
   gap: var(--ui-space-2);
 }
 
-.edit-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--ui-hair);
-  border-radius: var(--ui-radius-pill);
-  background: var(--ui-glass);
-  color: var(--ui-color-text-primary);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color var(--ui-duration-fast) var(--ui-ease-standard);
-
-  mat-icon {
-    font-size: 16px;
-    width: 16px;
-    height: 16px;
-  }
-
-  &:hover:not(:disabled) {
-    background: var(--ui-brand-soft);
-    color: var(--ui-color-on-primary-soft);
-  }
-
-  &:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
+.perm-action:hover:not(:disabled) {
+  background: var(--ui-brand-soft);
+  color: var(--ui-color-on-primary-soft);
 }
 
 @container (max-width: 768px) {
@@ -94,7 +65,7 @@
     grid-area: 2 / 2 / 4;
   }
 
-  .edit-link {
+  .perm-action {
     min-height: 40px;
   }
 }

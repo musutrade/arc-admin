@@ -1,7 +1,7 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { Role } from '../../core/models';
+import { Role } from './models';
 import { RoleEditorDialog } from './role-editor.dialog';
 
 describe('RoleEditorDialog', () => {

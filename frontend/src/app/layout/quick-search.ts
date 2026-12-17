@@ -7,6 +7,7 @@ import { catchError, from, map, of, startWith, switchMap, timer } from 'rxjs';
 import { NavigationLink } from '../app.navigation';
 import { UserApiService } from '../core/api/user-api.service';
 import { User } from '../core/models';
+import { ButtonDirective } from '../shared/ui';
 
 export interface SearchResult {
   label: string;
@@ -17,7 +18,7 @@ export interface SearchResult {
 
 @Component({
   selector: 'app-quick-search',
-  imports: [MatIconModule, MatTooltipModule],
+  imports: [ButtonDirective, MatIconModule, MatTooltipModule],
   template: ` <div class="search">
       <mat-icon aria-hidden="true">search</mat-icon>
       <input
@@ -36,7 +37,9 @@ export interface SearchResult {
         (keydown.enter)="choose($event)"
       />
       <button
-        class="row-btn"
+        appButton
+        variant="icon"
+        size="sm"
         type="button"
         matTooltip="关闭"
         aria-label="关闭搜索"

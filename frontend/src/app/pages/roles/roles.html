@@ -35,7 +35,8 @@
       <button
         pageHeaderActions
         type="button"
-        class="btn-primary"
+        appButton
+        variant="brand"
         (click)="onCreateRole()"
         [disabled]="busy()"
       >
@@ -69,13 +70,17 @@
         aria-label="正在刷新角色列表"
       ></div>
     }
-    <app-role-filter-bar
-      #filters
+    <app-list-toolbar
       class="ui-glass"
-      [total]="roles().length"
-      [active]="activeRoleCount()"
-      [(status)]="status"
+      [segments]="statusOptions()"
+      segmentAriaLabel="按角色状态筛选"
+      [(segmentValue)]="status"
       [(search)]="search"
+      searchPlaceholder="搜索角色名称或编码"
+      searchAriaLabel="搜索角色名称或编码"
+      [resetDisabled]="status() === 'all' && !search()"
+      resetAriaLabel="重置角色筛选条件"
+      (resetFilters)="resetFilters()"
     />
     <div class="roles-grid">
       @for (r of filteredRoles(); track r.id) {
@@ -85,16 +90,22 @@
           [class.inactive]="!r.isActive"
         >
           <div class="role-card-head">
-            <div class="role-icon">
-              <mat-icon aria-hidden="true">{{ r.icon }}</mat-icon>
-            </div>
+            <app-role-icon
+              class="card-role-icon"
+              [icon]="r.icon"
+              [color]="r.color"
+              size="lg"
+              [muted]="!r.isActive"
+            />
             <app-status-badge
               [label]="r.isActive ? '启用' : '停用'"
               [tone]="r.isActive ? 'active' : 'inactive'"
             />
             @if (canWrite() || (canAssign() && r.code !== 'super_admin')) {
               <button
-                class="row-btn"
+                appButton
+                variant="icon"
+                size="sm"
                 type="button"
                 [matMenuTriggerFor]="actions"
                 [disabled]="busy()"
@@ -194,12 +205,15 @@
               @if (previews.length) {
                 <span class="members" aria-hidden="true">
                   @for (member of previews; track member.id) {
-                    <span
-                      class="avatar member-avatar"
-                      [attr.data-avatar]="member.avatarColor"
+                    <app-avatar
+                      class="member-avatar"
+                      [name]="member.name"
+                      [initials]="member.initials"
+                      [color]="member.avatarColor"
+                      size="xs"
+                      [ring]="true"
                       [matTooltip]="member.name"
-                      >{{ member.initials }}</span
-                    >
+                    />
                   }
                   @if (r.members > previews.length) {
                     <span class="member-overflow">+{{ r.members - previews.length }}</span>
@@ -227,7 +241,7 @@
               message="没有匹配的角色"
               actionLabel="清空筛选"
               actionIcon="filter_alt_off"
-              (action)="filters.reset()"
+              (action)="resetFilters()"
             />
           } @else {
             <app-empty-state
@@ -245,12 +259,16 @@
   } @else {
     <!-- 列表视图 -->
     <div class="table-card">
-      <app-role-filter-bar
-        #filters
-        [total]="roles().length"
-        [active]="activeRoleCount()"
-        [(status)]="status"
+      <app-list-toolbar
+        [segments]="statusOptions()"
+        segmentAriaLabel="按角色状态筛选"
+        [(segmentValue)]="status"
         [(search)]="search"
+        searchPlaceholder="搜索角色名称或编码"
+        searchAriaLabel="搜索角色名称或编码"
+        [resetDisabled]="status() === 'all' && !search()"
+        resetAriaLabel="重置角色筛选条件"
+        (resetFilters)="resetFilters()"
       />
       @if (loading()) {
         <div class="table-refresh-bar" role="status" aria-label="正在刷新角色列表"></div>
@@ -276,9 +294,7 @@
               <tr [attr.data-color]="r.color">
                 <td class="identity-cell">
                   <div class="list-role-cell">
-                    <span class="role-icon"
-                      ><mat-icon aria-hidden="true">{{ r.icon }}</mat-icon></span
-                    >
+                    <app-role-icon [icon]="r.icon" [color]="r.color" [muted]="!r.isActive" />
                     <span class="list-role-identity">
                       <span class="list-role-name"
                         >{{ r.name }}
@@ -323,7 +339,9 @@
                   @if (canWrite()) {
                     <button
                       type="button"
-                      class="row-btn"
+                      appButton
+                      variant="icon"
+                      size="sm"
                       (click)="onEditRole(r)"
                       [disabled]="busy()"
                       [attr.aria-label]="'编辑角色 ' + r.name"
@@ -335,7 +353,9 @@
                   @if (canAssign() && r.code !== 'super_admin') {
                     <button
                       type="button"
-                      class="row-btn"
+                      appButton
+                      variant="icon"
+                      size="sm"
                       (click)="onEditPermissions(r)"
                       [disabled]="busy()"
                       [attr.aria-label]="'编辑权限 ' + r.name"
@@ -347,8 +367,10 @@
                   @if (canWrite() && r.code !== 'super_admin') {
                     <button
                       type="button"
-                      class="row-btn status-action"
-                      [class.is-activate]="!r.isActive"
+                      appButton
+                      variant="icon"
+                      size="sm"
+                      [tone]="r.isActive ? 'warning' : 'success'"
                       (click)="onToggleRoleStatus(r)"
                       [disabled]="busy()"
                       [attr.aria-label]="(r.isActive ? '停用角色 ' : '启用角色 ') + r.name"
@@ -366,7 +388,10 @@
                     >
                       <button
                         type="button"
-                        class="row-btn danger"
+                        appButton
+                        variant="icon"
+                        size="sm"
+                        tone="danger"
                         (click)="onDeleteRole(r)"
                         [disabled]="busy() || r.members > 0"
                         [attr.aria-label]="'删除角色 ' + r.name"
@@ -386,7 +411,7 @@
                       message="没有匹配的角色"
                       actionLabel="清空筛选"
                       actionIcon="filter_alt_off"
-                      (action)="filters.reset()"
+                      (action)="resetFilters()"
                     />
                   } @else {
                     <app-empty-state

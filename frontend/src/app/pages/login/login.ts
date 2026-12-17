@@ -9,13 +9,14 @@ import { Router } from '@angular/router';
 import { apiErrorMessage } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
 import { authenticatorCodeError } from '../../core/authenticator-code';
-import { AuthenticatorCodeField } from '../../core/authenticator-code-field';
 import { APP_CONFIG } from '../../core/runtime-config';
 import { ThemeService } from '../../core/theme.service';
 import { LoginResponse } from '../../generated/api/models/login-response';
 import { MfaMethodSchema } from '../../generated/api/models/mfa-method-schema';
 import {
   AlertBannerComponent,
+  AuthenticatorCodeField,
+  ButtonDirective,
   CodeBadgeComponent,
   PasswordFieldComponent,
   RecoveryCodesPanelComponent,
@@ -29,6 +30,7 @@ type LoginStep = 'password' | 'totp' | 'recovery' | 'recoveryCodes';
     NgOptimizedImage,
     AlertBannerComponent,
     AuthenticatorCodeField,
+    ButtonDirective,
     CodeBadgeComponent,
     FormField,
     MatIconModule,

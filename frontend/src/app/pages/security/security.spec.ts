@@ -93,7 +93,7 @@ describe('SecurityPage', () => {
     expect(fixture.nativeElement.querySelectorAll('app-password-field').length).toBe(2);
 
     const revokeButton = fixture.nativeElement.querySelector(
-      '.passkey-item .row-btn.danger',
+      'button[aria-label="撤销通行密钥 办公电脑"]',
     ) as HTMLButtonElement;
     expect(revokeButton.getAttribute('aria-label')).toBe('撤销通行密钥 办公电脑');
     expect(revokeButton.disabled).toBe(false);

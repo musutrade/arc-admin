@@ -154,7 +154,9 @@ describe('DepartmentsPage', () => {
   });
 
   it('filters by status, resets filters, disables invalid actions, and reloads on retry', async () => {
-    const resetButton = fixture.nativeElement.querySelector('.reset-filters') as HTMLButtonElement;
+    const resetButton = fixture.nativeElement.querySelector(
+      'button[aria-label="重置部门筛选条件"]',
+    ) as HTMLButtonElement;
     expect(resetButton.disabled).toBe(true);
 
     const createUnderInactive = fixture.nativeElement.querySelector(

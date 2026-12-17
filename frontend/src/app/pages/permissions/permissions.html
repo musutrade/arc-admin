@@ -14,31 +14,19 @@
   />
 
   <div class="table-card">
-    <div class="filter-bar">
-      <app-segmented
-        ariaLabel="按权限类型筛选"
-        [options]="typeOptions()"
-        [value]="typeFilter()"
-        (valueChange)="applyTypeFilter($event)"
-      />
-      <app-search-input
-        [compact]="true"
-        [value]="search()"
-        placeholder="搜索权限名称、编码或描述"
-        ariaLabel="按名称、编码或描述搜索权限"
-        (valueChange)="searchPermissions($event)"
-      />
-      <button
-        type="button"
-        class="reset-filters"
-        (click)="resetFilters()"
-        [disabled]="!isFiltering()"
-        aria-label="重置权限筛选条件"
-        matTooltip="重置筛选"
-      >
-        <mat-icon aria-hidden="true">restart_alt</mat-icon>
-      </button>
-    </div>
+    <app-list-toolbar
+      [segments]="typeOptions()"
+      segmentAriaLabel="按权限类型筛选"
+      [segmentValue]="typeFilter()"
+      (segmentValueChange)="applyTypeFilter($event)"
+      [search]="search()"
+      (searchChange)="searchPermissions($event)"
+      searchPlaceholder="搜索权限名称、编码或描述"
+      searchAriaLabel="按名称、编码或描述搜索权限"
+      [resetDisabled]="!isFiltering()"
+      resetAriaLabel="重置权限筛选条件"
+      (resetFilters)="resetFilters()"
+    />
     @if (error()) {
       <app-empty-state
         icon="error"
