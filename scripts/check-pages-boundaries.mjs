@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,125 +9,227 @@ const DEFAULT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PAGES_REL_PATH = join("frontend", "src", "app", "pages");
 const TARGET_EXTENSIONS = new Set([".ts", ".scss"]);
 
+const requireFromFrontend = createRequire(join(DEFAULT_ROOT, "frontend", "package.json"));
+const ts = requireFromFrontend("typescript");
+
+function isRelativeSpecifier(specifier) {
+  return (
+    specifier === "." ||
+    specifier === ".." ||
+    specifier.startsWith("./") ||
+    specifier.startsWith("../")
+  );
+}
+
 /**
- * 去除行/块注释同时保留换行符与字符串字面量，确保行号精确且不误报注释内容。
- * 单双引号字符串在遇到未转义换行时自动结束，避免正则字面量中的孤立引号影响后续行。
+ * 使用 TypeScript AST 提取 .ts 文件中全部真实相对路径引用：
+ * - import / export ... from '...'
+ * - 副作用 import '...'
+ * - 动态 import('...') 与无插值静态模板 import(`...`)
+ * - import type(...) 与 import x = require('...')
+ * 严格区分代码位置、注释与普通字符串字面量，不误报字符串中的示例文本。
  */
-export function stripCommentsPreservingLines(source, ext) {
-  let out = "";
-  let i = 0;
-  let quote = null;
+function extractTsRelativeSpecifiers(source, filePath) {
+  const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, false);
+  const results = [];
+
+  const recordLiteral = (node) => {
+    if (!node || !ts.isStringLiteralLike(node)) {
+      return;
+    }
+    const specifier = node.text;
+    if (!isRelativeSpecifier(specifier)) {
+      return;
+    }
+    const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+    results.push({ specifier, line: line + 1 });
+  };
+
+  const visit = (node) => {
+    if (ts.isImportDeclaration(node)) {
+      recordLiteral(node.moduleSpecifier);
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
+      recordLiteral(node.moduleSpecifier);
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length > 0
+    ) {
+      recordLiteral(node.arguments[0]);
+    } else if (ts.isExternalModuleReference(node)) {
+      recordLiteral(node.expression);
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+      recordLiteral(node.argument.literal);
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  results.sort((a, b) => a.line - b.line);
+  return results;
+}
+
+function readQuotedString(source, startIndex) {
+  const quote = source[startIndex];
+  let i = startIndex + 1;
+  let value = "";
+  let lineDelta = 0;
+
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === "\\" && i + 1 < source.length) {
+      value += source[i + 1];
+      if (source[i + 1] === "\n") {
+        lineDelta += 1;
+      }
+      i += 2;
+      continue;
+    }
+    if (ch === "\n") {
+      lineDelta += 1;
+    }
+    if (ch === quote) {
+      return { value, nextIndex: i + 1, lineDelta };
+    }
+    value += ch;
+    i += 1;
+  }
+
+  return { value, nextIndex: i, lineDelta };
+}
+
+function skipWhitespaceAndComments(source, startIndex, startLine) {
+  let i = startIndex;
+  let line = startLine;
 
   while (i < source.length) {
     const ch = source[i];
     const next = source[i + 1];
-
-    if (quote) {
-      out += ch;
-      if (ch === "\\" && i + 1 < source.length) {
-        out += next;
-        i += 2;
-        continue;
-      }
-      if (ch === quote || (ch === "\n" && quote !== "`")) {
-        quote = null;
-      }
+    if (ch === " " || ch === "\t" || ch === "\r") {
       i += 1;
-      continue;
-    }
-
-    if (ch === "'" || ch === '"' || (ext === ".ts" && ch === "`")) {
-      quote = ch;
-      out += ch;
+    } else if (ch === "\n") {
+      line += 1;
       i += 1;
-      continue;
-    }
-
-    if (ch === "/" && next === "/") {
-      out += "  ";
+    } else if (ch === "/" && next === "/") {
       i += 2;
       while (i < source.length && source[i] !== "\n") {
-        out += " ";
         i += 1;
       }
-      continue;
-    }
-
-    if (ch === "/" && next === "*") {
-      out += "  ";
+    } else if (ch === "/" && next === "*") {
       i += 2;
       while (i < source.length) {
         if (source[i] === "*" && source[i + 1] === "/") {
-          out += "  ";
           i += 2;
           break;
         }
-        out += source[i] === "\n" ? "\n" : " ";
+        if (source[i] === "\n") {
+          line += 1;
+        }
         i += 1;
       }
+    } else {
+      break;
+    }
+  }
+
+  return { nextIndex: i, line };
+}
+
+/**
+ * 词法扫描 .scss 文件，仅在真实代码位置提取 @use / @forward / @import 相对路径，
+ * 跳过注释及普通属性值字符串（例如 content: "@use '../roles/foo'"）。
+ */
+function extractScssRelativeSpecifiers(source) {
+  const results = [];
+  let i = 0;
+  let line = 1;
+
+  while (i < source.length) {
+    const skipped = skipWhitespaceAndComments(source, i, line);
+    i = skipped.nextIndex;
+    line = skipped.line;
+    if (i >= source.length) {
+      break;
+    }
+
+    const ch = source[i];
+    if (ch === "'" || ch === '"') {
+      const str = readQuotedString(source, i);
+      i = str.nextIndex;
+      line += str.lineDelta;
       continue;
     }
 
-    out += ch;
+    if (ch === "@") {
+      let end = i + 1;
+      while (end < source.length && /[A-Za-z-]/.test(source[end])) {
+        end += 1;
+      }
+      const directive = source.slice(i + 1, end);
+      if (directive === "use" || directive === "forward") {
+        const afterDirective = skipWhitespaceAndComments(source, end, line);
+        i = afterDirective.nextIndex;
+        line = afterDirective.line;
+        if (source[i] === "'" || source[i] === '"') {
+          const strLine = line;
+          const str = readQuotedString(source, i);
+          if (isRelativeSpecifier(str.value)) {
+            results.push({ specifier: str.value, line: strLine });
+          }
+          i = str.nextIndex;
+          line += str.lineDelta;
+        }
+        continue;
+      }
+      if (directive === "import") {
+        i = end;
+        while (i < source.length && source[i] !== ";") {
+          const innerSkipped = skipWhitespaceAndComments(source, i, line);
+          i = innerSkipped.nextIndex;
+          line = innerSkipped.line;
+          if (i >= source.length || source[i] === ";") {
+            break;
+          }
+          if (source[i] === "'" || source[i] === '"') {
+            const strLine = line;
+            const str = readQuotedString(source, i);
+            if (isRelativeSpecifier(str.value)) {
+              results.push({ specifier: str.value, line: strLine });
+            }
+            i = str.nextIndex;
+            line += str.lineDelta;
+          } else {
+            if (source[i] === "\n") {
+              line += 1;
+            }
+            i += 1;
+          }
+        }
+        continue;
+      }
+    }
+
+    if (ch === "\n") {
+      line += 1;
+    }
     i += 1;
   }
 
-  return out;
-}
-
-function lineNumberAt(source, index) {
-  let line = 1;
-  for (let i = 0; i < index; i += 1) {
-    if (source[i] === "\n") {
-      line += 1;
-    }
-  }
-  return line;
+  results.sort((a, b) => a.line - b.line);
+  return results;
 }
 
 /**
  * 从单个 .ts / .scss 文件内容提取全部相对路径引用（保留 1-based 行号）。
  */
-export function extractRelativeSpecifiers(source, ext) {
-  const cleaned = stripCommentsPreservingLines(source, ext);
-  const results = [];
-  const seen = new Set();
-
-  const record = (specifier, matchIndex) => {
-    const line = lineNumberAt(cleaned, matchIndex);
-    const key = `${line}:${matchIndex}:${specifier}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      results.push({ specifier, line });
-    }
-  };
-
+export function extractRelativeSpecifiers(source, ext, filePath = `virtual${ext}`) {
   if (ext === ".ts") {
-    const patterns = [
-      /\bfrom\s*(['"])(\.\.?(?:\/[^'"]*)?)\1/g,
-      /\bimport\s+(['"])(\.\.?(?:\/[^'"]*)?)\1/g,
-      /\bimport\s*\(\s*(['"])(\.\.?(?:\/[^'"]*)?)\1/g,
-    ];
-    for (const pattern of patterns) {
-      for (const match of cleaned.matchAll(pattern)) {
-        record(match[2], match.index);
-      }
-    }
-  } else if (ext === ".scss") {
-    for (const match of cleaned.matchAll(/@(?:use|forward)\s+(['"])(\.\.?(?:\/[^'"]*)?)\1/g)) {
-      record(match[2], match.index);
-    }
-    for (const stmt of cleaned.matchAll(/@import\s+([^;]+)(?:;|$)/g)) {
-      const body = stmt[1];
-      const bodyOffset = stmt.index + stmt[0].indexOf(body);
-      for (const item of body.matchAll(/(['"])(\.\.?(?:\/[^'"]*)?)\1/g)) {
-        record(item[2], bodyOffset + item.index);
-      }
-    }
+    return extractTsRelativeSpecifiers(source, filePath);
   }
-
-  results.sort((a, b) => a.line - b.line);
-  return results;
+  if (ext === ".scss") {
+    return extractScssRelativeSpecifiers(source);
+  }
+  return [];
 }
 
 function collectFiles(dir, files = []) {
@@ -161,7 +264,7 @@ export function checkFileBoundaries(filePath, source, rootDir = DEFAULT_ROOT) {
   }
   const sourceFeature = sourceParts[0];
   const ext = extname(filePath);
-  const specifiers = extractRelativeSpecifiers(source, ext);
+  const specifiers = extractRelativeSpecifiers(source, ext, filePath);
   const violations = [];
 
   for (const { specifier, line } of specifiers) {

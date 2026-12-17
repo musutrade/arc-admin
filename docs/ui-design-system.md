@@ -19,7 +19,7 @@
 1. `frontend/src/styles/_tokens.scss`：设计语义的唯一基础，包括字体、间距、圆角、控制高度、动效、亮暗颜色、7 色头像和 Material M3 token 映射；
 2. `frontend/src/styles/_button.scss` 与 `frontend/src/styles.scss`：按钮指令 `appButton` 样式及两个及以上页面复用的页面模式；
 3. `frontend/src/app/shared/ui/`：全部跨页复用的无业务基础组件与指令（唯一入口 `shared/ui/index.ts`）；
-4. 页面 `.scss`：只保留页面独有的布局、列宽或内容表现；禁止业务页之间跨目录引用私有组件、工具或样式（由 `.harness-gate/audit.toml` 门禁阻断）；
+4. 页面 `.scss`：只保留页面独有的布局、列宽或内容表现；禁止业务页之间跨目录引用私有组件、工具或样式（由 `frontend.pages-boundaries` 门禁阻断）；
 5. Angular Material 组件：通过 `--mat-sys-*` 语义变量适配，不在页面内穿透覆盖其内部实现。
 
 新增颜色、尺寸或动效前，先确认现有 `--ui-*` 是否已经表达该语义。只有跨页面确实缺少新语义时才增加 token，并同时补齐亮色、暗色、对比度单测和强制颜色表现。

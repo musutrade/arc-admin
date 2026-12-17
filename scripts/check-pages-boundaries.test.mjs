@@ -30,7 +30,7 @@ function createFixture(files) {
   return root;
 }
 
-test("blocks all cross-feature TS and SCSS relative imports including directory index and nested detours", () => {
+test("blocks all cross-feature TS and SCSS relative imports including static backtick dynamic import and nested detours", () => {
   const root = createFixture({
     "frontend/src/app/pages/roles/index.ts": "export const X = 1;\n",
     "frontend/src/app/pages/roles/init.ts": "export {};\n",
@@ -43,8 +43,9 @@ test("blocks all cross-feature TS and SCSS relative imports including directory 
       "import { Y } from '../roles/example';",
       "export { Y as ReExported } from '../roles/example';",
       "const lazy = import('../roles/lazy');",
+      "const backtickLazy = import(\n  `../roles/example`\n);",
       "import { Y as Detour } from '../../pages/roles/example';",
-      "void X; void Y; void lazy; void Detour;",
+      "void X; void Y; void lazy; void backtickLazy; void Detour;",
     ].join("\n"),
     "frontend/src/app/pages/users/detail/sub.ts": "import { Y } from '../../roles/example';\nvoid Y;\n",
     "frontend/src/app/pages/users/example.scss": [
@@ -67,20 +68,28 @@ test("blocks all cross-feature TS and SCSS relative imports including directory 
       "frontend/src/app/pages/users/example.ts:3:users->roles:../roles/example",
       "frontend/src/app/pages/users/example.ts:4:users->roles:../roles/example",
       "frontend/src/app/pages/users/example.ts:5:users->roles:../roles/lazy",
-      "frontend/src/app/pages/users/example.ts:6:users->roles:../../pages/roles/example",
+      "frontend/src/app/pages/users/example.ts:7:users->roles:../roles/example",
+      "frontend/src/app/pages/users/example.ts:9:users->roles:../../pages/roles/example",
     ],
   );
 
   const cli = spawnSync(process.execPath, [CHECK_SCRIPT, "--root", root], { encoding: "utf8" });
   assert.equal(cli.status, 1);
-  assert.match(cli.stderr, /发现 10 处违规/);
+  assert.match(cli.stderr, /发现 11 处违规/);
 });
 
-test("allows same-feature subdirectory imports, shared/core/styles imports, and commented-out paths", () => {
+test("allows same-feature imports (including pages/ self-return), shared/core/styles, string literals, interpolated dynamic templates, and comments", () => {
   const root = createFixture({
     "frontend/src/app/pages/users/helper.ts": "export const H = 1;\n",
     "frontend/src/app/pages/users/filters/helper.ts": "export const F = 2;\n",
     "frontend/src/app/pages/users/detail/local.ts": "export const L = 3;\n",
+    "frontend/src/app/pages/users/example.ts": [
+      "import { H } from '../../pages/users/helper';",
+      "export const help = \"import { X } from '../roles/example';\";",
+      "export const tpl = `import('../roles/example')`;",
+      "export const dyn = (name: string) => import(`../${name}/example`);",
+      "void H;",
+    ].join("\n"),
     "frontend/src/app/pages/users/detail/sub.ts": [
       "import { H } from '../helper';",
       "import { F } from '../filters/helper';",
@@ -99,6 +108,7 @@ test("allows same-feature subdirectory imports, shared/core/styles imports, and 
       "@use '../filters/styles';",
       "// @use '../../roles/role-icon';",
       "/* @import '../roles/legacy'; */",
+      ".doc::after { content: \"@use '../../roles/role-icon';\"; }",
     ].join("\n"),
   });
 

@@ -179,20 +179,6 @@ allowlist = []
 exclude_patterns = []
 
 [[arch_rules]]
-name = "业务页面禁止绕行 pages 目录跨页引用"
-layer = "frontend-pages"
-paths = ["frontend/src/app/pages"]
-extensions = ["ts", "scss"]
-forbidden_patterns = [
-  '''(?:from\s+|import\s*\(\s*|import\s+)['"](?:\.\./)+pages/''',
-  '''@(?:use|forward|import)\s+['"](?:\.\./)+pages/''',
-]
-allowed_patterns = []
-suggestion = "请将跨页面复用的基础组件移至 frontend/src/app/shared/ui/，或将平台级共享弹窗/辅助模块移至 frontend/src/app/core/（完整相对路径归一化跨页检查由 scripts/check-pages-boundaries.mjs 执行）"
-allowlist = []
-exclude_patterns = []
-
-[[arch_rules]]
 name = "Handler 层不应直接依赖 Repository"
 layer = "handler"
 paths = ["backend/src/handlers"]
