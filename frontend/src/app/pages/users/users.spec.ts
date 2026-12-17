@@ -213,6 +213,39 @@ describe('UsersPage', () => {
     vi.useRealTimers();
   });
 
+  it('cancels pending debounced search when reset filters is clicked within 300ms', async () => {
+    vi.useFakeTimers();
+    try {
+      getUsers.mockClear();
+      const input = fixture.nativeElement.querySelector(
+        'app-search-input input',
+      ) as HTMLInputElement;
+      input.value = 'sally';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+
+      const resetButton = fixture.nativeElement.querySelector(
+        '.reset-filters',
+      ) as HTMLButtonElement;
+      expect(resetButton.disabled).toBe(false);
+      resetButton.click();
+      fixture.detectChanges();
+
+      expect(input.value).toBe('');
+      expect(page.search()).toBe('');
+
+      await vi.advanceTimersByTimeAsync(400);
+      fixture.detectChanges();
+
+      expect(input.value).toBe('');
+      expect(page.search()).toBe('');
+      expect(getUsers).toHaveBeenCalledTimes(1);
+      expect(getUsers.mock.calls[0]?.[0]?.keyword).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('tracks active filter count and keeps the table mounted while refreshing', async () => {
     expect(page.activeFilterCount()).toBe(0);
     expect(page.hasActiveFilters()).toBe(false);

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, input, model, output } from '@angular/core';
+import { Component, DestroyRef, effect, inject, input, model, output } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
@@ -147,8 +147,14 @@ export class SearchInputComponent {
 
   private readonly destroyRef = inject(DestroyRef);
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private pendingValue: string | null = null;
 
   constructor() {
+    effect(() => {
+      if (this.pendingValue !== null && this.value() !== this.pendingValue) {
+        this.cancelTimer();
+      }
+    });
     this.destroyRef.onDestroy(() => this.cancelTimer());
   }
 
@@ -179,10 +185,19 @@ export class SearchInputComponent {
       this.searchChange.emit(next);
       return;
     }
+    this.pendingValue = next;
     this.timer = setTimeout(() => {
-      this.timer = null;
-      this.searchChange.emit(next);
+      this.flushPendingEmit();
     }, delay);
+  }
+
+  private flushPendingEmit(): void {
+    const expected = this.pendingValue;
+    this.timer = null;
+    this.pendingValue = null;
+    if (expected !== null && this.value() === expected) {
+      this.searchChange.emit(expected);
+    }
   }
 
   private cancelTimer(): void {
@@ -190,5 +205,6 @@ export class SearchInputComponent {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.pendingValue = null;
   }
 }

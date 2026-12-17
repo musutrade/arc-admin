@@ -325,3 +325,93 @@ test("scaffold-feature.sh CLI executes --dry-run successfully", () => {
   assert.match(stdout, /frontend\/src\/app\/features\/invoices\/pages\/invoice-list\.page\.ts/);
   assert.match(stdout, /手工装配清单/);
 });
+
+test("scaffoldFeature allocates unique strictly increasing SQLx migration versions across same-second, adjacent-second, and existing migrations", () => {
+  const sameSecondTarget = createTempTarget();
+  const sameNow = new Date(Date.UTC(2026, 11, 18, 0, 0, 0));
+  const firstSame = scaffoldFeature(
+    {
+      domain: "invoices",
+      entity: "Invoice",
+      label: "发票",
+      permissionPrefix: "billing",
+      target: sameSecondTarget,
+    },
+    { now: sameNow },
+  );
+  const secondSame = scaffoldFeature(
+    {
+      domain: "payments",
+      entity: "Payment",
+      label: "付款",
+      permissionPrefix: "billing",
+      target: sameSecondTarget,
+    },
+    { now: sameNow },
+  );
+  const sameSqlPaths = [...firstSame.files, ...secondSame.files]
+    .filter((file) => file.relativePath.endsWith(".sql"))
+    .map((file) => file.relativePath);
+  assert.deepEqual(sameSqlPaths, [
+    "backend/migrations/20261218000000_create_invoices.sql",
+    "backend/migrations/20261218000001_add_billing_invoice_permissions.sql",
+    "backend/migrations/20261218000002_create_payments.sql",
+    "backend/migrations/20261218000003_add_billing_payment_permissions.sql",
+  ]);
+
+  const adjacentTarget = createTempTarget();
+  const firstAdj = scaffoldFeature(
+    {
+      domain: "invoices",
+      entity: "Invoice",
+      label: "发票",
+      permissionPrefix: "billing",
+      target: adjacentTarget,
+    },
+    { now: new Date(Date.UTC(2026, 11, 18, 0, 0, 0)) },
+  );
+  const secondAdj = scaffoldFeature(
+    {
+      domain: "payments",
+      entity: "Payment",
+      label: "付款",
+      permissionPrefix: "billing",
+      target: adjacentTarget,
+    },
+    { now: new Date(Date.UTC(2026, 11, 18, 0, 0, 1)) },
+  );
+  const adjSqlPaths = [...firstAdj.files, ...secondAdj.files]
+    .filter((file) => file.relativePath.endsWith(".sql"))
+    .map((file) => file.relativePath);
+  assert.deepEqual(adjSqlPaths, [
+    "backend/migrations/20261218000000_create_invoices.sql",
+    "backend/migrations/20261218000001_add_billing_invoice_permissions.sql",
+    "backend/migrations/20261218000002_create_payments.sql",
+    "backend/migrations/20261218000003_add_billing_payment_permissions.sql",
+  ]);
+
+  const prePopulatedTarget = createTempTarget();
+  const migrationsDir = join(prePopulatedTarget, "backend", "migrations");
+  mkdirSync(migrationsDir, { recursive: true });
+  writeFileSync(join(migrationsDir, "0001_init.sql"), "SELECT 1;\n");
+  writeFileSync(join(migrationsDir, "20261218000005_existing.sql"), "SELECT 1;\n");
+  writeFileSync(join(migrationsDir, "20269999999999_non_calendar.sql"), "SELECT 1;\n");
+
+  const nextModule = scaffoldFeature(
+    {
+      domain: "refunds",
+      entity: "Refund",
+      label: "退款",
+      permissionPrefix: "billing",
+      target: prePopulatedTarget,
+    },
+    { now: new Date(Date.UTC(2026, 11, 18, 0, 0, 0)) },
+  );
+  const nextSqlPaths = nextModule.files
+    .filter((file) => file.relativePath.endsWith(".sql"))
+    .map((file) => file.relativePath);
+  assert.deepEqual(nextSqlPaths, [
+    "backend/migrations/20261218000006_create_refunds.sql",
+    "backend/migrations/20261218000007_add_billing_refund_permissions.sql",
+  ]);
+});

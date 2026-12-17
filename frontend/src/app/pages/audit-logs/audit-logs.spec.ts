@@ -157,5 +157,73 @@ describe('AuditLogs', () => {
     await vi.waitFor(() =>
       expect(getAuditLogs).toHaveBeenLastCalledWith(2, 20, '', '', '1723075200000000.1'),
     );
+
+    getAuditLogs.mockResolvedValueOnce({
+      ...auditPage(200001),
+      total: 200001,
+      page: 1,
+      nextCursor: null,
+    });
+    component.total.set(200001);
+    component.page.set(10000);
+    component.nextCursor.set('1723075200000000.200000');
+    await fixture.whenStable();
+
+    const nextButton = fixture.nativeElement.querySelector(
+      'button[aria-label="下一页"]',
+    ) as HTMLButtonElement;
+    nextButton.click();
+    await vi.waitFor(() =>
+      expect(getAuditLogs).toHaveBeenLastCalledWith(10001, 20, '', '', '1723075200000000.200000'),
+    );
+    await fixture.whenStable();
+    expect(component.page()).toBe(10001);
+    expect(component.logs()[0]?.id).toBe(200001);
+
+    getAuditLogs.mockResolvedValueOnce({
+      ...auditPage(200000),
+      total: 200001,
+      page: 10000,
+      nextCursor: '1723075200000000.200000',
+    });
+    const prevButton = fixture.nativeElement.querySelector(
+      'button[aria-label="上一页"]',
+    ) as HTMLButtonElement;
+    prevButton.click();
+    await vi.waitFor(() => expect(component.page()).toBe(10000));
+    await vi.waitFor(() => expect(component.logs()[0]?.id).toBe(200000));
+  });
+
+  it('cancels pending debounced search when reset filters is clicked within 300ms', async () => {
+    vi.useFakeTimers();
+    try {
+      getAuditLogs.mockClear();
+      const input = fixture.nativeElement.querySelector(
+        'app-search-input input',
+      ) as HTMLInputElement;
+      input.value = 'sally';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+
+      const resetButton = fixture.nativeElement.querySelector(
+        '.reset-filters',
+      ) as HTMLButtonElement;
+      expect(resetButton.disabled).toBe(false);
+      resetButton.click();
+      fixture.detectChanges();
+
+      expect(input.value).toBe('');
+      expect(component.keyword()).toBe('');
+
+      await vi.advanceTimersByTimeAsync(400);
+      fixture.detectChanges();
+
+      expect(input.value).toBe('');
+      expect(component.keyword()).toBe('');
+      expect(getAuditLogs).toHaveBeenCalledTimes(1);
+      expect(getAuditLogs).toHaveBeenLastCalledWith(1, 20, '', '', undefined);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
