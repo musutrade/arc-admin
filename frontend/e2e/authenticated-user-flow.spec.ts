@@ -929,3 +929,172 @@ test('renders the public error page with one main landmark', async ({ page }, te
     });
   }
 });
+
+test('supports expandable desktop sidebar, grouped menus, preference persistence, and tablet overlay drawer', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile-chromium', '桌面与中屏侧边栏交互仅在桌面项目验证');
+
+  await page.route('**/config.js', async (route) => {
+    await route.fulfill({
+      contentType: 'application/javascript',
+      body: `window.__ARC_ADMIN_CONFIG__ = {
+        appName: '股票分析系统',
+        appShortName: '投研平台',
+        appSlug: 'stock-analysis',
+        apiBaseUrl: '/api/v1',
+        themeStorageKey: 'stock-analysis-theme'
+      };`,
+    });
+  });
+
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/auth/me') {
+      await route.fulfill({ json: administrator });
+    } else if (path === '/api/v1/auth/me/permissions') {
+      await route.fulfill({ json: { codes: permissions } });
+    } else if (path === '/api/v1/permissions/groups') {
+      await route.fulfill({ json: [] });
+    } else if (path === '/api/v1/users') {
+      await route.fulfill({
+        json: {
+          items: [administrator],
+          total: 1,
+          page: 1,
+          pageSize: 10,
+          roleOptions: ['超级管理员'],
+        },
+      });
+    } else if (path === '/api/v1/dashboard/stats') {
+      await route.fulfill({
+        json: {
+          totalUsers: 1,
+          activeUsers: 1,
+          totalRoles: 1,
+          totalPermissions: 3,
+          suspendedUsers: 0,
+          mfaEnabledUsers: 1,
+          activeUsers30d: 1,
+          previousActiveUsers30d: 1,
+          activeUsers30dChangePercent: 0,
+          dailyActiveTrend: [{ date: '2026-08-04', count: 1 }],
+          newUsers7d: 1,
+          dailyNewUsers: [{ date: '2026-08-04', count: 1 }],
+        },
+      });
+    } else if (path === '/api/v1/departments') {
+      await route.fulfill({ json: [] });
+    } else if (path === '/api/v1/roles') {
+      await route.fulfill({ json: roles });
+    } else if (path === '/api/v1/audit-logs') {
+      await route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20 } });
+    } else {
+      await route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: path } } });
+    }
+  });
+
+  await page.goto('/permissions');
+  await expect(page.getByRole('heading', { name: '权限目录' })).toBeVisible();
+
+  const sidebar = page.locator('aside.sidebar');
+  const collapseBtn = page.getByRole('button', { name: '收起侧边栏' });
+  await expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(sidebar).toHaveClass(/\bexpanded\b/);
+  const expandedBox = await sidebar.boundingBox();
+  expect(expandedBox).not.toBeNull();
+  expect(expandedBox!.width).toBeGreaterThanOrEqual(220);
+
+  // Expanded state: groups are expanded by default and can collapse/re-expand
+  const accessGroupToggle = page.getByRole('button', { name: '角色与权限' });
+  await expect(accessGroupToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('link', { name: '权限目录', exact: true })).toBeVisible();
+  await accessGroupToggle.click();
+  await expect(accessGroupToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(accessGroupToggle).toHaveClass(/\bcollapsed-active\b/);
+  await accessGroupToggle.click();
+  await expect(accessGroupToggle).toHaveAttribute('aria-expanded', 'true');
+
+  // Collapse to 76px icon rail, persist in localStorage, and survive reload
+  await collapseBtn.click();
+  const expandBtn = page.getByRole('button', { name: '展开侧边栏' });
+  await expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('stock-analysis-sidebar-collapsed')))
+    .toBe('true');
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: '展开侧边栏' })).toBeVisible();
+  const collapsedBox = await sidebar.boundingBox();
+  expect(collapsedBox).not.toBeNull();
+  expect(collapsedBox!.width).toBeLessThanOrEqual(76);
+
+  // Collapsed state: click group icon to open popover menu and navigate
+  await page.getByRole('button', { name: '组织与成员' }).click();
+  await page.getByRole('menuitem', { name: '成员' }).click();
+  await expect(page).toHaveURL(/\/users/);
+  await expect(page.getByRole('heading', { name: /^成员/, level: 1 })).toBeVisible();
+
+  // Re-expand sidebar and verify .page width stays >= 769px across desktop widths + MemberPanel
+  await page.getByRole('button', { name: '展开侧边栏' }).click();
+  await expect(page.getByRole('button', { name: '收起侧边栏' })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('stock-analysis-sidebar-collapsed')))
+    .toBe('false');
+
+  // 1366px + expanded sidebar + MemberPanel -> panel runs as overlay, .page >= 769px
+  await page.setViewportSize({ width: 1366, height: 800 });
+  const openMember = page.getByRole('button', { name: '查看成员详情 管理员' });
+  await openMember.click();
+  const memberAside = page.locator('app-member-panel aside');
+  await expect(memberAside).toHaveAttribute('role', 'dialog');
+  await expect
+    .poll(() => page.locator('.page').evaluate((el) => el.getBoundingClientRect().width))
+    .toBeGreaterThanOrEqual(769);
+
+  // 1440px + expanded sidebar + MemberPanel -> docks 3-column with .page >= 769px
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(memberAside).toHaveAttribute('role', 'complementary');
+  await expect
+    .poll(() => page.locator('.page').evaluate((el) => el.getBoundingClientRect().width))
+    .toBeGreaterThanOrEqual(769);
+  await page.getByRole('button', { name: '关闭成员详情' }).click();
+
+  // 1025px narrow desktop + expanded sidebar -> .page >= 769px
+  await page.setViewportSize({ width: 1025, height: 800 });
+  await expect
+    .poll(() => page.locator('.page').evaluate((el) => el.getBoundingClientRect().width))
+    .toBeGreaterThanOrEqual(769);
+
+  // Tablet (769px–1024px): fixed 76px rail + overlay drawer with Esc / backdrop / link auto-close
+  await page.setViewportSize({ width: 900, height: 800 });
+  const tabletExpand = page.getByRole('button', { name: '展开侧边栏' });
+  await expect(tabletExpand).toBeVisible();
+  await expect
+    .poll(() => sidebar.evaluate((el) => el.getBoundingClientRect().width))
+    .toBeLessThanOrEqual(76);
+  const pageWidthBeforeDrawer = await page
+    .locator('.page')
+    .evaluate((el) => el.getBoundingClientRect().width);
+
+  await tabletExpand.click();
+  await expect(sidebar).toHaveAttribute('role', 'dialog');
+  await expect(page.locator('.sidebar-backdrop')).toBeVisible();
+  const pageWidthWithDrawer = await page
+    .locator('.page')
+    .evaluate((el) => el.getBoundingClientRect().width);
+  expect(pageWidthWithDrawer).toBeCloseTo(pageWidthBeforeDrawer, 0);
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.sidebar-backdrop')).toBeHidden();
+  await expect(sidebar).not.toHaveAttribute('role', 'dialog');
+
+  await tabletExpand.click();
+  await page.locator('.sidebar-backdrop').click();
+  await expect(page.locator('.sidebar-backdrop')).toBeHidden();
+
+  await tabletExpand.click();
+  await page.getByRole('link', { name: '审计日志' }).click();
+  await expect(page).toHaveURL(/\/audit-logs/);
+  await expect(page.locator('.sidebar-backdrop')).toBeHidden();
+});

@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
@@ -14,6 +15,7 @@ import { UserApiService } from '../../core/api/user-api.service';
 import { AuthService } from '../../core/auth.service';
 import { Role, User } from '../../core/models';
 import { ModuleUnlockService } from '../../core/module-unlock.service';
+import { SIDEBAR_BREAKPOINTS, SidebarService } from '../../core/sidebar.service';
 import { By } from '@angular/platform-browser';
 import { vi } from 'vitest';
 import { MemberPanel } from './member-panel';
@@ -2174,5 +2176,93 @@ describe('UsersPage', () => {
       { displayName: 'Old Only Name', email: activeTarget.email },
       undefined,
     );
+  });
+
+  it('uses overlay member panel in 1281px–1439px when sidebar is expanded and docks when collapsed', async () => {
+    const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1366);
+    window.sessionStorage.removeItem('arc-admin-member-panel');
+    localStorage.clear();
+    try {
+      TestBed.resetTestingModule();
+      await TestBed.configureTestingModule({
+        imports: [UsersPage],
+        providers: [
+          provideZonelessChangeDetection(),
+          provideRouter([]),
+          {
+            provide: BreakpointObserver,
+            useValue: {
+              observe: () =>
+                of({
+                  matches: true,
+                  breakpoints: {
+                    [SIDEBAR_BREAKPOINTS.mobile]: false,
+                    [SIDEBAR_BREAKPOINTS.tablet]: false,
+                    [SIDEBAR_BREAKPOINTS.compactCollapsedPanel]: false,
+                    [SIDEBAR_BREAKPOINTS.compactExpandedPanel]: true,
+                  },
+                }),
+            },
+          },
+          { provide: UserApiService, useValue: userApiStub },
+          { provide: RoleApiService, useValue: { getRoles } },
+          {
+            provide: DashboardApiService,
+            useValue: { getStats: vi.fn(async () => ({})) },
+          },
+          {
+            provide: DepartmentApiService,
+            useValue: { list: vi.fn(async () => []) },
+          },
+          {
+            provide: AuditLogApiService,
+            useValue: { getAuditLogs: vi.fn(async () => ({ items: [], total: 0 })) },
+          },
+          {
+            provide: AuthService,
+            useValue: {
+              currentUser: signal({ id: 99, username: 'admin' }).asReadonly(),
+              hasPermission: () => true,
+            },
+          },
+          { provide: ModuleUnlockService, useValue: { getStatus: vi.fn(), unlock: vi.fn() } },
+          { provide: MatDialog, useValue: { open: vi.fn() } },
+          { provide: MatSnackBar, useValue: { open: vi.fn() } },
+        ],
+      }).compileComponents();
+
+      const sidebar = TestBed.inject(SidebarService);
+      expect(sidebar.dockedExpanded()).toBe(true);
+      expect(sidebar.canDockMemberPanel()).toBe(false);
+
+      const localFixture = TestBed.createComponent(UsersPage);
+      await localFixture.whenStable();
+      const localPage = localFixture.componentInstance;
+
+      // 1366px + expanded sidebar: does not auto-dock first member
+      expect(localPage.member()).toBeUndefined();
+
+      // Opening a member runs MemberPanel as overlay without reserving with-member-panel
+      const trigger = localFixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+      await localPage.showMember(USERS[0], trigger);
+      await localFixture.whenStable();
+      const pageEl = localFixture.nativeElement.querySelector('.page') as HTMLElement;
+      const sheetEl = localFixture.nativeElement.querySelector(
+        'app-member-panel aside',
+      ) as HTMLElement;
+      expect(pageEl.classList.contains('with-member-panel')).toBe(false);
+      expect(sheetEl.getAttribute('role')).toBe('dialog');
+
+      // Collapsing sidebar to 76px allows docking at 1366px
+      sidebar.setCollapsed(true);
+      await localFixture.whenStable();
+      expect(sidebar.canDockMemberPanel()).toBe(true);
+      expect(pageEl.classList.contains('with-member-panel')).toBe(true);
+      expect(sheetEl.getAttribute('role')).toBe('complementary');
+    } finally {
+      localStorage.clear();
+      window.sessionStorage.removeItem('arc-admin-member-panel');
+      width.mockRestore();
+    }
   });
 });

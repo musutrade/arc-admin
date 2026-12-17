@@ -1,58 +1,205 @@
 <a class="skip-link" href="#main-content" (click)="focusMainContent($event)">跳到主要内容</a>
-<div class="app-shell" [class.public]="!auth.currentUser()">
+<div
+  class="app-shell"
+  [class.public]="!auth.currentUser()"
+  [class.sidebar-expanded]="sidebar.dockedExpanded()"
+>
   @if (auth.currentUser(); as account) {
-    <aside class="sidebar ui-glass">
-      <img
-        class="logo"
-        ngSrc="arc.svg"
-        width="38"
-        height="38"
-        [alt]="appConfig.appShortName"
-        [matTooltip]="appConfig.appName"
-        matTooltipPosition="right"
-      />
-      <nav class="desktop-links" aria-label="主导航">
-        @for (item of navigationItems(); track item.id) {
-          <a
-            class="nav-item"
-            [routerLink]="item.route"
-            routerLinkActive="active"
-            ariaCurrentWhenActive="page"
-            [attr.aria-label]="item.label"
-            [matTooltip]="item.label"
-            matTooltipPosition="right"
-          >
-            <mat-icon aria-hidden="true">{{ item.icon }}</mat-icon>
-          </a>
-        }
-      </nav>
-      <a
-        class="nav-item security"
-        [routerLink]="security.route"
-        routerLinkActive="active"
-        ariaCurrentWhenActive="page"
-        aria-label="账号安全"
-        matTooltip="账号安全"
-        matTooltipPosition="right"
-      >
-        <mat-icon aria-hidden="true">{{ security.icon }}</mat-icon>
-      </a>
+    @if (sidebar.isOverlayDrawer()) {
       <button
         type="button"
-        [matMenuTriggerFor]="userMenu"
-        class="user-chip"
-        aria-label="账户菜单"
-        matTooltip="账户菜单"
-        matTooltipPosition="right"
-      >
-        <app-avatar
-          [name]="account.displayName"
-          [color]="account.id"
-          [maxChars]="1"
-          size="md"
-          [ring]="true"
-        />
-      </button>
+        class="sidebar-backdrop"
+        tabindex="-1"
+        aria-label="关闭侧边栏"
+        (click)="closeDrawer(true)"
+      ></button>
+    }
+    <aside
+      class="sidebar ui-glass custom-scrollbar"
+      [class.expanded]="sidebar.showingExpanded()"
+      [class.drawer-overlay]="sidebar.isOverlayDrawer()"
+      [attr.role]="sidebar.isOverlayDrawer() ? 'dialog' : null"
+      [attr.aria-modal]="sidebar.isOverlayDrawer() ? 'true' : null"
+      [attr.aria-label]="sidebar.isOverlayDrawer() ? '主导航抽屉' : '侧边导航'"
+      [cdkTrapFocus]="sidebar.isOverlayDrawer()"
+      [cdkTrapFocusAutoCapture]="sidebar.isOverlayDrawer()"
+    >
+      <div class="sidebar-header">
+        <div class="brand">
+          <img
+            class="logo"
+            ngSrc="arc.svg"
+            width="38"
+            height="38"
+            [alt]="appConfig.appShortName"
+            [matTooltip]="appConfig.appName"
+            matTooltipPosition="right"
+            [matTooltipDisabled]="sidebar.showingExpanded()"
+          />
+          @if (sidebar.showingExpanded()) {
+            <span class="brand-name" [title]="appConfig.appShortName">{{
+              appConfig.appShortName
+            }}</span>
+          }
+        </div>
+        <button
+          #sidebarToggle
+          type="button"
+          appButton
+          variant="icon"
+          size="sm"
+          class="sidebar-toggle"
+          (click)="toggleSidebar()"
+          [attr.aria-label]="sidebar.showingExpanded() ? '收起侧边栏' : '展开侧边栏'"
+          [attr.aria-expanded]="sidebar.showingExpanded()"
+          [matTooltip]="sidebar.showingExpanded() ? '收起侧边栏' : '展开侧边栏'"
+          matTooltipPosition="right"
+        >
+          <mat-icon aria-hidden="true">{{
+            sidebar.showingExpanded() ? 'left_panel_close' : 'left_panel_open'
+          }}</mat-icon>
+        </button>
+      </div>
+
+      <nav class="desktop-links" aria-label="主导航">
+        @for (item of visibleNavigation(); track item.id) {
+          @if (item.kind === 'group') {
+            @if (sidebar.showingExpanded()) {
+              <div class="nav-group">
+                <button
+                  type="button"
+                  class="nav-group-toggle"
+                  [class.has-active]="isGroupActive(item)"
+                  [class.collapsed-active]="isGroupActive(item) && !isGroupExpanded(item.id)"
+                  [attr.aria-expanded]="isGroupExpanded(item.id)"
+                  [attr.aria-controls]="'nav-group-' + item.id"
+                  (click)="toggleGroup(item.id)"
+                >
+                  <mat-icon class="nav-icon" aria-hidden="true">{{ item.icon }}</mat-icon>
+                  <span class="nav-label">{{ item.label }}</span>
+                  <mat-icon
+                    class="nav-chevron"
+                    [class.expanded]="isGroupExpanded(item.id)"
+                    aria-hidden="true"
+                    >expand_more</mat-icon
+                  >
+                </button>
+                <div
+                  class="nav-group-panel"
+                  [id]="'nav-group-' + item.id"
+                  [class.is-open]="isGroupExpanded(item.id)"
+                  [attr.inert]="isGroupExpanded(item.id) ? null : ''"
+                >
+                  <div class="nav-group-children">
+                    @for (child of item.children; track child.id) {
+                      <a
+                        class="nav-item nav-sub-item"
+                        [routerLink]="child.route"
+                        routerLinkActive="active"
+                        ariaCurrentWhenActive="page"
+                        [attr.aria-label]="child.label"
+                        (click)="onNavLinkClick()"
+                      >
+                        <mat-icon class="nav-icon" aria-hidden="true">{{
+                          child.icon ?? item.icon
+                        }}</mat-icon>
+                        <span class="nav-label">{{ child.label }}</span>
+                      </a>
+                    }
+                  </div>
+                </div>
+              </div>
+            } @else {
+              <button
+                type="button"
+                class="nav-item nav-group-trigger"
+                [class.active]="isGroupActive(item)"
+                [matMenuTriggerFor]="groupMenu"
+                [attr.aria-label]="item.label"
+                [matTooltip]="item.label"
+                matTooltipPosition="right"
+              >
+                <mat-icon aria-hidden="true">{{ item.icon }}</mat-icon>
+              </button>
+              <mat-menu #groupMenu="matMenu" xPosition="after" class="sidebar-group-menu">
+                <div class="sidebar-group-menu-title">{{ item.label }}</div>
+                @for (child of item.children; track child.id) {
+                  <a
+                    mat-menu-item
+                    class="sidebar-group-menu-item"
+                    [routerLink]="child.route"
+                    routerLinkActive="active"
+                    ariaCurrentWhenActive="page"
+                  >
+                    <mat-icon aria-hidden="true">{{ child.icon ?? item.icon }}</mat-icon>
+                    <span>{{ child.label }}</span>
+                  </a>
+                }
+              </mat-menu>
+            }
+          } @else {
+            <a
+              class="nav-item"
+              [routerLink]="item.route"
+              routerLinkActive="active"
+              ariaCurrentWhenActive="page"
+              [attr.aria-label]="item.label"
+              [matTooltip]="item.label"
+              matTooltipPosition="right"
+              [matTooltipDisabled]="sidebar.showingExpanded()"
+              (click)="onNavLinkClick()"
+            >
+              <mat-icon class="nav-icon" aria-hidden="true">{{ item.icon }}</mat-icon>
+              @if (sidebar.showingExpanded()) {
+                <span class="nav-label">{{ item.label }}</span>
+              }
+            </a>
+          }
+        }
+      </nav>
+
+      <div class="sidebar-footer">
+        <a
+          class="nav-item security"
+          [routerLink]="security.route"
+          routerLinkActive="active"
+          ariaCurrentWhenActive="page"
+          [attr.aria-label]="security.label"
+          [matTooltip]="security.label"
+          matTooltipPosition="right"
+          [matTooltipDisabled]="sidebar.showingExpanded()"
+          (click)="onNavLinkClick()"
+        >
+          <mat-icon class="nav-icon" aria-hidden="true">{{ security.icon }}</mat-icon>
+          @if (sidebar.showingExpanded()) {
+            <span class="nav-label">{{ security.label }}</span>
+          }
+        </a>
+        <button
+          type="button"
+          [matMenuTriggerFor]="userMenu"
+          class="user-chip"
+          aria-label="账户菜单"
+          matTooltip="账户菜单"
+          matTooltipPosition="right"
+          [matTooltipDisabled]="sidebar.showingExpanded()"
+        >
+          <app-avatar
+            [name]="account.displayName"
+            [color]="account.id"
+            [maxChars]="1"
+            size="md"
+            [ring]="true"
+          />
+          @if (sidebar.showingExpanded()) {
+            <span class="user-chip-copy">
+              <span class="user-chip-name">{{ account.displayName }}</span>
+              <small class="user-chip-username">{{ account.username }}</small>
+            </span>
+            <mat-icon class="user-chip-more" aria-hidden="true">unfold_more</mat-icon>
+          }
+        </button>
+      </div>
     </aside>
 
     <header class="topbar">

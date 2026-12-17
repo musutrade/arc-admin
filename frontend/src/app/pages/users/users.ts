@@ -26,6 +26,7 @@ import { AuthService } from '../../core/auth.service';
 import { apiErrorMessage } from '../../core/api-error';
 import { ConfirmDialog } from '../../core/confirm.dialog';
 import { ModuleUnlockService } from '../../core/module-unlock.service';
+import { SidebarService } from '../../core/sidebar.service';
 import { StepUpCredentials, StepUpDialog } from '../../core/step-up.dialog';
 import { DepartmentApiService } from '../../features/departments/data-access/department-api.service';
 import { DEPARTMENT_PERMISSIONS } from '../../features/departments/departments.permissions';
@@ -209,6 +210,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   private readonly userApi = inject(UserApiService);
   private readonly auth = inject(AuthService);
   private readonly moduleUnlock = inject(ModuleUnlockService);
+  readonly sidebar = inject(SidebarService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
 
@@ -487,7 +489,13 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   }
 
   private showFirstMember(): boolean {
-    if (this.hasLoaded() || this.memberId() || window.innerWidth <= 1280) return false;
+    if (
+      this.hasLoaded() ||
+      this.memberId() ||
+      window.innerWidth < this.sidebar.memberPanelMinDockWidth()
+    ) {
+      return false;
+    }
     try {
       return window.sessionStorage.getItem('arc-admin-member-panel') !== 'closed';
     } catch {

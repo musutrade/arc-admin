@@ -1,3 +1,4 @@
+import { CdkTrapFocus } from '@angular/cdk/a11y';
 import { NgOptimizedImage } from '@angular/common';
 import {
   Component,
@@ -20,8 +21,17 @@ import { ThemeService } from '../core/theme.service';
 import { AuthService } from '../core/auth.service';
 import { ChangePasswordDialog } from '../core/change-password.dialog';
 import { APP_CONFIG } from '../core/runtime-config';
-import { APP_NAVIGATION, NavigationLink, NavigationItem } from '../app.navigation';
-import { AvatarComponent } from '../shared/ui';
+import { SidebarService } from '../core/sidebar.service';
+import {
+  APP_NAVIGATION,
+  filterNavigationTree,
+  findNavigationGroupLabel,
+  flattenNavigationLinks,
+  isRouteActive,
+  NavigationGroup,
+  NavigationLink,
+} from '../app.navigation';
+import { AvatarComponent, ButtonDirective } from '../shared/ui';
 
 import { QuickSearch, SearchResult } from './quick-search';
 
@@ -34,14 +44,10 @@ const SECURITY: NavigationLink = {
   permissions: [],
 };
 
-function linksOf(item: NavigationItem): readonly NavigationLink[] {
-  if (item.kind === 'link') return [item];
-  return item.children.map((child) => ({ ...child, icon: child.icon ?? item.icon }));
-}
-
 @Component({
   selector: 'app-layout',
   imports: [
+    CdkTrapFocus,
     NgOptimizedImage,
     RouterOutlet,
     RouterLink,
@@ -52,20 +58,24 @@ function linksOf(item: NavigationItem): readonly NavigationLink[] {
     MatSnackBarModule,
     MatTooltipModule,
     AvatarComponent,
+    ButtonDirective,
   ],
   templateUrl: './layout.html',
   styleUrl: './layout.scss',
   host: {
     '(document:keydown.control.k)': 'openSearch($event)',
     '(document:keydown.meta.k)': 'openSearch($event)',
+    '(document:keydown.escape)': 'onDocumentEscape($event)',
   },
 })
 export class LayoutComponent {
   readonly currentUrl = signal('');
-  private readonly allLinks = APP_NAVIGATION.flatMap(linksOf);
-  readonly navigationItems = computed(() =>
-    this.allLinks.filter((link) => this.auth.hasAllPermissions(link.permissions)),
+  readonly collapsedGroups = signal<ReadonlySet<string>>(new Set());
+  private readonly allLinks = flattenNavigationLinks(APP_NAVIGATION);
+  readonly visibleNavigation = computed(() =>
+    filterNavigationTree(APP_NAVIGATION, (codes) => this.auth.hasAllPermissions(codes)),
   );
+  readonly navigationItems = computed(() => flattenNavigationLinks(this.visibleNavigation()));
   readonly canSearchMembers = computed(() =>
     this.navigationItems().some((item) => item.id === 'users'),
   );
@@ -74,23 +84,12 @@ export class LayoutComponent {
   readonly section = computed(() =>
     [...this.allLinks, SECURITY].find((link) => this.isActive(link)),
   );
-  readonly groupLabel = computed(() => {
-    switch (this.section()?.id) {
-      case 'users':
-      case 'departments':
-        return '组织';
-      case 'roles':
-      case 'permissions':
-      case 'role-permissions':
-        return '权限';
-      default:
-        return '';
-    }
-  });
+  readonly groupLabel = computed(() => findNavigationGroupLabel(this.currentUrl(), APP_NAVIGATION));
   readonly moreActive = computed(() => this.moreItems().some((link) => this.isActive(link)));
   readonly security = SECURITY;
   readonly shortcut = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
   private readonly mainContent = viewChild.required<ElementRef<HTMLElement>>('mainContent');
+  private readonly sidebarToggle = viewChild<ElementRef<HTMLButtonElement>>('sidebarToggle');
   private readonly theme = inject(ThemeService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -98,6 +97,7 @@ export class LayoutComponent {
   private readonly snackBar = inject(MatSnackBar);
   readonly auth = inject(AuthService);
   readonly appConfig = inject(APP_CONFIG);
+  readonly sidebar = inject(SidebarService);
   readonly isDark = this.theme.isDark;
 
   constructor() {
@@ -107,16 +107,63 @@ export class LayoutComponent {
         filter((event): event is NavigationEnd => event instanceof NavigationEnd),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((event) => this.currentUrl.set(event.urlAfterRedirects));
+      .subscribe((event) => {
+        this.currentUrl.set(event.urlAfterRedirects);
+        this.sidebar.closeDrawer();
+      });
   }
 
   toggleTheme(): void {
     this.theme.toggle();
   }
 
+  toggleSidebar(): void {
+    this.sidebar.toggle();
+  }
+
+  closeDrawer(restoreFocus = false): void {
+    if (!this.sidebar.isOverlayDrawer()) {
+      return;
+    }
+    this.sidebar.closeDrawer();
+    if (restoreFocus) {
+      this.sidebarToggle()?.nativeElement.focus();
+    }
+  }
+
+  onDocumentEscape(event: Event): void {
+    if (!this.sidebar.isOverlayDrawer() || event.defaultPrevented) {
+      return;
+    }
+    this.closeDrawer(true);
+  }
+
+  onNavLinkClick(): void {
+    this.sidebar.closeDrawer();
+  }
+
+  isGroupExpanded(groupId: string): boolean {
+    return !this.collapsedGroups().has(groupId);
+  }
+
+  toggleGroup(groupId: string): void {
+    this.collapsedGroups.update((current) => {
+      const next = new Set(current);
+      if (next.has(groupId)) {
+        next.delete(groupId);
+      } else {
+        next.add(groupId);
+      }
+      return next;
+    });
+  }
+
+  isGroupActive(group: NavigationGroup): boolean {
+    return group.children.some((child) => this.isActive(child));
+  }
+
   isActive(link: NavigationLink): boolean {
-    const path = this.currentUrl().split(/[?#]/, 1)[0];
-    return path === link.route || path.startsWith(link.route + '/');
+    return isRouteActive(this.currentUrl(), link.route);
   }
 
   openSearch(event?: Event): void {

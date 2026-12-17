@@ -312,6 +312,7 @@ describe('LoginPage', () => {
             termsUrl: 'https://example.test/terms',
             apiBaseUrl: '/api/v1',
             themeStorageKey: 'arc-admin-theme',
+            sidebarStorageKey: 'arc-admin-sidebar-collapsed',
           },
         },
       ],

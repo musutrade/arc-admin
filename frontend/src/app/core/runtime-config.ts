@@ -16,6 +16,7 @@ export interface AppRuntimeConfig {
   readonly termsUrl?: string;
   readonly apiBaseUrl: string;
   readonly themeStorageKey: string;
+  readonly sidebarStorageKey: string;
 }
 
 declare global {
@@ -30,6 +31,7 @@ export const DEFAULT_APP_CONFIG: AppRuntimeConfig = Object.freeze({
   appSlug: 'arc-admin',
   apiBaseUrl: '/api/v1',
   themeStorageKey: 'arc-admin-theme',
+  sidebarStorageKey: 'arc-admin-sidebar-collapsed',
 });
 
 // eslint-disable-next-line no-control-regex
@@ -111,6 +113,7 @@ export function resolveRuntimeConfig(
     termsUrl: optionalSafeUrl(config.termsUrl, false),
     apiBaseUrl,
     themeStorageKey: valueOrDefault(config.themeStorageKey, `${appSlug}-theme`),
+    sidebarStorageKey: valueOrDefault(config.sidebarStorageKey, `${appSlug}-sidebar-collapsed`),
   });
 }
 

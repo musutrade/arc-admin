@@ -16,6 +16,7 @@ describe('runtime product config', () => {
       appSlug: ' stock-analysis ',
       apiBaseUrl: ' https://api.example.test/v1/ ',
       themeStorageKey: ' stock-theme ',
+      sidebarStorageKey: ' stock-sidebar ',
     });
 
     expect(config).toEqual({
@@ -33,6 +34,7 @@ describe('runtime product config', () => {
       termsUrl: undefined,
       apiBaseUrl: 'https://api.example.test/v1',
       themeStorageKey: 'stock-theme',
+      sidebarStorageKey: 'stock-sidebar',
     });
   });
 
@@ -98,10 +100,15 @@ describe('runtime product config', () => {
     }
   });
 
-  it('derives a theme key from the product slug', () => {
-    const config = resolveRuntimeConfig({ appSlug: 'company-oa', themeStorageKey: ' ' });
+  it('derives theme and sidebar storage keys from the product slug', () => {
+    const config = resolveRuntimeConfig({
+      appSlug: 'company-oa',
+      themeStorageKey: ' ',
+      sidebarStorageKey: ' ',
+    });
 
     expect(config.themeStorageKey).toBe('company-oa-theme');
+    expect(config.sidebarStorageKey).toBe('company-oa-sidebar-collapsed');
   });
 
   it('uses a custom product name as the short name when none is provided', () => {

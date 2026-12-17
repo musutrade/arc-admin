@@ -1,7 +1,5 @@
-@media (min-width: 1281px) {
-  .with-member-panel {
-    margin-right: 396px;
-  }
+.with-member-panel {
+  margin-right: var(--panel, 0px);
 }
 
 .filter-options:not([hidden]),
