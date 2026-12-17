@@ -1,9 +1,10 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { APP_CONFIG } from '../../core/runtime-config';
+import { ThemeService } from '../../core/theme.service';
 import { LoginResponse } from '../../generated/api/models/login-response';
 import { LoginPage } from './login';
 
@@ -29,6 +30,7 @@ describe('LoginPage', () => {
       supportsPasskeys: vi.fn(() => true),
     };
 
+    const isDark = signal(false);
     await TestBed.configureTestingModule({
       imports: [LoginPage],
       providers: [
@@ -36,8 +38,18 @@ describe('LoginPage', () => {
         { provide: Router, useValue: router },
         { provide: AuthService, useValue: auth },
         {
+          provide: ThemeService,
+          useValue: { isDark, toggle: () => isDark.update((value) => !value) },
+        },
+        {
           provide: APP_CONFIG,
-          useValue: { appName: 'Arc Admin', appShortName: 'Arc', apiBaseUrl: '/api/v1' },
+          useValue: {
+            appName: 'Arc Admin',
+            appShortName: 'Arc',
+            loginTitle: '每一个团队，\n协作更简单。',
+            loginSubtitle: '使用团队账号登录',
+            apiBaseUrl: '/api/v1',
+          },
         },
       ],
     }).compileComponents();
@@ -45,6 +57,45 @@ describe('LoginPage', () => {
     fixture = TestBed.createComponent(LoginPage);
     page = fixture.componentInstance;
     await fixture.whenStable();
+  });
+
+  it('keeps branding and form state when switching the login theme', async () => {
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('header p')?.textContent).toBe('Arc Admin');
+    expect(root.querySelector('h1 .accent')?.textContent).toBe('协作更简单。');
+    expect(root.querySelector('.login-intro p')?.textContent).toBe('使用团队账号登录');
+    page.loginModel.set({ username: 'admin', password: '', remember: false });
+    root.querySelector<HTMLButtonElement>('[aria-label="切换到暗色模式"]')?.click();
+    await fixture.whenStable();
+    expect(root.querySelector('[aria-label="切换到亮色模式"]')).not.toBeNull();
+    expect(root.querySelector<HTMLInputElement>('#username')?.value).toBe('admin');
+    expect(root.querySelector<HTMLInputElement>('[type="checkbox"]')?.checked).toBe(false);
+  });
+
+  it('offers the passkey action only for a supported second-factor challenge', async () => {
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('.passkey')).toBeNull();
+    page.step.set('totp');
+    page.challengeToken.set('challenge');
+    page.methods.set(['passkey', 'totp']);
+    auth.supportsPasskeys.mockReturnValue(false);
+    await fixture.whenStable();
+    expect(root.querySelector('.passkey')).toBeNull();
+    expect(root.querySelector('.btn-primary')?.textContent).toContain('验证');
+
+    auth.supportsPasskeys.mockReturnValue(true);
+    page.methods.set(['passkey', 'totp', 'recoveryCode']);
+    await fixture.whenStable();
+    auth.authenticateWithPasskey.mockResolvedValue({
+      status: 'authenticated',
+      methods: [],
+      recoveryCodes: [],
+    } satisfies LoginResponse);
+    const passkey = root.querySelector<HTMLButtonElement>('form button');
+    expect(passkey?.textContent).toContain('使用通行密钥继续');
+    passkey?.click();
+    await vi.waitFor(() => expect(auth.authenticateWithPasskey).toHaveBeenCalledWith('challenge'));
+    expect(auth.verifyTotp).not.toHaveBeenCalled();
   });
 
   it('navigates to root when password login authenticates immediately', async () => {
@@ -81,6 +132,7 @@ describe('LoginPage', () => {
     expect(page.methods()).toEqual(['totp', 'passkey', 'recoveryCode']);
     expect(page.enrollmentSecret()).toBe('SECRETKEY');
     expect(page.enrollmentQrCode()).toBe('base64qr');
+    expect(fixture.nativeElement.querySelector('.passkey')).toBeNull();
     expect(fixture.nativeElement.querySelector('.secret-value code')?.textContent?.trim()).toBe(
       'SECRETKEY',
     );

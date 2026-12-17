@@ -1,53 +1,52 @@
-/* ============ 角色管理 ============ */
+@use 'role-icon';
+
 .view-toggle {
   display: flex;
-  padding: 4px;
-  background: var(--ui-color-surface-panel);
-  border: 1px solid var(--ui-color-border);
-  border-radius: var(--ui-radius-lg);
+  align-items: center;
+  background: var(--ui-glass);
+  border: 1px solid var(--ui-hair);
+  border-radius: var(--ui-radius-pill);
+  padding: 2px;
 
   button {
-    width: 36px;
+    width: 38px;
     height: 32px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    place-items: center;
     border: none;
-    border-radius: var(--ui-radius-md);
+    border-radius: var(--ui-radius-pill);
     background: transparent;
-    color: var(--ui-color-text-tertiary);
+    color: var(--ui-color-text-secondary);
     cursor: pointer;
     transition:
-      background-color var(--ui-duration-fast) var(--ui-ease-standard),
-      color var(--ui-duration-fast) var(--ui-ease-standard);
+      background-color var(--ui-duration-fast),
+      color var(--ui-duration-fast);
 
     mat-icon {
-      font-size: 20px;
-      width: 20px;
-      height: 20px;
+      font-size: 18px;
+      width: 18px;
+      height: 18px;
     }
 
     &:hover {
-      background: var(--ui-color-hover);
+      background: var(--ui-hover);
     }
 
     &.active {
-      background: var(--mat-sys-surface-container);
-      color: var(--mat-sys-primary);
+      background: var(--ui-brand-600);
+      color: var(--ui-color-on-solid);
     }
   }
 }
 
 .roles-refresh-bar {
-  margin-bottom: var(--ui-space-3);
   border-radius: var(--ui-radius-pill);
 }
 
-/* 卡片网格 */
 .roles-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-  gap: var(--ui-space-6);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 324px), 1fr));
+  gap: var(--ui-space-4);
 }
 
 .roles-empty-card {
@@ -55,206 +54,186 @@
 }
 
 .role-card {
-  position: relative;
-  overflow: hidden;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: var(--ui-space-6);
-  background: var(--ui-color-surface-panel);
-  border: 1px solid var(--ui-color-border);
+  padding: var(--ui-space-5);
+  overflow-wrap: anywhere;
   border-radius: var(--ui-radius-lg);
   transition:
-    border-color var(--ui-duration-normal) var(--ui-ease-standard),
-    box-shadow var(--ui-duration-normal) var(--ui-ease-standard);
+    border-color var(--ui-duration-fast),
+    box-shadow var(--ui-duration-fast);
 
-  &:hover {
-    border-color: var(--ui-color-primary-border);
-    box-shadow: var(--mat-sys-elevation-level2);
-  }
-}
-
-.role-card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--ui-space-2);
-  margin-bottom: var(--ui-space-4);
-}
-
-.role-card-meta {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--ui-space-2);
-  flex-wrap: wrap;
-}
-
-.role-icon {
-  flex-shrink: 0;
-  width: 48px;
-  height: 48px;
-  border-radius: var(--ui-radius-lg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  mat-icon {
-    font-size: 28px;
-    width: 28px;
-    height: 28px;
+  &:hover,
+  &:focus-within {
+    border-color: var(--ui-color-border-strong);
+    box-shadow: var(--ui-shadow-md);
   }
 
-  &.sm {
-    width: 32px;
-    height: 32px;
-    border-radius: var(--ui-radius-lg);
+  &.inactive {
+    --role-color: var(--ui-text-3);
+    background: color-mix(in srgb, var(--ui-color-surface-muted) 50%, var(--ui-glass));
+    box-shadow: none;
 
-    mat-icon {
-      font-size: 18px;
-      width: 18px;
-      height: 18px;
+    .members {
+      filter: grayscale(1);
     }
   }
 
-  &.ic-primary {
-    background: var(--ui-color-primary-soft);
-    color: var(--mat-sys-primary);
-  }
+  .role-icon {
+    width: 44px;
+    height: 44px;
+    margin-inline-end: auto;
 
-  &.ic-warning {
-    background: var(--ui-color-warning-soft);
-    color: var(--mat-sys-warning);
-  }
-
-  &.ic-success {
-    background: var(--ui-color-success-soft);
-    color: var(--mat-sys-success);
-  }
-
-  &.ic-danger {
-    background: var(--ui-color-error-soft);
-    color: var(--mat-sys-error);
-  }
-
-  &.ic-neutral {
-    background: var(--ui-color-surface-muted);
-    color: var(--ui-color-text-secondary);
+    mat-icon {
+      font-size: 24px;
+      width: 24px;
+      height: 24px;
+    }
   }
 }
 
-.role-category {
-  padding: 2px 8px;
-  border-radius: var(--ui-radius-sm);
-  font-size: 12px;
-  font-weight: 500;
+.role-card-head,
+.role-card-foot,
+.role-attributes,
+.coverage,
+.role-members,
+.scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
 
-  &.cat-primary {
-    background: var(--ui-color-primary-soft);
-    color: var(--mat-sys-primary);
-  }
+.role-card-head {
+  margin-bottom: var(--ui-space-3);
+}
 
-  &.cat-warning {
-    background: var(--ui-color-warning-soft);
-    color: var(--mat-sys-warning);
-  }
-
-  &.cat-success {
-    background: var(--ui-color-success-soft);
-    color: var(--mat-sys-success);
-  }
-
-  &.cat-danger {
-    background: var(--ui-color-error-soft);
-    color: var(--mat-sys-error);
-  }
-
-  &.cat-neutral {
-    background: var(--mat-sys-surface-container);
-    color: var(--ui-color-text-secondary);
-  }
+.delete-role:not(:disabled) {
+  color: var(--ui-color-error);
 }
 
 .role-name {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 20px;
   font-weight: 600;
-  line-height: 28px;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
   color: var(--ui-color-text-primary);
 }
 
 .role-desc {
-  margin: 0 0 24px;
+  margin: var(--ui-space-1) 0 var(--ui-space-4);
   font-size: 13px;
   line-height: 20px;
   color: var(--ui-color-text-secondary);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+}
+
+.role-attributes {
+  margin-top: auto;
+  gap: var(--ui-space-3);
+}
+
+.role-category {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: var(--ui-space-1) var(--ui-space-2);
+  color: var(--ui-color-text-primary);
+  background: var(--ui-color-surface-panel);
+  border: 1px solid var(--ui-hair);
+  border-radius: var(--ui-radius-pill);
+  font-weight: 500;
+  font-size: var(--ui-size-caption);
+  overflow-wrap: anywhere;
+
+  &::before {
+    content: '';
+    flex: 0 0 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--role-color);
+  }
+}
+
+.scope {
+  gap: var(--ui-space-1);
+  color: var(--ui-color-text-secondary);
+  font-size: 13px;
+
+  mat-icon {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+  }
+}
+
+.coverage {
+  justify-content: space-between;
+  font-size: var(--ui-size-caption);
+  color: var(--ui-color-text-secondary);
+  margin: var(--ui-space-4) 0 var(--ui-space-2);
+}
+
+progress {
+  display: block;
+  width: 100%;
+  height: 5px;
+  border-radius: var(--ui-radius-pill);
+  border: 0;
+  background: var(--ui-hair);
+  accent-color: var(--role-color);
   overflow: hidden;
 }
 
-.role-card-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-2);
-  padding-top: var(--ui-space-4);
-  border-top: 1px solid var(--ui-color-border);
-  margin-top: auto;
+progress::-webkit-progress-bar {
+  background: var(--ui-hair);
 }
 
-.role-card-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--ui-space-3);
-  flex-wrap: wrap;
+progress::-webkit-progress-value {
+  border-radius: var(--ui-radius-pill);
+  background: var(--role-color);
+}
+
+.role-card-foot {
+  justify-content: space-between;
+  padding-top: var(--ui-space-4);
 }
 
 .role-members {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ui-color-text-primary);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
-
-  mat-icon {
-    font-size: 20px;
-    width: 20px;
-    height: 20px;
-    color: var(--ui-color-text-tertiary);
-  }
 }
 
-.role-edit-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--ui-color-link);
-  font-size: 14px;
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-  text-decoration: none;
+.members {
+  display: flex;
+
+  &:empty {
+    display: none;
+  }
 
   mat-icon {
-    font-size: 16px;
-    width: 16px;
-    height: 16px;
-  }
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    font-size: 15px;
+    border-radius: 50%;
+    background: linear-gradient(130deg, var(--ui-avatar-1));
+    color: var(--ui-color-text-secondary);
+    box-shadow: 0 0 0 2px var(--ui-color-surface-panel);
 
-  &:hover:not(:disabled) {
-    text-decoration: underline;
-  }
+    &:nth-child(2) {
+      background: linear-gradient(130deg, var(--ui-avatar-2));
+    }
 
-  &:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
+    &:nth-child(3) {
+      background: linear-gradient(130deg, var(--ui-avatar-3));
+    }
+
+    & + mat-icon {
+      margin-inline-start: -6px;
+    }
   }
 }
 
@@ -274,12 +253,11 @@
     display: flex;
     min-width: 0;
     flex-direction: column;
-    gap: 4px;
   }
 
   .list-role-name {
     font-weight: 600;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .member-count {
@@ -303,9 +281,7 @@
 
   .list-desc {
     max-width: 320px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .td-actions {
@@ -318,8 +294,66 @@
   display: inline-flex;
 }
 
-@media (max-width: 1200px) {
+@container (768px < width <= 1100px) {
+  .roles-table thead th,
+  .roles-table tbody td {
+    padding-inline: var(--ui-space-2);
+  }
+
+  .roles-table .list-role-cell {
+    min-width: 172px;
+  }
+
+  .roles-table .role-category {
+    min-width: 84px;
+    justify-content: center;
+  }
+
+  .roles-table .scope-cell {
+    white-space: nowrap;
+  }
+
+  .roles-table .list-desc {
+    max-width: clamp(80px, 100cqi - 640px, 320px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+  }
+}
+
+@container (max-width: 768px) {
+  .view-toggle button {
+    height: var(--ui-control-md);
+  }
+
   .roles-table {
-    min-width: 860px;
+    tbody tr {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      font-size: 13px;
+    }
+
+    .identity-cell {
+      grid-column: 1 / 3;
+    }
+
+    .status-cell {
+      grid-area: 1 / 3;
+      text-align: right;
+    }
+
+    .list-role-name {
+      white-space: normal;
+    }
+
+    .scope-cell {
+      justify-self: end;
+    }
+
+    .list-desc,
+    .td-actions {
+      grid-column: 1 / -1;
+      white-space: normal;
+      max-width: none;
+    }
   }
 }

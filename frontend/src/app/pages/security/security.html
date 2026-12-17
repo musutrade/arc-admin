@@ -17,7 +17,7 @@
       />
     </div>
   } @else if (recoveryCodes().length > 0) {
-    <section class="recovery-result" aria-live="polite">
+    <section class="ui-glass recovery-result" aria-live="polite">
       <div class="section-heading">
         <mat-icon aria-hidden="true">key</mat-icon>
         <div>
@@ -34,18 +34,21 @@
     </section>
   } @else if (status(); as mfa) {
     @if (error(); as errorMessage) {
-      <app-alert-banner class="page-feedback" tone="error" [message]="errorMessage" />
+      <app-alert-banner tone="error" [message]="errorMessage" />
     }
     @if (message(); as successMessage) {
-      <app-alert-banner class="page-feedback" tone="success" [message]="successMessage" />
+      <app-alert-banner tone="success" [message]="successMessage" />
     }
 
-    <section class="status-band" [class.inactive]="!mfa.totpEnabled">
-      <div class="status-icon" [class.active]="mfa.totpEnabled">
-        <mat-icon aria-hidden="true">{{ mfa.totpEnabled ? 'verified_user' : 'shield' }}</mat-icon>
-      </div>
-      <div>
+    <section class="ui-glass status-band" [class.is-protected]="mfa.totpEnabled">
+      <mat-icon aria-hidden="true">{{ mfa.totpEnabled ? 'verified_user' : 'shield' }}</mat-icon>
+      <div class="status-details">
         <h2>{{ mfa.totpEnabled ? '身份验证器已启用' : '身份验证器未启用' }}</h2>
+        <app-status-badge
+          [label]="mfa.totpEnabled ? '已保护' : '未启用'"
+          [tone]="mfa.totpEnabled ? 'success' : 'neutral'"
+          size="sm"
+        />
         <p>
           @if (mfa.required) {
             当前账号必须启用身份验证器
@@ -56,15 +59,10 @@
           }
         </p>
       </div>
-      <app-status-badge
-        class="status-pill"
-        [label]="mfa.totpEnabled ? '已保护' : '未启用'"
-        [tone]="mfa.totpEnabled ? 'success' : 'neutral'"
-      />
     </section>
 
     @if (mfa.totpEnabled) {
-      <section class="settings-section">
+      <section class="ui-glass settings-section">
         <div class="section-heading">
           <mat-icon aria-hidden="true">passkey</mat-icon>
           <div>
@@ -168,7 +166,7 @@
         }
       </section>
 
-      <section class="settings-section">
+      <section class="ui-glass settings-section">
         <div class="section-heading">
           <mat-icon aria-hidden="true">vpn_key</mat-icon>
           <div>

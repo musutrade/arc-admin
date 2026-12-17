@@ -1,4 +1,79 @@
 :host {
   display: block;
   height: 100%;
+  isolation: isolate;
+}
+
+.aurora {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  i {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(90px);
+    opacity: 0.75;
+    &:nth-child(1) {
+      width: 720px;
+      height: 520px;
+      left: -160px;
+      top: -220px;
+      background: var(--ui-aurora-1);
+    }
+    &:nth-child(2) {
+      width: 520px;
+      height: 420px;
+      left: 38%;
+      top: -260px;
+      background: var(--ui-aurora-2);
+      opacity: 0.45;
+    }
+    &:nth-child(3) {
+      width: 640px;
+      height: 520px;
+      right: -200px;
+      bottom: -260px;
+      background: var(--ui-aurora-3);
+    }
+    &:nth-child(4) {
+      width: 420px;
+      height: 320px;
+      left: 30%;
+      bottom: -240px;
+      background: var(--ui-aurora-4);
+      opacity: 0.35;
+    }
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    opacity: 0.05;
+    mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+}
+:host-context([data-theme='dark']) .aurora {
+  i {
+    opacity: 0.38;
+  }
+  &::after {
+    opacity: 0.035;
+    mix-blend-mode: screen;
+  }
+}
+@media (max-width: 768px) {
+  .aurora i {
+    width: 90vw;
+    height: 460px;
+    filter: blur(80px);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .aurora {
+    display: none;
+  }
 }

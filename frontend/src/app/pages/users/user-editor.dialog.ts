@@ -12,6 +12,7 @@ import {
   validate,
 } from '@angular/forms/signals';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { RolePicker } from './role-picker';
 import { Role, User, UserStatus } from '../../core/models';
 import { Department } from '../../features/departments/models/department.model';
 import { DialogShellComponent, PasswordFieldComponent } from '../../shared/ui';
@@ -39,9 +40,24 @@ export interface UserEditorResult {
 
 @Component({
   selector: 'app-user-editor-dialog',
-  imports: [DialogShellComponent, FormField, MatDialogModule, PasswordFieldComponent],
+  imports: [DialogShellComponent, FormField, MatDialogModule, PasswordFieldComponent, RolePicker],
   templateUrl: './user-editor.dialog.html',
   styleUrl: '../../core/editor-dialog.scss',
+  styles: `
+    .editor-sheet {
+      height: 100%;
+      .form-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .btn-primary,
+      .btn-outline {
+        flex: 1;
+      }
+    }
+    app-role-picker {
+      grid-column: 1 / -1;
+    }
+  `,
 })
 export class UserEditorDialog {
   readonly data = inject<UserEditorData>(MAT_DIALOG_DATA);
@@ -55,7 +71,7 @@ export class UserEditorDialog {
     departmentId: String(this.defaultDepartmentId()),
     status: this.data.user?.status ?? ('active' as UserStatus),
     roleIds: this.data.roles
-      .filter((role) => this.data.user?.roles.includes(role.name))
+      .filter((role) => role.isActive && this.data.user?.roles.includes(role.name))
       .map((role) => role.id),
   });
 
@@ -87,9 +103,16 @@ export class UserEditorDialog {
     required(path.status);
   });
 
-  onRoleIdsChange(event: Event): void {
-    const select = event.target as HTMLSelectElement;
-    const roleIds = Array.from(select.selectedOptions, (option) => option.value);
+  private readonly initialValue = this.userModel();
+
+  canDismiss(result?: unknown): boolean {
+    if (result) return true;
+    return (
+      this.userModel() === this.initialValue || window.confirm('有尚未保存的更改，确认放弃吗？')
+    );
+  }
+
+  updateRoles(roleIds: string[]): void {
     this.userModel.update((current) => ({ ...current, roleIds }));
   }
 

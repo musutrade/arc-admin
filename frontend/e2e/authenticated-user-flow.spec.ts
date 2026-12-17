@@ -70,6 +70,7 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   page,
 }, testInfo) => {
   test.setTimeout(60_000);
+  if (process.env['VISUAL_REVIEW']) await page.emulateMedia({ reducedMotion: 'reduce' });
   let users: ApiUser[] = [administrator];
   let createdRequest: Record<string, unknown> | null = null;
   let passwordChangeRequest: ChangePasswordRequest | null = null;
@@ -313,19 +314,28 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
         element.getAnimations({ subtree: true }).map((animation) => animation.finished),
       );
     });
-    await page.screenshot({ path: testInfo.outputPath('login.png'), fullPage: true });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('login.png'),
+      fullPage: true,
+    });
   }
   await page.getByLabel('用户名').fill('admin');
   await page.getByLabel('密码', { exact: true }).fill('safe-password');
   await page.getByRole('button', { name: '登录' }).click();
   await expect(page.getByRole('heading', { name: '权限目录' })).toBeVisible();
   await expect(page.getByRole('table', { name: '权限目录列表' })).toBeVisible();
-  await expect(page.locator('.sidebar-logo h2')).toHaveText('股票分析系统');
-  await expect(page.locator('.sidebar-logo p')).toHaveText('投研平台');
+  await expect(page.locator('.sidebar .logo')).toHaveAttribute('alt', '投研平台');
   await expect(page.locator('.topbar-title')).toHaveText('股票分析系统');
   if (process.env['VISUAL_REVIEW']) {
     await settlePageAnimation();
-    await page.screenshot({ path: testInfo.outputPath('permissions.png'), fullPage: true });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('permissions.png'),
+      fullPage: true,
+    });
   }
   const skipLink = page.getByRole('link', { name: '跳到主要内容' });
   await skipLink.focus();
@@ -334,27 +344,28 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await skipLink.press('Enter');
   await expect(page.locator('#main-content')).toBeFocused();
 
-  const sidebarToggle = page.getByRole('button', { name: '收起侧边栏' });
-  const userNavigationGroup = page
-    .locator('.sidebar')
-    .getByRole('button', { name: '用户管理', exact: true });
-  if (await sidebarToggle.isVisible()) {
-    await sidebarToggle.click();
-    await userNavigationGroup.click();
-    await expect(userNavigationGroup).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByRole('link', { name: '用户列表' })).toBeVisible();
-  }
-
+  await expect(page.getByRole('link', { name: '成员', exact: true })).toBeVisible();
+  await page.keyboard.press('Control+k');
+  const searchDialog = page.getByRole('dialog', { name: '快速跳转' });
+  await expect(searchDialog.getByRole('combobox')).toBeFocused();
+  await searchDialog.getByRole('combobox').fill('admin');
+  await expect(searchDialog.getByRole('option', { name: /管理员/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(searchDialog).toBeHidden();
   await page.getByRole('button', { name: '账户菜单' }).click();
   await expect(page.getByRole('menuitem', { name: '修改密码' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: '退出登录' })).toBeVisible();
   if (process.env['VISUAL_REVIEW']) {
-    await page.screenshot({ path: testInfo.outputPath('account-menu.png') });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('account-menu.png'),
+    });
   }
   await page.getByRole('menuitem', { name: '修改密码' }).click();
 
   const completeStepUp = async (title: string) => {
-    const stepUpDialog = page.getByRole('dialog');
+    const stepUpDialog = page.locator('mat-dialog-container');
     await expect(stepUpDialog.getByRole('heading', { name: title })).toBeVisible();
     await stepUpDialog.getByLabel('当前密码').fill('safe-password');
     await stepUpDialog.getByLabel('身份验证器验证码').fill('123456');
@@ -362,7 +373,7 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
     await expect(stepUpDialog).toBeHidden();
   };
 
-  const changePasswordDialog = page.getByRole('dialog');
+  const changePasswordDialog = page.locator('mat-dialog-container');
   await expect(changePasswordDialog.getByRole('heading', { name: '修改密码' })).toBeVisible();
   await expect(changePasswordDialog).not.toHaveClass(/\bmdc-dialog--opening\b/);
   const currentPassword = changePasswordDialog.locator('#current-password');
@@ -384,7 +395,11 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await expect(savePassword).toBeEnabled({ timeout: 10_000 });
 
   if (process.env['VISUAL_REVIEW']) {
-    await page.screenshot({ path: testInfo.outputPath('change-password-dialog.png') });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('change-password-dialog.png'),
+    });
   }
 
   const rejectedStepUp = page.waitForResponse(
@@ -412,19 +427,19 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await page.getByRole('button', { name: '登录' }).click();
   await expect(page.getByRole('heading', { name: '权限目录' })).toBeVisible();
 
-  const mobileMenu = page.getByRole('button', { name: '打开菜单' });
+  const mobileMenu = page.getByRole('button', { name: '更多', exact: true });
   if (await mobileMenu.isVisible()) {
     await mobileMenu.click();
-    await expect(page.locator('.mobile-menu-btn')).toHaveAttribute('aria-expanded', 'true');
-    await expect
-      .poll(() => page.evaluate(() => document.activeElement?.closest('.sidebar') !== null))
-      .toBe(true);
+    await expect(mobileMenu).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('menuitem').first()).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(page.locator('.mobile-menu-btn')).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.locator('.mobile-menu-btn')).toBeFocused();
+    await expect(mobileMenu).toHaveAttribute('aria-expanded', 'false');
+    await expect(mobileMenu).toBeFocused();
     await mobileMenu.click();
+    await page.getByRole('menuitem', { name: '审计日志' }).click();
+  } else {
+    await page.getByRole('link', { name: '审计日志' }).click();
   }
-  await page.getByRole('link', { name: '审计日志' }).click();
   await expect(page.getByRole('heading', { name: '审计日志' })).toBeVisible();
   const auditList =
     page.viewportSize()!.width < 800
@@ -437,40 +452,65 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await copyTraceId.click();
   await expect(auditList.getByRole('button', { name: '已复制' })).toBeVisible();
   if (process.env['VISUAL_REVIEW']) {
-    await page.screenshot({ path: testInfo.outputPath('audit-logs.png'), fullPage: true });
-  }
-  if (await mobileMenu.isVisible()) {
-    await mobileMenu.click();
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('audit-logs.png'),
+      fullPage: true,
+    });
   }
   await page.getByRole('link', { name: '部门管理' }).click();
   await expect(page.getByRole('heading', { name: '部门管理' })).toBeVisible();
   await expect(page.getByRole('searchbox', { name: '搜索部门名称或编码' })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: '按状态筛选部门' })).toBeVisible();
+  await expect(page.getByRole('tablist', { name: '按状态筛选部门' })).toBeVisible();
   await expect(page.getByRole('table', { name: '组织部门列表' })).toBeVisible();
   await expect(page.getByRole('region', { name: '部门概览' })).toContainText('部门总数');
   if (process.env['VISUAL_REVIEW']) {
     await settlePageAnimation();
-    await page.screenshot({ path: testInfo.outputPath('departments.png'), fullPage: true });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('departments.png'),
+      fullPage: true,
+    });
   }
-  if (await mobileMenu.isVisible()) {
-    await mobileMenu.click();
-  }
-  await userNavigationGroup.click();
-  await page.getByRole('link', { name: '用户列表' }).click();
-  await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible();
+  await page.getByRole('link', { name: '成员', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /^成员/, level: 1 })).toBeVisible();
   await expect(page.getByRole('searchbox', { name: '按用户名或邮箱搜索用户' })).toBeVisible();
+  await page.keyboard.press('/');
+  await expect(page.getByRole('searchbox', { name: '按用户名或邮箱搜索用户' })).toBeFocused();
+  await page.getByRole('button', { name: '筛选与排序' }).click();
   await expect(page.getByRole('combobox', { name: '按角色筛选用户' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: '按创建时间或姓名排序用户' })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: '按状态筛选用户' })).toBeVisible();
+  await page.getByRole('button', { name: '筛选与排序' }).click();
+  await expect(page.getByRole('tablist', { name: '按状态筛选用户' })).toBeVisible();
+  await page.getByRole('button', { name: '批量操作', exact: true }).click();
   await expect(page.getByRole('table', { name: '系统用户列表' })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: '选择当前页全部可操作用户' })).toBeVisible();
+  await page.getByRole('button', { name: '退出批量操作' }).click();
   const administratorRow = page.getByRole('row').filter({ hasText: '管理员' });
   await expect(administratorRow).toContainText('2026-08-01 08:00');
-  await expect(administratorRow.getByRole('button', { name: '停用用户 管理员' })).toHaveCount(0);
-  await expect(administratorRow.getByRole('button', { name: '删除用户 管理员' })).toHaveCount(0);
-  await expect(administratorRow.getByRole('button', { name: '编辑用户 管理员' })).toBeVisible();
-  await expect(administratorRow.getByRole('button', { name: '重置用户密码 管理员' })).toBeVisible();
-  await page.getByRole('button', { name: '新增用户' }).click();
+  if (await mobileMenu.isVisible()) {
+    await expect(administratorRow.getByText('admin@example.test')).toBeVisible();
+    await expect(administratorRow.getByText('超级管理员')).toBeVisible();
+    await expect(administratorRow.getByText('启用', { exact: true })).toBeVisible();
+    await expect
+      .poll(() => page.locator('.table-scroll').evaluate((el) => el.scrollWidth <= el.clientWidth))
+      .toBe(true);
+  }
+  const memberDetail = page.locator('app-member-panel aside');
+  const openMember = administratorRow.getByRole('button', { name: '查看成员详情 管理员' });
+  await openMember.click();
+  await expect(memberDetail).toBeVisible();
+  await expect(memberDetail.getByRole('button', { name: '停用用户 管理员' })).toHaveCount(0);
+  await expect(memberDetail.getByRole('button', { name: '更多操作' })).toHaveCount(0);
+  await expect(memberDetail.getByRole('button', { name: '编辑用户 管理员' })).toBeVisible();
+  await expect(memberDetail.getByRole('button', { name: '重置用户密码 管理员' })).toBeVisible();
+  await expect(page).toHaveURL(/member=1/);
+  await page.keyboard.press('Escape');
+  await expect(memberDetail).toBeHidden();
+  await expect(openMember).toBeFocused();
+  await page.getByRole('button', { name: '新增成员' }).click();
 
   const dialog = page.getByRole('dialog');
   const editor = dialog.locator('.editor-dialog');
@@ -494,14 +534,19 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   }
 
   if (process.env['VISUAL_REVIEW']) {
-    await page.screenshot({ path: testInfo.outputPath('add-user-dialog.png'), fullPage: true });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('add-user-dialog.png'),
+      fullPage: true,
+    });
   }
 
   await dialog.getByLabel('用户名', { exact: true }).fill('new_user');
   await dialog.getByLabel('密码', { exact: true }).fill('new-user-password');
   await dialog.getByLabel('显示名称', { exact: true }).fill('新用户');
   await dialog.getByLabel('邮箱', { exact: true }).fill('new.user@example.test');
-  await dialog.getByLabel('角色', { exact: true }).selectOption({ label: '查看者' });
+  await dialog.getByRole('checkbox', { name: /查看者/ }).check();
   await dialog.getByRole('button', { name: '保存用户' }).click();
   await completeStepUp('敏感操作需要再认证');
 
@@ -532,18 +577,24 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   expect(snackBarBox!.x + snackBarBox!.width / 2).toBeCloseTo(viewport!.width / 2, 0);
 
   if (process.env['VISUAL_REVIEW']) {
-    await page.screenshot({ path: testInfo.outputPath('users-snackbar.png'), fullPage: true });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('users-snackbar.png'),
+      fullPage: true,
+    });
   }
 
-  const closeSnackBar = page.getByRole('button', { name: '关闭' });
+  const closeSnackBar = snackBar.getByRole('button', { name: '关闭' });
   if (await closeSnackBar.isVisible()) {
     await closeSnackBar.click();
     await expect(snackBar).toBeHidden();
   }
 
   const createdUserRow = page.getByRole('row').filter({ hasText: '新用户' });
-  await createdUserRow.getByRole('button', { name: '停用用户 新用户' }).click();
-  const deactivateDialog = page.getByRole('dialog');
+  await createdUserRow.getByRole('button', { name: '查看成员详情 新用户' }).click();
+  await memberDetail.getByRole('button', { name: '停用用户 新用户' }).click();
+  const deactivateDialog = page.locator('mat-dialog-container');
   await expect(deactivateDialog.getByRole('heading', { name: '停用用户' })).toBeVisible();
   await deactivateDialog.evaluate(async (element) => {
     await Promise.allSettled(
@@ -551,25 +602,30 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
     );
   });
   if (process.env['VISUAL_REVIEW']) {
-    await page.screenshot({ path: testInfo.outputPath('deactivate-user-dialog.png') });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('deactivate-user-dialog.png'),
+    });
   }
   await deactivateDialog.getByRole('button', { name: '停用用户' }).click();
   await completeStepUp('敏感操作需要再认证');
   await expect(createdUserRow.getByText('停用', { exact: true })).toBeVisible();
   expect(statusUpdateRequest).toEqual({ status: 'inactive' });
-  await expect(createdUserRow.getByRole('button', { name: '启用用户 新用户' })).toBeVisible();
+  await expect(memberDetail.getByRole('button', { name: '启用用户 新用户' })).toBeVisible();
 
   const statusSnackBar = page.locator('mat-snack-bar-container');
   await expect(statusSnackBar).toContainText('已停用 新用户');
   await statusSnackBar.getByRole('button', { name: '关闭' }).click();
   await expect(statusSnackBar).toBeHidden();
+  await memberDetail.getByRole('button', { name: '关闭成员详情' }).click();
 
   const rootToken = (name: string) =>
     page.evaluate((tokenName) => {
       return getComputedStyle(document.documentElement).getPropertyValue(tokenName).trim();
     }, name);
 
-  await expect.poll(() => rootToken('--ui-color-surface-page')).toBe('#f6f8fc');
+  await expect.poll(() => rootToken('--ui-color-surface-page')).toBe('#faf6f2');
   await expect
     .poll(() =>
       page.evaluate(
@@ -579,7 +635,12 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
     .toBe(true);
 
   if (process.env['VISUAL_REVIEW']) {
-    await page.screenshot({ path: testInfo.outputPath('users-light.png'), fullPage: true });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('users-light.png'),
+      fullPage: true,
+    });
   }
 
   await page.getByRole('button', { name: '切换到暗色模式' }).click();
@@ -587,17 +648,19 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem('stock-analysis-theme')))
     .toBe('dark');
-  await expect.poll(() => rootToken('--ui-color-surface-page')).toBe('#141414');
+  await expect.poll(() => rootToken('--ui-color-surface-page')).toBe('#0d0a08');
 
   if (process.env['VISUAL_REVIEW']) {
-    await page.screenshot({ path: testInfo.outputPath('users-dark.png'), fullPage: true });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('users-dark.png'),
+      fullPage: true,
+    });
   }
 
   await page.getByRole('button', { name: '切换到亮色模式' }).click();
-  await expect.poll(() => rootToken('--ui-color-surface-page')).toBe('#f6f8fc');
-  if (await mobileMenu.isVisible()) {
-    await mobileMenu.click();
-  }
+  await expect.poll(() => rootToken('--ui-color-surface-page')).toBe('#faf6f2');
   await page.getByRole('link', { name: '角色管理' }).click();
   await expect(page.getByRole('heading', { name: '角色管理' })).toBeVisible();
 
@@ -612,8 +675,9 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await expect(viewerCard).toContainText('1 名成员');
   await expect(superAdminCard.getByRole('button', { name: '停用角色 超级管理员' })).toHaveCount(0);
 
-  await viewerCard.getByRole('button', { name: '停用角色 查看者' }).click();
-  const deactivateRoleDialog = page.getByRole('dialog');
+  await viewerCard.getByRole('button', { name: '更多操作 查看者' }).click();
+  await page.getByRole('menuitem', { name: '停用角色 查看者' }).click();
+  const deactivateRoleDialog = page.locator('mat-dialog-container');
   await expect(deactivateRoleDialog.getByRole('heading', { name: '停用角色' })).toBeVisible();
   await expect(deactivateRoleDialog).toContainText('1 名成员');
   await expect(deactivateRoleDialog).toContainText('成员将立即失去该角色授予的权限');
@@ -625,6 +689,8 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   });
   if (process.env['VISUAL_REVIEW']) {
     await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
       path: testInfo.outputPath('deactivate-role-dialog.png'),
       fullPage: true,
     });
@@ -640,7 +706,12 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await roleSnackBar.getByRole('button', { name: '关闭' }).click();
   await expect(roleSnackBar).toBeHidden();
   if (process.env['VISUAL_REVIEW']) {
-    await page.screenshot({ path: testInfo.outputPath('roles-grid-inactive.png'), fullPage: true });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('roles-grid-inactive.png'),
+      fullPage: true,
+    });
   }
 
   await listViewButton.click();
@@ -655,7 +726,7 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await expect(viewerRow).toContainText('viewer');
   await expect(viewerRow.getByText('停用', { exact: true })).toBeVisible();
   await viewerRow.getByRole('button', { name: '启用角色 查看者' }).click();
-  const activateRoleDialog = page.getByRole('dialog');
+  const activateRoleDialog = page.locator('mat-dialog-container');
   await expect(activateRoleDialog.getByRole('heading', { name: '启用角色' })).toBeVisible();
   await expect(activateRoleDialog).toContainText('1 名成员将重新获得该角色授予的权限');
   await activateRoleDialog.getByRole('button', { name: '启用角色' }).click();
@@ -679,25 +750,40 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
     )
     .toBe(true);
   if (viewport!.width < 800) {
+    // 窄屏把一行拆成多行，角色资料与操作无需横向滚动即可查看。
     await expect
-      .poll(() => roleTableScroll.evaluate((element) => element.scrollWidth > element.clientWidth))
+      .poll(() => roleTableScroll.evaluate((element) => element.scrollWidth <= element.clientWidth))
       .toBe(true);
+    await expect(viewerRow.getByText('仅可查看系统内容')).toBeVisible();
+    await expect(viewerRow.getByText('仅本人')).toBeVisible();
+    await editViewer.scrollIntoViewIfNeeded();
+    await expect(editViewer).toBeInViewport({ ratio: 1 });
   }
 
   if (process.env['VISUAL_REVIEW']) {
     await expect(page.getByText('已创建 新用户', { exact: true })).toBeHidden();
-    await page.screenshot({ path: testInfo.outputPath('roles-list-light.png'), fullPage: true });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('roles-list-light.png'),
+      fullPage: true,
+    });
   }
 
   await editViewer.click();
-  const roleDialog = page.getByRole('dialog');
+  const roleDialog = page.locator('mat-dialog-container');
   await expect(roleDialog.getByRole('heading', { name: '编辑角色' })).toBeVisible();
   const iconSelect = roleDialog.getByRole('combobox', { name: '角色图标' });
   await expect(iconSelect).toContainText('只读');
   await iconSelect.click();
   await expect(page.getByRole('option', { name: '管理员', exact: true })).toBeVisible();
   if (process.env['VISUAL_REVIEW']) {
-    await page.screenshot({ path: testInfo.outputPath('role-icon-picker.png'), fullPage: true });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('role-icon-picker.png'),
+      fullPage: true,
+    });
   }
   await page.getByRole('option', { name: '审核', exact: true }).click();
   await expect(iconSelect).toContainText('审核');
@@ -709,7 +795,12 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await expect(page.getByRole('button', { name: '编辑权限 查看者' })).toBeVisible();
   if (process.env['VISUAL_REVIEW']) {
     await settlePageAnimation();
-    await page.screenshot({ path: testInfo.outputPath('role-permissions.png'), fullPage: true });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('role-permissions.png'),
+      fullPage: true,
+    });
   }
 
   await page.getByRole('button', { name: '账户菜单' }).click();
@@ -720,7 +811,12 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await expect(page.getByRole('heading', { name: '恢复码', exact: true })).toBeVisible();
   if (process.env['VISUAL_REVIEW']) {
     await settlePageAnimation();
-    await page.screenshot({ path: testInfo.outputPath('security.png'), fullPage: true });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('security.png'),
+      fullPage: true,
+    });
   }
 });
 
@@ -742,6 +838,11 @@ test('renders the public error page with one main landmark', async ({ page }, te
         element.getAnimations({ subtree: true }).map((animation) => animation.finished),
       );
     });
-    await page.screenshot({ path: testInfo.outputPath('error-404.png'), fullPage: true });
+    await page.screenshot({
+      scale: 'css',
+      animations: 'disabled',
+      path: testInfo.outputPath('error-404.png'),
+      fullPage: true,
+    });
   }
 });

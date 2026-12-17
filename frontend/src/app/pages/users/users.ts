@@ -1,4 +1,16 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  OnInit,
+  computed,
+  inject,
+  signal,
+  DestroyRef,
+  viewChild,
+  Injector,
+  afterNextRender,
+} from '@angular/core';
+import { ActivatedRoute, ParamMap, Router } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -20,6 +32,8 @@ import { DEPARTMENT_PERMISSIONS } from '../../features/departments/departments.p
 import { Department } from '../../features/departments/models/department.model';
 import { CreateUserRequest } from '../../generated/api/models/create-user-request';
 import { UpdateUserRequest } from '../../generated/api/models/update-user-request';
+import { MemberPanel } from './member-panel';
+import { SegmentedComponent } from '../../shared/ui/segmented/segmented';
 import { PasswordDialog } from './password.dialog';
 import { RoleSelectionDialog } from './role-selection.dialog';
 import { UserEditorDialog, UserEditorResult } from './user-editor.dialog';
@@ -93,6 +107,8 @@ const STATUS_META: Record<UserStatus, { tone: StatusBadgeTone; label: string }> 
     StatusBadgeComponent,
     PaginationBarComponent,
     StatsGridComponent,
+    MemberPanel,
+    SegmentedComponent,
   ],
   templateUrl: './users.html',
   styleUrl: './users.scss',
@@ -114,6 +130,45 @@ export class UsersPage implements OnInit {
   readonly roleOptions = signal<string[]>([]);
   readonly busy = signal(false);
 
+  readonly sortOptions = [
+    { value: 'createdAt:desc', label: '最新创建' },
+    { value: 'createdAt:asc', label: '最早创建' },
+    { value: 'displayName:asc', label: '姓名升序' },
+    { value: 'displayName:desc', label: '姓名降序' },
+    { value: 'lastLoginAt:desc', label: '最近登录' },
+    { value: 'username:asc', label: '用户名升序' },
+  ];
+  readonly batchMode = signal(false);
+  readonly filtersOpen = signal(false);
+  readonly memberId = signal<string | null>(null);
+  readonly member = computed(() =>
+    this.error() ? undefined : this.users().find((user) => user.id === this.memberId()),
+  );
+  readonly departments = signal<ReadonlyMap<number, string>>(new Map());
+  readonly roleColors = signal<ReadonlyMap<string, Role['color']>>(new Map());
+  readonly canSelect = computed(() => this.canDeactivate() || this.canManageRoles());
+  readonly statusOptions = computed(() => {
+    const counts = this.statusCounts();
+    return [
+      { value: 'all', label: '全部', count: counts.all },
+      { value: 'active', label: '启用', count: counts.active },
+      { value: 'suspended', label: '已暂停', count: counts.suspended },
+      { value: 'inactive', label: '停用', count: counts.inactive },
+    ];
+  });
+  readonly summary = computed(() => {
+    if (this.hasActiveFilters()) return `当前筛选找到 ${this.total()} 名成员`;
+    if (this.stats().length >= 4)
+      return `已启用 ${this.stats()[1].value} 人 · 已暂停 ${this.stats()[3].value} 人`;
+    return '管理成员资料、角色与账号安全。';
+  });
+
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly panel = viewChild(MemberPanel);
+  private lastTrigger?: HTMLButtonElement;
   private requestSequence = 0;
 
   private readonly dashboardApi = inject(DashboardApiService);
@@ -126,7 +181,9 @@ export class UsersPage implements OnInit {
   private readonly snackBar = inject(MatSnackBar);
 
   readonly canWrite = computed(() => this.auth.hasPermission('user:write'));
-  readonly canResetPassword = computed(() => this.auth.hasPermission('user:admin:reset_password'));
+  readonly canResetPassword = computed(
+    () => this.canWrite() && this.auth.hasPermission('user:admin:reset_password'),
+  );
   readonly canDeactivate = computed(() => this.auth.hasPermission('user:admin:deactivate'));
   readonly canManageStatus = computed(() => this.canWrite() && this.canDeactivate());
   readonly canManageRoles = computed(() => this.auth.hasPermission('user:roles:write'));
@@ -175,8 +232,117 @@ export class UsersPage implements OnInit {
   }
 
   ngOnInit(): void {
-    void this.loadData();
+    this.route.queryParamMap
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((params) => this.applyRoute(params));
     void this.loadStats();
+    this.loadDirectoryLabels();
+  }
+
+  private statusCounts(): Partial<Record<UserStatus | 'all', number>> {
+    if (this.search().trim() || this.roleFilter() !== 'all') return {};
+    const [total, enabled, , paused] = this.stats();
+    if (!total || !enabled || !paused) {
+      return this.statusFilter() === 'all' ? { all: this.total() } : {};
+    }
+    const all = Number(total.value);
+    const active = Number(enabled.value);
+    const suspended = Number(paused.value);
+    return { all, active, suspended, inactive: all - active - suspended };
+  }
+
+  private loadDirectoryLabels(): void {
+    if (this.canManageDepartment()) {
+      void this.departmentApi
+        .list()
+        .then((rows) => this.departments.set(new Map(rows.map((row) => [row.id, row.name]))))
+        .catch(() => this.departments.set(new Map()));
+    }
+    if (this.auth.hasPermission('role:directory:read')) {
+      void this.roleApi
+        .getRoles()
+        .then((roles) => this.roleColors.set(new Map(roles.map((role) => [role.name, role.color]))))
+        .catch(() => this.roleColors.set(new Map()));
+    }
+  }
+
+  private applyRoute(params: ParamMap): void {
+    this.memberId.set(params.get('member'));
+    const search = params.get('search') ?? '';
+    const page = Number(params.get('page'));
+    const pageNumber = Number.isSafeInteger(page) && page > 0 ? page : 1;
+    const role = params.get('role') || 'all';
+    const status = selectedOption(this.statusOptions(), params.get('status'));
+    const sort = selectedOption(this.sortOptions, params.get('sort'));
+    const sameQuery = [
+      search === this.search(),
+      pageNumber === this.page(),
+      role === this.roleFilter(),
+      status === this.statusFilter(),
+      sort === this.sortOption(),
+    ].every(Boolean);
+    if (this.requestSequence > 0 && sameQuery) return;
+    this.search.set(search);
+    this.page.set(pageNumber);
+    this.roleFilter.set(role);
+    this.statusFilter.set(status);
+    this.sortOption.set(sort);
+    void this.loadData();
+  }
+
+  private navigateToMember(id: string | null, replaceUrl: boolean): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      replaceUrl,
+      queryParams: {
+        member: id,
+        search: this.search() || null,
+        page: this.page() > 1 ? this.page() : null,
+        role: this.roleFilter() !== 'all' ? this.roleFilter() : null,
+        status: this.statusFilter() !== 'all' ? this.statusFilter() : null,
+        sort: this.sortOption() !== 'createdAt:desc' ? this.sortOption() : null,
+      },
+    });
+  }
+
+  showMember(user: User, trigger: HTMLButtonElement): void {
+    this.lastTrigger = trigger;
+    this.rememberPanel(true);
+    this.memberId.set(user.id);
+    this.navigateToMember(user.id, false);
+    afterNextRender(() => this.panel()?.focus(), { injector: this.injector });
+  }
+
+  closeMember(): void {
+    this.memberId.set(null);
+    this.rememberPanel(false);
+    this.navigateToMember(null, true);
+    this.lastTrigger?.focus();
+  }
+
+  private refreshList(): void {
+    this.memberId.set(null);
+    if (this.route.snapshot.queryParamMap.keys.length) {
+      this.navigateToMember(null, true);
+    }
+    void this.loadData();
+  }
+
+  private rememberPanel(open: boolean): void {
+    try {
+      window.sessionStorage.setItem('arc-admin-member-panel', open ? 'open' : 'closed');
+    } catch {
+      // 禁用浏览器存储时，本页的选择仍然生效。
+    }
+  }
+
+  private showFirstMember(): boolean {
+    if (this.hasLoaded() || this.memberId() || window.innerWidth <= 1280) return false;
+    try {
+      return window.sessionStorage.getItem('arc-admin-member-panel') !== 'closed';
+    } catch {
+      return true;
+    }
   }
 
   private async loadData(): Promise<void> {
@@ -193,6 +359,9 @@ export class UsersPage implements OnInit {
       this.page.set(result.page);
       this.roleOptions.set(result.roleOptions);
       this.selected.set(new Set());
+      if (this.showFirstMember()) {
+        this.memberId.set(result.items[0]?.id ?? null);
+      }
       this.hasLoaded.set(true);
     } catch (error) {
       if (requestSequence === this.requestSequence) {
@@ -220,25 +389,25 @@ export class UsersPage implements OnInit {
   searchUsers(value: string): void {
     this.search.set(value);
     this.page.set(1);
-    void this.loadData();
+    this.refreshList();
   }
 
   applyRoleFilter(value: string): void {
     this.roleFilter.set(value);
     this.page.set(1);
-    void this.loadData();
+    this.refreshList();
   }
 
   applyStatusFilter(value: string): void {
     this.statusFilter.set(value);
     this.page.set(1);
-    void this.loadData();
+    this.refreshList();
   }
 
   applySort(value: string): void {
     this.sortOption.set(value);
     this.page.set(1);
-    void this.loadData();
+    this.refreshList();
   }
 
   resetFilters(): void {
@@ -247,15 +416,25 @@ export class UsersPage implements OnInit {
     this.statusFilter.set('all');
     this.sortOption.set('createdAt:desc');
     this.page.set(1);
-    void this.loadData();
+    this.refreshList();
   }
 
   goToPage(p: number): void {
     const next = Math.min(Math.max(1, p), this.totalPages());
     if (next !== this.page()) {
       this.page.set(next);
-      void this.loadData();
+      this.refreshList();
     }
+  }
+
+  departmentName(user: User): string {
+    if (user.departmentId === null) return '未分配';
+    return this.departments().get(user.departmentId) ?? `部门 #${user.departmentId}`;
+  }
+
+  toggleBatchMode(): void {
+    this.batchMode.update((value) => !value);
+    this.selected.set(new Set());
   }
 
   toggleRow(id: string, checked: boolean): void {
@@ -294,8 +473,8 @@ export class UsersPage implements OnInit {
     await this.openEditor();
   }
 
-  async onEdit(user: User): Promise<void> {
-    await this.openEditor(user);
+  async onEdit(user: User, section: 'roles' | 'profile' = 'profile'): Promise<void> {
+    await this.openEditor(user, section);
   }
 
   async onResetPassword(user: User): Promise<void> {
@@ -450,7 +629,7 @@ export class UsersPage implements OnInit {
     }
   }
 
-  private async openEditor(user?: User): Promise<void> {
+  private async openEditor(user?: User, section?: 'roles' | 'profile'): Promise<void> {
     const context = await this.fetchEditorContext();
     if (!context) {
       return;
@@ -458,13 +637,30 @@ export class UsersPage implements OnInit {
     const result: UserEditorResult | undefined = await firstValueFrom(
       this.dialog
         .open(UserEditorDialog, {
+          ...(user
+            ? {
+                autoFocus:
+                  section === 'roles'
+                    ? 'app-role-picker input[type="search"]'
+                    : '#user-display-name',
+                restoreFocus: 'app-member-panel .sheet',
+                position: { right: 'var(--member-inset, 12px)' },
+                width: 'var(--member-width, 384px)',
+                height: 'calc(100dvh - 2 * var(--member-inset, 12px))',
+                maxWidth: '100vw',
+                maxHeight: '100dvh',
+                panelClass: 'member-editor-panel',
+              }
+            : {}),
+          closePredicate: (result, _config, component) =>
+            !(component instanceof UserEditorDialog) || component.canDismiss(result),
           data: {
             user,
             roles: context.roles,
             departments: context.departments,
             defaultDepartmentId: this.currentDepartmentId(),
             canManageRoles: context.canManageRoles,
-            canManageStatus: context.canManageStatus,
+            canManageStatus: context.canManageStatus && !(user && this.isCurrentUser(user)),
             canResetPassword: context.canResetPassword,
             canManageDepartment: context.canManageDepartment,
           },
@@ -683,9 +879,7 @@ export class UsersPage implements OnInit {
   }
 
   private filterGrantableRoles(roles: Role[]): Role[] {
-    return roles.filter(
-      (role) => role.isActive && (this.canGrantSuperAdmin() || role.code !== 'super_admin'),
-    );
+    return roles.filter((role) => this.canGrantSuperAdmin() || role.code !== 'super_admin');
   }
 
   private async runBatchMutation(
@@ -743,6 +937,10 @@ export class UsersPage implements OnInit {
       .join('')
       .toUpperCase();
   }
+}
+
+function selectedOption(options: { value: string }[], value: string | null): string {
+  return options.find((option) => option.value === value)?.value ?? options[0].value;
 }
 
 function buildUserEditPlan(
@@ -860,7 +1058,7 @@ function hasRolesChanged(
     return false;
   }
   const currentRoleIds = context.roles
-    .filter((role) => user.roles.includes(role.name))
+    .filter((role) => role.isActive && user.roles.includes(role.name))
     .map((role) => role.id);
   return !sameValues(currentRoleIds, result.roleIds);
 }

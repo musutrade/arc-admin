@@ -3,6 +3,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { PermissionApiService } from '../../core/api/permission-api.service';
 import { Permission, PermissionGroup, PermissionType } from '../../core/models';
+import { SegmentedComponent } from '../../shared/ui/segmented/segmented';
 import {
   CodeBadgeComponent,
   EmptyStateComponent,
@@ -15,8 +16,8 @@ import {
 
 const TYPE_META: Record<PermissionType, { icon: string; tone: StatusBadgeTone; label: string }> = {
   menu: { icon: 'table_chart', tone: 'info', label: '菜单' },
-  button: { icon: 'smart_button', tone: 'warning', label: '按钮' },
-  api: { icon: 'api', tone: 'feature', label: 'API' },
+  button: { icon: 'smart_button', tone: 'feature', label: '按钮' },
+  api: { icon: 'api', tone: 'success', label: 'API' },
 };
 
 interface FilteredGroup extends PermissionGroup {
@@ -30,6 +31,7 @@ interface FilteredGroup extends PermissionGroup {
     MatTooltipModule,
     PageHeaderComponent,
     SearchInputComponent,
+    SegmentedComponent,
     TableSkeletonComponent,
     EmptyStateComponent,
     CodeBadgeComponent,
@@ -50,7 +52,20 @@ export class PermissionsPage implements OnInit {
   /** 类型元数据暴露给模板 */
   readonly typeMeta = TYPE_META;
 
-  readonly typeOptions: ('all' | PermissionType)[] = ['all', 'menu', 'button', 'api'];
+  readonly typeOptions = computed(() => {
+    const counts = { menu: 0, button: 0, api: 0 };
+    for (const group of this.groups()) {
+      for (const permission of group.permissions) {
+        counts[permission.type]++;
+      }
+    }
+    return [
+      { value: 'all', label: '全部', count: counts.menu + counts.button + counts.api },
+      { value: 'menu', label: TYPE_META.menu.label, count: counts.menu },
+      { value: 'button', label: TYPE_META.button.label, count: counts.button },
+      { value: 'api', label: TYPE_META.api.label, count: counts.api },
+    ];
+  });
   private requestSequence = 0;
 
   private readonly permissionApi = inject(PermissionApiService);

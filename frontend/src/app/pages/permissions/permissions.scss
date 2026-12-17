@@ -1,86 +1,17 @@
-/* ============ 层级权限表格 ============ */
-.reset-filters {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-space-1);
-  min-height: var(--ui-control-md);
-  padding: 0 var(--ui-space-3);
-  border: none;
-  border-radius: var(--ui-radius-lg);
-  background: transparent;
-  color: var(--mat-sys-primary);
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color var(--ui-duration-fast) var(--ui-ease-standard),
-    opacity var(--ui-duration-fast) var(--ui-ease-standard);
-
-  mat-icon {
-    width: 20px;
-    height: 20px;
-    font-size: 20px;
-  }
-
-  &:hover:not(:disabled) {
-    background: var(--mat-sys-surface-container);
-  }
-
-  &:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-}
-
 .perm-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-
-  thead th {
-    padding: var(--ui-space-3) var(--ui-space-6);
-    background: var(--mat-sys-surface-container-low);
-    border-bottom: 1px solid var(--ui-color-border);
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0;
-    text-transform: uppercase;
-    color: var(--ui-color-text-secondary);
-    white-space: nowrap;
-  }
-
-  .col-name {
-    width: 28%;
-  }
-
-  .col-code {
-    width: 26%;
-  }
-
-  .col-type {
-    width: 112px;
-    white-space: nowrap;
-  }
-
-  tbody tr {
-    transition: background-color var(--ui-duration-fast) var(--ui-ease-standard);
-  }
-
-  /* 模块分组行 */
   .group-row {
-    background: var(--ui-color-surface-subtle);
-    font-weight: 700;
-    border-bottom: 1px solid var(--ui-color-border);
+    font-weight: 600;
 
     td {
+      background: var(--ui-hover);
+      border-radius: var(--ui-radius-md);
+      height: 44px;
       padding: 0;
     }
   }
 
   .group-tooltip-wrap {
     display: block;
-    width: 100%;
   }
 
   .group-toggle {
@@ -88,17 +19,14 @@
     display: flex;
     align-items: center;
     gap: var(--ui-space-2);
-    padding: 10px var(--ui-space-6);
+    padding: var(--ui-space-3) var(--ui-space-4);
     border: 0;
     background: transparent;
     color: inherit;
     font: inherit;
     text-align: left;
     cursor: pointer;
-
-    &:hover:not(:disabled) {
-      background: var(--ui-color-hover);
-    }
+    outline-offset: -3px;
 
     &:disabled {
       cursor: default;
@@ -106,79 +34,35 @@
 
     .group-caret,
     .group-icon {
-      color: var(--mat-sys-primary);
+      color: var(--ui-brand-700);
       font-size: 20px;
       width: 20px;
       height: 20px;
     }
 
-    .group-name {
-      color: var(--ui-color-text-primary);
-    }
-
-    .root-tag {
-      margin-left: var(--ui-space-2);
-      padding: 2px var(--ui-space-2);
-      border-radius: var(--ui-radius-sm);
-      font-size: 10px;
-      font-weight: 600;
-      color: var(--mat-sys-primary);
-      background: var(--ui-color-primary-soft);
-      border: 1px solid var(--ui-color-primary-border);
+    .group-caret {
+      color: var(--ui-color-text-secondary);
     }
   }
 
-  /* 权限行 */
-  .perm-row {
-    border-bottom: 1px solid var(--ui-color-border);
-
-    &:hover {
-      background: var(--ui-color-hover);
-    }
-
-    td {
-      padding: var(--ui-space-4) var(--ui-space-6);
-      font-size: 14px;
-      vertical-align: middle;
-    }
-  }
-
-  .perm-name-cell {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-4);
-    padding-left: var(--ui-space-8);
-
-    .dot {
-      flex-shrink: 0;
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--ui-color-border-strong);
-    }
-
-    .perm-name {
-      font-weight: 500;
-      color: var(--ui-color-text-primary);
-      white-space: nowrap;
-    }
+  .group-count {
+    padding: 0 var(--ui-space-2);
+    border-radius: var(--ui-radius-pill);
+    font-size: 12px;
+    color: var(--ui-color-on-primary-soft);
+    background: var(--ui-brand-soft);
   }
 
   .perm-desc {
     color: var(--ui-color-text-secondary);
+    overflow-wrap: anywhere;
   }
 }
 
-@media (max-width: 768px) {
+@container (width > 768px) {
   .perm-table {
-    min-width: 640px;
-
-    thead th {
-      padding: var(--ui-space-3) var(--ui-space-3);
-    }
-
     .col-name {
-      width: 24%;
+      width: 26%;
     }
 
     .col-code {
@@ -186,21 +70,88 @@
     }
 
     .col-type {
-      width: 96px;
+      width: 13%;
     }
 
-    .group-toggle {
-      padding: 10px var(--ui-space-3);
+    .perm-row .col-name {
+      position: relative;
+      padding-left: var(--ui-space-16);
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 0 auto 0 36px;
+        width: 16px;
+        border-left: 1px solid var(--ui-hair);
+        background: linear-gradient(var(--ui-hair), var(--ui-hair)) left center / 100% 1px no-repeat;
+      }
     }
 
-    .perm-row td {
-      padding: var(--ui-space-3) var(--ui-space-3);
+    .perm-row:not(:has(+ .perm-row)) .col-name::before {
+      bottom: 50%;
+      background-position: left bottom;
+    }
+  }
+}
+
+@container (768px < width <= 940px) {
+  .perm-table {
+    .col-code {
+      width: 35%;
+    }
+
+    .col-name,
+    .col-code,
+    .col-type {
+      padding-inline: var(--ui-space-2);
+    }
+  }
+}
+
+@container (max-width: 768px) {
+  .perm-table {
+    tbody .group-row {
+      padding: 0;
+    }
+
+    .perm-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      row-gap: 0;
+    }
+
+    .col-name {
+      font-weight: 600;
+    }
+
+    .col-type {
+      grid-area: 1 / 2;
+    }
+
+    .col-code,
+    .perm-desc {
+      grid-column: 1 / -1;
+    }
+
+    .perm-desc {
       font-size: 13px;
     }
+  }
+}
 
-    .perm-name-cell {
-      gap: var(--ui-space-2);
-      padding-left: var(--ui-space-3);
-    }
+.filter-bar app-search-input {
+  max-width: 260px;
+  margin-inline-start: auto;
+}
+
+@container (max-width:768px) {
+  .filter-bar app-segmented {
+    width: 100%;
+  }
+
+  .filter-bar app-search-input {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+    margin: 0;
   }
 }

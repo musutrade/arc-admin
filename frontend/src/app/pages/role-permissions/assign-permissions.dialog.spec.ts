@@ -8,6 +8,8 @@ const DATA: AssignPermissionsData = {
     roleId: '2',
     roleCode: 'editor',
     roleName: '编辑员',
+    icon: 'edit',
+    color: 'primary',
     usersAssigned: 3,
     active: true,
     groupIds: ['users'],

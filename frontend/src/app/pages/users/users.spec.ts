@@ -3,7 +3,9 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
+import { AuditLogApiService } from '../../core/api/audit-log-api.service';
 import { DashboardApiService } from '../../core/api/dashboard-api.service';
 import { DepartmentApiService } from '../../features/departments/data-access/department-api.service';
 import { DEPARTMENT_PERMISSIONS } from '../../features/departments/departments.permissions';
@@ -106,8 +108,36 @@ const userApiStub: Partial<UserApiService> = {
   batchAssignUserRoles,
 };
 const getRoles = vi.fn(async () => ROLES);
+const getAuditLogs = vi.fn(async () => ({
+  items: [
+    {
+      id: 4,
+      targetType: 'user',
+      targetId: 1,
+      action: 'user.login',
+      actorUsername: 'sarah',
+      createdAt: '2026-08-02T04:00:00Z',
+    },
+    {
+      id: 3,
+      targetType: 'role',
+      targetId: 1,
+      action: 'role.create',
+      actorUsername: 'other-user',
+      createdAt: '2026-08-01T04:00:00Z',
+    },
+    {
+      id: 2,
+      targetType: 'user',
+      targetId: 2,
+      action: 'user.login',
+      actorUsername: 'other-user',
+      createdAt: '2026-08-01T04:00:00Z',
+    },
+  ],
+}));
 const roleApiStub: Partial<RoleApiService> = { getRoles };
-const listDepartments = vi.fn(async () => []);
+const listDepartments = vi.fn(async () => [{ id: 1, name: '研发部' }]);
 const getUserStats = vi.fn(() => Promise.resolve([]));
 const dashboardApiStub: Partial<DashboardApiService> = {
   getUserStats,
@@ -140,6 +170,7 @@ describe('UsersPage', () => {
 
   beforeEach(async () => {
     getUsers.mockClear();
+    getAuditLogs.mockClear();
     createUser.mockClear();
     updateUser.mockClear();
     deleteUser.mockClear();
@@ -160,6 +191,8 @@ describe('UsersPage', () => {
       imports: [UsersPage],
       providers: [
         provideZonelessChangeDetection(),
+        provideRouter([]),
+        { provide: AuditLogApiService, useValue: { getAuditLogs } },
         { provide: UserApiService, useValue: userApiStub },
         { provide: DashboardApiService, useValue: dashboardApiStub },
         { provide: RoleApiService, useValue: roleApiStub },
@@ -177,6 +210,83 @@ describe('UsersPage', () => {
     expect(page.users().length).toBe(page.pageSize);
     expect(page.total()).toBe(USERS.length);
     expect(page.loading()).toBe(false);
+  });
+
+  it('opens the selected member, limits activity to the matching user and restores the list on close', async () => {
+    const trigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+    expect(page.member()).toBe(USERS[0]);
+    expect(TestBed.inject(Router).url).toContain('member=1');
+    expect(getAuditLogs).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('.sheet footer')).toBeNull();
+    grantedPermissions.set(new Set(['audit:logs:read', 'user:write']));
+    await fixture.whenStable();
+    expect(getAuditLogs).toHaveBeenCalledTimes(1);
+    const timeline = fixture.nativeElement.querySelector('.timeline') as HTMLElement;
+    expect(timeline.textContent).toContain('sarah');
+    expect(timeline.textContent).not.toContain('other-user');
+    fixture.nativeElement.querySelector('[aria-label="关闭成员详情"]').click();
+    await fixture.whenStable();
+    expect(page.member()).toBeUndefined();
+    expect(TestBed.inject(Router).url).not.toContain('member');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('accepts member links from global search and clears the panel when filtering', async () => {
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/?search=sarah&member=1');
+    await fixture.whenStable();
+    expect(page.member()?.username).toBe('sarah');
+    expect(page.search()).toBe('sarah');
+    expect(page.total()).toBe(1);
+    page.resetFilters();
+    await fixture.whenStable();
+    expect(page.member()).toBeUndefined();
+    expect(page.total()).toBe(USERS.length);
+    expect(router.url).toBe('/');
+  });
+
+  it('opens the first member on a wide screen and respects an explicit close on return', async () => {
+    const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1440);
+    window.sessionStorage.removeItem('arc-admin-member-panel');
+    try {
+      grantedPermissions.set(new Set([DEPARTMENT_PERMISSIONS.read, 'role:directory:read']));
+      fixture.destroy();
+      fixture = TestBed.createComponent(UsersPage);
+      await fixture.whenStable();
+      const widePage = fixture.componentInstance;
+      expect(widePage.member()?.id).toBe('1');
+      expect(widePage.departmentName(USERS[0])).toBe('研发部');
+      expect(widePage.departmentName({ ...USERS[0], departmentId: null })).toBe('未分配');
+      expect(widePage.departmentName({ ...USERS[0], departmentId: 9 })).toBe('部门 #9');
+      expect(widePage.roleColors().get('Auditor')).toBe('primary');
+      widePage.closeMember();
+      await fixture.whenStable();
+      fixture.destroy();
+      fixture = TestBed.createComponent(UsersPage);
+      await fixture.whenStable();
+      expect(fixture.componentInstance.member()).toBeUndefined();
+    } finally {
+      window.sessionStorage.removeItem('arc-admin-member-panel');
+      width.mockRestore();
+    }
+  });
+
+  it('uses dashboard counts for unfiltered segments and clears selections on leaving batch mode', async () => {
+    page.stats.set(['12', '8', '4', '3'].map((value) => ({ label: '统计', value })));
+    expect(page.statusOptions().map((option) => option.count)).toEqual([12, 8, 3, 1]);
+    grantedPermissions.set(new Set(['user:roles:write']));
+    await fixture.whenStable();
+    const toggle = fixture.nativeElement.querySelector('.batch-toggle') as HTMLButtonElement;
+    toggle.click();
+    page.toggleRow('2', true);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.batch-actions')).not.toBeNull();
+    toggle.click();
+    expect(page.selectedCount()).toBe(0);
+    page.applyRoleFilter('Auditor');
+    expect(page.statusOptions().every((option) => option.count === undefined)).toBe(true);
   });
 
   it('formats UTC login times in China Standard Time', async () => {

@@ -12,9 +12,13 @@ import { MatTooltipModule } from '@angular/material/tooltip';
   },
   template: `
     <div class="password-field">
-      <label [for]="controlId()">{{ label() }}</label>
+      <label
+        [for]="controlId()"
+        [class.visually-hidden]="appearance() === 'login' && placeholder()"
+        >{{ label() }}</label
+      >
       <div
-        class="input-wrap"
+        [class]="appearance() === 'login' ? 'login-field' : 'input-wrap'"
         [class.has-prefix]="showPrefixIcon()"
         [class.input-error]="showError()"
       >
@@ -77,7 +81,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
       align-items: center;
     }
 
-    .prefix-icon {
+    .input-wrap .prefix-icon {
       position: absolute;
       left: var(--ui-space-3);
       width: 20px;
@@ -87,13 +91,13 @@ import { MatTooltipModule } from '@angular/material/tooltip';
       pointer-events: none;
     }
 
-    input {
+    .input-wrap input {
       box-sizing: border-box;
       width: 100%;
       min-width: 0;
       min-height: var(--ui-control-md);
       padding: var(--ui-space-2) 44px var(--ui-space-2) var(--ui-space-3);
-      border: 1px solid var(--ui-color-border);
+      border: 1px solid var(--ui-color-border-strong);
       border-radius: var(--ui-radius-md);
       background: var(--ui-color-surface-panel);
       color: var(--ui-color-text-primary);
@@ -107,8 +111,12 @@ import { MatTooltipModule } from '@angular/material/tooltip';
       padding-left: 40px;
     }
 
-    input:focus,
-    input:focus-visible {
+    .input-wrap input::placeholder {
+      color: var(--ui-color-text-tertiary);
+    }
+
+    .input-wrap input:focus,
+    .input-wrap input:focus-visible {
       border-color: var(--ui-color-primary);
       box-shadow: var(--ui-focus-ring);
       outline: none;
@@ -150,6 +158,13 @@ import { MatTooltipModule } from '@angular/material/tooltip';
         color var(--ui-duration-fast) var(--ui-ease-standard);
     }
 
+    @media (max-width: 768px) {
+      .visibility-toggle {
+        width: var(--ui-control-md);
+        height: var(--ui-control-md);
+      }
+    }
+
     .visibility-toggle mat-icon {
       width: 20px;
       height: 20px;
@@ -176,19 +191,6 @@ import { MatTooltipModule } from '@angular/material/tooltip';
       color: var(--ui-color-text-tertiary);
       font-size: 12px;
       line-height: 18px;
-    }
-
-    :host(.login-appearance) label {
-      color: var(--ui-color-text-primary);
-      font-size: 14px;
-      font-weight: 500;
-    }
-
-    :host(.login-appearance) input {
-      min-height: 42px;
-      border-radius: var(--ui-radius-lg);
-      background: transparent;
-      font-size: 14px;
     }
   `,
 })

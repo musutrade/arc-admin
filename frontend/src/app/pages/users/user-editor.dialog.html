@@ -1,8 +1,8 @@
-<form (submit)="submit(); $event.preventDefault()" novalidate>
+<form [class.editor-sheet]="data.user" (submit)="submit(); $event.preventDefault()" novalidate>
   <app-dialog-shell
     [title]="data.user ? '编辑用户' : '新增用户'"
     [icon]="data.user ? 'edit' : 'person_add'"
-    size="editor"
+    [size]="data.user ? 'sheet' : 'editor'"
   >
     <div class="form-grid">
       <div class="form-field">
@@ -102,28 +102,17 @@
       }
 
       @if (data.canManageRoles) {
-        <div class="form-field">
-          <label for="user-roles">角色</label>
-          <select
-            id="user-roles"
-            multiple
-            aria-describedby="user-roles-hint"
-            (change)="onRoleIdsChange($event)"
-          >
-            @for (role of data.roles; track role.id) {
-              <option [value]="role.id" [selected]="userModel().roleIds.includes(role.id)">
-                {{ role.name }}
-              </option>
-            }
-          </select>
-          <span id="user-roles-hint" class="field-hint">按住 Ctrl/Cmd 可多选角色。</span>
-        </div>
+        <app-role-picker
+          [roles]="data.roles"
+          [selected]="userModel().roleIds"
+          (selectedChange)="updateRoles($event)"
+        />
       }
     </div>
 
     <ng-container dialogFooter>
       <button type="button" class="btn-outline" mat-dialog-close>取消</button>
-      <button type="submit" class="btn-primary">保存用户</button>
+      <button type="submit" class="btn-primary">{{ data.user ? '保存更改' : '保存用户' }}</button>
     </ng-container>
   </app-dialog-shell>
 </form>

@@ -5,6 +5,7 @@ import {
   PasswordFieldComponent,
   RecoveryCodesPanelComponent,
   SearchInputComponent,
+  SegmentedComponent,
 } from './index';
 
 describe('Shared UI interactive form & action components', () => {
@@ -72,6 +73,46 @@ describe('Shared UI interactive form & action components', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('moves focus around segmented filters and preserves a zero count', async () => {
+    const fixture = TestBed.createComponent(SegmentedComponent);
+    fixture.componentRef.setInput('ariaLabel', '部门状态');
+    fixture.componentRef.setInput('options', [
+      { label: '已启用', value: 'active' },
+      { label: '已停用', value: 'inactive', count: 0 },
+    ]);
+    fixture.componentRef.setInput('value', 'active');
+    await fixture.whenStable();
+    const [first, last] = (fixture.nativeElement as HTMLElement).querySelectorAll('button');
+    expect(last.textContent).toContain('0');
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(last);
+    expect(last.getAttribute('aria-selected')).toBe('true');
+    last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
+    expect(fixture.componentInstance.value()).toBe('active');
+    last.click();
+    expect(fixture.componentInstance.value()).toBe('inactive');
+  });
+
+  it('reserves slash for the visible search field outside editors and overlays', async () => {
+    const fixture = TestBed.createComponent(SearchInputComponent);
+    fixture.componentRef.setInput('ariaLabel', '搜索');
+    await fixture.whenStable();
+    const input = (fixture.nativeElement as HTMLElement).querySelector('input')!;
+    vi.spyOn(input, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+    function pressSlash(el: EventTarget) {
+      const event = new KeyboardEvent('keydown', { key: '/', cancelable: true, bubbles: true });
+      el.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    expect(pressSlash(document)).toBe(true);
+    expect(document.activeElement).toBe(input);
+    expect(pressSlash(input)).toBe(false);
+    fixture.componentRef.setInput('disabled', true);
+    await fixture.whenStable();
+    expect(pressSlash(document)).toBe(false);
   });
 
   it('toggles visibility and exposes ARIA errors in PasswordFieldComponent', async () => {

@@ -11,7 +11,10 @@ import { MatIconModule } from '@angular/material/icon';
   template: `
     <div class="authenticator-code-field">
       <label [for]="controlId()">{{ label() }}</label>
-      <div class="input-wrap" [class.input-error]="touched() && invalid()">
+      <div
+        [class]="appearance() === 'login' ? 'login-field' : 'input-wrap'"
+        [class.input-error]="touched() && invalid()"
+      >
         <mat-icon aria-hidden="true">verified_user</mat-icon>
         <input
           [id]="controlId()"
@@ -42,7 +45,7 @@ import { MatIconModule } from '@angular/material/icon';
 
     .authenticator-code-field {
       display: grid;
-      gap: 6px;
+      gap: var(--ui-space-2);
     }
 
     label {
@@ -55,7 +58,7 @@ import { MatIconModule } from '@angular/material/icon';
       position: relative;
     }
 
-    mat-icon {
+    .input-wrap mat-icon {
       position: absolute;
       top: 50%;
       left: 12px;
@@ -68,21 +71,25 @@ import { MatIconModule } from '@angular/material/icon';
       pointer-events: none;
     }
 
-    input {
+    .input-wrap input {
       box-sizing: border-box;
       width: 100%;
       min-width: 0;
-      min-height: 40px;
+      min-height: var(--ui-control-md);
       padding: 8px 11px 8px 41px;
-      border: 1px solid var(--ui-color-border);
+      border: 1px solid var(--ui-color-border-strong);
       border-radius: var(--ui-radius-md);
       background: var(--ui-color-surface-panel);
       color: var(--ui-color-text-primary);
       font: inherit;
     }
 
-    input:focus,
-    input:focus-visible {
+    .input-wrap input::placeholder {
+      color: var(--ui-color-text-tertiary);
+    }
+
+    .input-wrap input:focus,
+    .input-wrap input:focus-visible {
       border-color: var(--ui-color-primary);
       box-shadow: var(--ui-focus-ring);
       outline: none;
@@ -107,24 +114,6 @@ import { MatIconModule } from '@angular/material/icon';
     small {
       color: var(--mat-sys-error);
       font-size: 12px;
-    }
-
-    :host(.login-appearance) .authenticator-code-field {
-      gap: 8px;
-    }
-
-    :host(.login-appearance) label {
-      color: var(--ui-color-text-primary);
-      font-size: 14px;
-      font-weight: 500;
-    }
-
-    :host(.login-appearance) input {
-      min-height: 42px;
-      padding: 10px 12px 10px 40px;
-      border-radius: var(--ui-radius-lg);
-      background: transparent;
-      font-size: 14px;
     }
   `,
 })

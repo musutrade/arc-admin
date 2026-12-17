@@ -16,6 +16,8 @@ const ROWS: RolePermissionRow[] = [
     roleId: '2',
     roleCode: 'editor',
     roleName: '编辑员',
+    icon: 'edit',
+    color: 'primary',
     usersAssigned: 4,
     active: true,
     groupIds: ['users'],
@@ -90,6 +92,23 @@ describe('RolePermissionsPage', () => {
     await fixture.whenStable();
   });
 
+  it('filters roles by status or code and clears unmatched filters', async () => {
+    const element: HTMLElement = fixture.nativeElement;
+    element.querySelectorAll<HTMLButtonElement>('app-segmented [role="tab"]')[2].click();
+    await fixture.whenStable();
+    expect(page.filteredRows()).toHaveLength(0);
+    page.search.set('EDITOR');
+    await fixture.whenStable();
+    expect(element.textContent).toContain('没有匹配的角色');
+    page.status.set('all');
+    await fixture.whenStable();
+    expect(page.filteredRows()).toHaveLength(1);
+    element.querySelector<HTMLButtonElement>('.reset-filters')!.click();
+    await fixture.whenStable();
+    expect(page.search()).toBe('');
+    expect(page.filteredRows()).toEqual(page.rows());
+  });
+
   it('loads rows, renders empty state when no roles exist, and handles load errors with retry', async () => {
     expect(page.rows()).toEqual(ROWS);
     expect(page.canCreateRole()).toBe(true);
@@ -104,6 +123,29 @@ describe('RolePermissionsPage', () => {
     await vi.waitFor(() => expect(page.error()).toBeNull());
     await fixture.whenStable();
     expect(fixture.nativeElement.textContent).toContain('暂无可配置的角色');
+  });
+
+  it('uses the configured icon and identifies locked permissions for built-in roles', async () => {
+    page.rows.set([
+      ...ROWS,
+      {
+        ...ROWS[0],
+        roleId: '1',
+        roleCode: 'super_admin',
+        roleName: '超级管理员',
+        icon: 'shield',
+        color: 'warning',
+      },
+    ]);
+    await fixture.whenStable();
+    const element: HTMLElement = fixture.nativeElement;
+    expect(element.querySelector('.role-icon[data-color="warning"]')?.textContent).toContain(
+      'shield',
+    );
+    expect(element.querySelector('[aria-label="系统内置角色，权限不可修改"]')).not.toBeNull();
+    expect(element.querySelector('[aria-label="编辑权限 超级管理员"]')).toBeNull();
+    expect(element.querySelector('[aria-label="编辑权限 编辑员"]')).not.toBeNull();
+    expect(page.editableCount()).toBe(1);
   });
 
   it('edits role permissions after assignment and step-up confirmation', async () => {

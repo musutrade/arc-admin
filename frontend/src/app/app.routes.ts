@@ -1,6 +1,5 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, RedirectFunction, Router, Routes } from '@angular/router';
-import { LayoutComponent } from './layout/layout';
 import { AuthService } from './core/auth.service';
 import { ROUTE_ACCESS, defaultLandingRoute } from './app.navigation';
 
@@ -47,7 +46,7 @@ export const routes: Routes = [
   },
   {
     path: '',
-    component: LayoutComponent,
+    loadComponent: () => import('./layout/layout').then((m) => m.LayoutComponent),
     children: [
       { path: '', redirectTo: defaultRouteRedirect, pathMatch: 'full' },
       {

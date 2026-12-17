@@ -112,6 +112,23 @@ describe('RolesPage', () => {
     await fixture.whenStable();
   });
 
+  it('filters roles by status or code and clears unmatched filters', async () => {
+    const element: HTMLElement = fixture.nativeElement;
+    element.querySelectorAll<HTMLButtonElement>('app-segmented [role="tab"]')[2].click();
+    await fixture.whenStable();
+    expect(page.filteredRoles()).toHaveLength(1);
+    page.search.set('EDITOR');
+    await fixture.whenStable();
+    expect(element.textContent).toContain('没有匹配的角色');
+    page.status.set('all');
+    await fixture.whenStable();
+    expect(page.filteredRoles()).toHaveLength(1);
+    element.querySelector<HTMLButtonElement>('.reset-filters')!.click();
+    await fixture.whenStable();
+    expect(page.search()).toBe('');
+    expect(page.filteredRoles()).toEqual(page.roles());
+  });
+
   it('loads roles, exposes labels and view switching, and handles retry errors', async () => {
     expect(page.roles()).toEqual(ROLES);
     expect(page.canWrite()).toBe(true);
@@ -143,6 +160,38 @@ describe('RolesPage', () => {
     page.setView('grid');
     await fixture.whenStable();
     expect(fixture.nativeElement.textContent).toContain('暂无角色');
+  });
+
+  it('summarizes used permission groups and shows actions for an editable role', async () => {
+    const element: HTMLElement = fixture.nativeElement;
+    const coverage = element.querySelector('progress')!;
+    expect(coverage.max).toBe(1);
+    expect(coverage.value).toBe(1);
+    expect(element.querySelectorAll('.role-card.inactive')).toHaveLength(1);
+    expect(element.querySelectorAll('.members mat-icon')).toHaveLength(3);
+
+    element.querySelector<HTMLButtonElement>('[aria-label="更多操作 编辑员"]')!.click();
+    await fixture.whenStable();
+    const menu = document.querySelector('[role="menu"]')!;
+    expect(menu.querySelector('[aria-label="权限设置 编辑员"]')).not.toBeNull();
+    expect(menu.querySelector('[aria-label="停用角色 编辑员"]')).not.toBeNull();
+    expect(menu.querySelector<HTMLButtonElement>('[aria-label="删除角色 编辑员"]')!.disabled).toBe(
+      true,
+    );
+  });
+
+  it('does not offer changes to built-in role permissions or state', async () => {
+    page.roles.set([{ ...ROLES[0], code: 'super_admin', permissionGroupIds: [] }]);
+    await fixture.whenStable();
+    const element: HTMLElement = fixture.nativeElement;
+    expect(element.querySelector('progress')).toBeNull();
+    expect(element.querySelector('[aria-label="系统内置角色，权限不可修改"]')).not.toBeNull();
+    element.querySelector<HTMLButtonElement>('[aria-label="更多操作 编辑员"]')!.click();
+    await fixture.whenStable();
+    expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(1);
+    expect(document.querySelector('[role="menuitem"]')?.getAttribute('aria-label')).toBe(
+      '编辑角色 编辑员',
+    );
   });
 
   it('creates and updates roles using module unlock or step-up authentication', async () => {

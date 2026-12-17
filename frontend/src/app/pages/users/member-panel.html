@@ -1,0 +1,203 @@
+@if (overlay()) {
+  <button
+    type="button"
+    class="backdrop"
+    tabindex="-1"
+    aria-label="关闭详情面板"
+    (click)="closed.emit()"
+  ></button>
+}
+<aside
+  #sheet
+  class="sheet ui-glass"
+  [class.expanded]="expanded()"
+  tabindex="-1"
+  aria-label="成员详情"
+  [attr.role]="overlay() ? 'dialog' : 'complementary'"
+  [attr.aria-modal]="overlay() ? 'true' : null"
+  [cdkTrapFocus]="overlay()"
+  [cdkTrapFocusAutoCapture]="overlay()"
+  (keydown.escape)="closed.emit()"
+>
+  @let u = user();
+  <header>
+    成员详情
+    <div class="panel-actions">
+      <button
+        type="button"
+        class="expand"
+        [matTooltip]="expanded() ? '还原面板' : '展开面板'"
+        [attr.aria-label]="expanded() ? '还原面板' : '展开面板'"
+        (click)="expanded.set(!expanded())"
+      >
+        <mat-icon aria-hidden="true">{{
+          expanded() ? 'close_fullscreen' : 'open_in_full'
+        }}</mat-icon>
+      </button>
+      @if (canDelete()) {
+        <button
+          type="button"
+          aria-label="更多操作"
+          matTooltip="更多操作"
+          [matMenuTriggerFor]="more"
+          [disabled]="busy()"
+        >
+          <mat-icon aria-hidden="true">more_horiz</mat-icon>
+        </button>
+        <mat-menu #more="matMenu">
+          <button
+            type="button"
+            mat-menu-item
+            [attr.aria-label]="'删除用户 ' + u.name"
+            (click)="deleted.emit()"
+            [disabled]="busy()"
+          >
+            <mat-icon aria-hidden="true">delete</mat-icon>删除用户
+          </button>
+        </mat-menu>
+      }
+      <button
+        type="button"
+        aria-label="关闭成员详情"
+        matTooltip="关闭成员详情"
+        (click)="closed.emit()"
+      >
+        <mat-icon aria-hidden="true">close</mat-icon>
+      </button>
+    </div>
+  </header>
+  <div class="sheet-body custom-scrollbar">
+    <div class="profile">
+      <span class="avatar" [attr.data-avatar]="u.avatarColor" aria-hidden="true">{{
+        initials()
+      }}</span>
+      <h2>
+        {{ u.name
+        }}<span
+          class="status"
+          [class.active]="u.status === 'active'"
+          [class.paused]="u.status === 'suspended'"
+          >{{ status().label }}</span
+        >
+      </h2>
+      <p>{{ u.email || u.username }}</p>
+      <div class="meta">
+        @if (department()) {
+          <span><mat-icon aria-hidden="true">account_tree</mat-icon>{{ department() }}</span>
+        }
+        <span
+          ><mat-icon aria-hidden="true">calendar_today</mat-icon
+          >{{ u.createdAt | date: 'yyyy-MM-dd' : '+0800' }} 加入</span
+        >
+      </div>
+    </div>
+    <section>
+      <h3>
+        角色
+        @if (canWrite() && canManageRoles()) {
+          <button type="button" class="text-btn" [disabled]="busy()" (click)="edited.emit('roles')">
+            管理角色
+          </button>
+        }
+      </h3>
+      <div class="chips">
+        @for (r of u.roles; track r) {
+          <span class="chip" [attr.data-tone]="roleColors().get(r)">{{ r }}</span>
+        } @empty {
+          尚未分配角色
+        }
+      </div>
+    </section>
+    <section>
+      <h3>账号与安全</h3>
+      <div class="security-row">
+        <mat-icon aria-hidden="true">person</mat-icon>
+        <div>
+          用户名<small>{{ u.username }}</small>
+        </div>
+      </div>
+      @if (canResetPassword()) {
+        <div class="security-row">
+          <mat-icon aria-hidden="true">lock_reset</mat-icon>
+          <div>登录密码<small>重置前需验证管理员身份</small></div>
+          <button
+            type="button"
+            class="text-btn"
+            [disabled]="busy()"
+            (click)="passwordReset.emit()"
+            [attr.aria-label]="'重置用户密码 ' + u.name"
+          >
+            重置密码
+          </button>
+        </div>
+      }
+      @if (isSelf()) {
+        <a class="security-row" routerLink="/security">
+          <mat-icon aria-hidden="true">phonelink_lock</mat-icon>
+          <div>账号安全<small>管理我的身份验证器和通行密钥</small></div>
+          <mat-icon aria-hidden="true">chevron_right</mat-icon>
+        </a>
+      }
+    </section>
+    <section>
+      <h3>
+        最近活动
+        @if (canReadAudit()) {
+          <a routerLink="/audit-logs">审计日志</a>
+        }
+      </h3>
+      <ol class="timeline">
+        @if (canReadAudit()) {
+          @if (activityState() === 'loading') {
+            <li role="status">正在加载审计记录</li>
+          } @else if (activityState() === 'error') {
+            <li role="status">审计记录加载失败</li>
+          } @else {
+            @for (log of logs(); track log.id) {
+              <li>
+                {{ actions[log.action] ?? log.action
+                }}<small
+                  >{{ log.createdAt | date: 'yyyy-MM-dd HH:mm' : '+0800' }} ·
+                  {{ log.actorUsername || '系统任务' }}</small
+                >
+              </li>
+            }
+          }
+        }
+        <li>
+          最近登录<small>{{
+            u.lastLogin ? (u.lastLogin | date: 'yyyy-MM-dd HH:mm' : '+0800') : '从未登录'
+          }}</small>
+        </li>
+      </ol>
+    </section>
+  </div>
+  @if (canManageStatus() || canWrite()) {
+    <footer>
+      @if (canManageStatus()) {
+        <button
+          type="button"
+          class="btn-outline"
+          (click)="statusChanged.emit()"
+          [disabled]="busy()"
+          [attr.aria-label]="(u.status === 'active' ? '停用用户 ' : '启用用户 ') + u.name"
+        >
+          <mat-icon aria-hidden="true">{{
+            u.status === 'active' ? 'pause' : 'play_arrow'
+          }}</mat-icon>{{ u.status === 'active' ? '停用账号' : '启用账号' }}
+        </button>
+      }
+      @if (canWrite()) {
+        <button
+          type="button"
+          class="btn-primary"
+          (click)="edited.emit('profile')"
+          [disabled]="busy()"
+          [attr.aria-label]="'编辑用户 ' + u.name"
+        >
+          编辑成员
+        </button>
+      }
+    </footer>
+  }
+</aside>

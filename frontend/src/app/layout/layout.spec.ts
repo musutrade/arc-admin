@@ -4,7 +4,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
-import { APP_NAVIGATION, NavigationGroup } from '../app.navigation';
+import { QuickSearch } from './quick-search';
 import { AuthService } from '../core/auth.service';
 import { APP_CONFIG } from '../core/runtime-config';
 import { ThemeService } from '../core/theme.service';
@@ -68,10 +68,11 @@ describe('LayoutComponent', () => {
           provide: APP_CONFIG,
           useValue: { appName: 'Arc Admin', appShortName: 'Arc', apiBaseUrl: '/api/v1' },
         },
-        { provide: MatDialog, useValue: { open: dialogOpen } },
         { provide: MatSnackBar, useValue: { open: snackBarOpen } },
       ],
-    }).compileComponents();
+    })
+      .overrideProvider(MatDialog, { useValue: { open: dialogOpen, openDialogs: [] } })
+      .compileComponents();
 
     router = TestBed.inject(Router);
     await router.navigateByUrl('/users?page=1');
@@ -80,88 +81,64 @@ describe('LayoutComponent', () => {
     await fixture.whenStable();
   });
 
-  it('expands active navigation groups on initial load and route transitions', async () => {
-    const userGroup = APP_NAVIGATION[0] as NavigationGroup;
-    expect(component.isGroupExpanded(userGroup.id)).toBe(true);
-    expect(component.isNavigationActive(userGroup)).toBe(true);
-
+  it('tracks active navigation and breadcrumb across child routes', async () => {
+    expect(component.section()?.label).toBe('成员');
+    expect(component.groupLabel()).toBe('组织');
     await router.navigateByUrl('/users/42');
-    await fixture.whenStable();
-    expect(component.isNavigationActive(userGroup)).toBe(true);
-
+    expect(component.section()?.id).toBe('users');
     await router.navigateByUrl('/departments');
-    await fixture.whenStable();
-    expect(component.isNavigationActive(APP_NAVIGATION[1])).toBe(true);
-    expect(component.isNavigationActive(userGroup)).toBe(false);
-  });
-
-  it('toggles theme, sidebar collapse, and navigation group expansion', () => {
-    component.toggleTheme();
-    expect(toggleThemeMock).toHaveBeenCalledTimes(1);
-
-    component.toggleSidebar();
-    expect(component.collapsed()).toBe(true);
-
-    const userGroup = APP_NAVIGATION[0] as NavigationGroup;
-    component.toggleNavigationGroup(userGroup);
-    expect(component.collapsed()).toBe(false);
-    expect(component.isGroupExpanded(userGroup.id)).toBe(true);
-
-    component.toggleNavigationGroup(userGroup);
-    expect(component.isGroupExpanded(userGroup.id)).toBe(false);
-
-    component.toggleNavigationGroup(userGroup);
-    expect(component.isGroupExpanded(userGroup.id)).toBe(true);
-  });
-
-  it('tracks current section label for topbar breadcrumb across routes', async () => {
-    expect(component.currentSectionLabel()).toBe('用户列表');
-
-    await router.navigateByUrl('/departments');
-    await fixture.whenStable();
-    expect(component.currentSectionLabel()).toBe('部门管理');
-
+    expect(component.section()?.label).toBe('部门管理');
     await router.navigateByUrl('/security');
-    await fixture.whenStable();
-    expect(component.currentSectionLabel()).toBe('账号安全');
+    expect(component.section()?.label).toBe('账号安全');
+    expect(component.moreActive()).toBe(true);
+    await router.navigateByUrl('/login');
+    expect(component.section()).toBeUndefined();
   });
 
-  it('sets aria-expanded to false on navigation groups while sidebar is collapsed', async () => {
-    const groupButton = fixture.nativeElement.querySelector(
-      '.nav-group .nav-item',
-    ) as HTMLButtonElement;
-    expect(groupButton.getAttribute('aria-expanded')).toBe('true');
-
-    component.toggleSidebar();
-    await fixture.whenStable();
-    expect(groupButton.getAttribute('aria-expanded')).toBe('false');
-
-    component.toggleSidebar();
-    await fixture.whenStable();
-    expect(groupButton.getAttribute('aria-expanded')).toBe('true');
+  it('keeps permission filtering consistent across navigation and quick search', () => {
+    const auth = TestBed.inject(AuthService);
+    vi.spyOn(auth, 'hasAllPermissions').mockImplementation(
+      (codes) => !codes.includes('user:directory:read'),
+    );
+    const filtered = TestBed.createComponent(LayoutComponent).componentInstance;
+    expect(filtered.canSearchMembers()).toBe(false);
+    expect(filtered.mobileItems()).toHaveLength(4);
+    expect(filtered.moreItems().map((link) => link.id)).toEqual(['audit-logs', 'security']);
+    dialogOpen.mockReturnValue({ afterClosed: () => of(undefined) });
+    const event = new KeyboardEvent('keydown', { cancelable: true });
+    filtered.openSearch(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(dialogOpen).toHaveBeenCalledWith(
+      QuickSearch,
+      expect.objectContaining({ data: [...filtered.navigationItems(), filtered.security] }),
+    );
   });
 
-  it('opens and closes mobile navigation with optional focus restoration', () => {
-    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
-      cb(0);
-      return 1;
+  it('opens member results with their search and selected ID, and can jump to a page', () => {
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    dialogOpen
+      .mockReturnValueOnce({
+        afterClosed: () => of({ route: '/users', member: { username: 'admin', id: '1' } }),
+      })
+      .mockReturnValueOnce({ afterClosed: () => of({ route: '/security' }) });
+    component.openSearch();
+    expect(navigate).toHaveBeenCalledWith(['/users'], {
+      queryParams: { search: 'admin', member: '1' },
     });
+    component.openSearch();
+    expect(navigate).toHaveBeenCalledWith(['/security'], { queryParams: undefined });
+  });
 
-    component.toggleMobileNavigation();
-    expect(component.sidebarOpen()).toBe(true);
+  it('does not stack quick search above an active dialog', () => {
+    const dialog = TestBed.inject(MatDialog);
+    Object.assign(dialog, { openDialogs: [{}] });
+    component.openSearch();
+    expect(dialogOpen).not.toHaveBeenCalled();
+  });
 
-    component.closeMobileNavigation();
-    expect(component.sidebarOpen()).toBe(false);
-
-    component.toggleMobileNavigation();
-    component.closeMobileNavigationOnEscape();
-    expect(component.sidebarOpen()).toBe(false);
-
-    component.toggleMobileNavigation();
-    component.toggleMobileNavigation();
-    expect(component.sidebarOpen()).toBe(false);
-
-    raf.mockRestore();
+  it('switches themes from the top bar', () => {
+    component.toggleTheme();
+    expect(toggleThemeMock).toHaveBeenCalledOnce();
   });
 
   it('focuses main content when activating the skip link', () => {

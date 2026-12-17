@@ -10,3 +10,4 @@ export { SearchInputComponent } from './search-input/search-input';
 export { StatsGridComponent } from './stats-grid/stats-grid';
 export { StatusBadgeComponent, type StatusBadgeTone } from './status-badge/status-badge';
 export { TableSkeletonComponent } from './table-skeleton/table-skeleton';
+export { SegmentedComponent, type Segment } from './segmented/segmented';

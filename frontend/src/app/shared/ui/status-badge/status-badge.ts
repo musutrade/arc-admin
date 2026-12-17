@@ -40,22 +40,18 @@ export type StatusBadgeTone =
     }
 
     .status-badge.st-danger {
-      background: var(--ui-color-error-soft);
       color: var(--ui-color-error);
     }
 
     .status-badge.st-info {
-      background: var(--ui-color-info-soft);
       color: var(--ui-color-info);
     }
 
     .status-badge.st-feature {
-      background: var(--ui-color-feature-soft);
       color: var(--ui-color-feature);
     }
 
     .status-badge.is-compact {
-      padding: 2px var(--ui-space-2);
       font-size: 12px;
       gap: 4px;
     }

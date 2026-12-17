@@ -1,50 +1,44 @@
 <div class="page">
   <!-- 页面头部 -->
-  <app-page-header title="权限目录" description="查看和管理系统权限编码及其层级关系。" />
+  <app-page-header
+    title="权限目录"
+    [count]="hasLoaded() && !error() ? totalCount() : null"
+    [description]="
+      hasLoaded() && !error()
+        ? '共 ' +
+          filteredGroups().length +
+          ' 个权限组' +
+          (isSearching() ? '，已展开匹配的权限' : '，点击分组名称可展开或收起')
+        : '查看系统权限编码及其层级关系。'
+    "
+  />
 
-  <!-- 过滤栏 -->
-  <div class="filter-bar">
-    <app-search-input
-      [value]="search()"
-      placeholder="按名称、编码或描述搜索..."
-      ariaLabel="按名称、编码或描述搜索权限"
-      (valueChange)="searchPermissions($event)"
-    />
-    <div class="filter-right">
-      <label class="filter-select-group" for="permission-type-filter">
-        <span>类型：</span>
-        <select
-          id="permission-type-filter"
-          class="filter-select"
-          aria-label="按权限类型筛选"
-          [value]="typeFilter()"
-          (change)="applyTypeFilter($any($event.target).value)"
-        >
-          <option value="all">全部权限类型</option>
-          <option value="menu">菜单</option>
-          <option value="button">按钮</option>
-          <option value="api">API</option>
-        </select>
-      </label>
+  <div class="table-card">
+    <div class="filter-bar">
+      <app-segmented
+        ariaLabel="按权限类型筛选"
+        [options]="typeOptions()"
+        [value]="typeFilter()"
+        (valueChange)="applyTypeFilter($event)"
+      />
+      <app-search-input
+        [compact]="true"
+        [value]="search()"
+        placeholder="搜索权限名称、编码或描述"
+        ariaLabel="按名称、编码或描述搜索权限"
+        (valueChange)="searchPermissions($event)"
+      />
       <button
         type="button"
         class="reset-filters"
         (click)="resetFilters()"
         [disabled]="!isFiltering()"
         aria-label="重置权限筛选条件"
+        matTooltip="重置筛选"
       >
-        <mat-icon aria-hidden="true">filter_list_off</mat-icon>
-        <span>重置筛选</span>
+        <mat-icon aria-hidden="true">restart_alt</mat-icon>
       </button>
-      <div class="filter-divider" aria-hidden="true"></div>
-      <span class="filter-count" aria-live="polite"
-        >共 <b>{{ totalCount() }}</b> 个权限</span
-      >
     </div>
-  </div>
-
-  <!-- 层级权限表格 -->
-  <div class="table-card">
     @if (error()) {
       <app-empty-state
         icon="error"
@@ -70,8 +64,8 @@
           (action)="resetFilters()"
         />
       } @else {
-        <div class="table-scroll" role="region" tabindex="0" aria-label="权限目录，可横向滚动">
-          <table class="perm-table">
+        <div class="table-scroll" role="region" tabindex="0" aria-label="权限目录">
+          <table class="data-table responsive-rows perm-table">
             <caption class="visually-hidden">
               权限目录列表
             </caption>
@@ -115,7 +109,7 @@
                           group.icon
                         }}</mat-icon>
                         <span class="group-name">{{ group.name }}</span>
-                        <span class="root-tag">根级</span>
+                        <span class="group-count">{{ group.permissions.length }}</span>
                       </button>
                     </span>
                   </td>
@@ -125,17 +119,10 @@
                   @for (p of group.permissions; track p.id) {
                     <tr class="perm-row">
                       <td class="col-name">
-                        <div class="perm-name-cell">
-                          <span class="dot" aria-hidden="true"></span>
-                          <span class="perm-name">{{ p.name }}</span>
-                        </div>
+                        <span class="perm-name">{{ p.name }}</span>
                       </td>
                       <td class="col-code">
-                        <app-code-badge
-                          [value]="p.code"
-                          variant="accent"
-                          copyLabel="复制权限编码"
-                        />
+                        <app-code-badge [value]="p.code" copyLabel="复制权限编码" />
                       </td>
                       <td class="col-type">
                         <app-status-badge

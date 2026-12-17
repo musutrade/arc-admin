@@ -5,6 +5,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
 @Component({
   selector: 'app-dialog-shell',
+  host: { '[class.sheet]': "size() === 'sheet'" },
   imports: [MatIconModule, MatTooltipModule],
   template: `
     <div
@@ -74,6 +75,13 @@ import { MatTooltipModule } from '@angular/material/tooltip';
       color: var(--ui-color-text-primary);
     }
 
+    :host(.sheet),
+    :host(.sheet) .dialog-shell {
+      width: 100%;
+      height: 100%;
+      max-height: none;
+    }
+
     .dialog-shell.compact-dialog {
       width: min(520px, calc(100vw - var(--ui-space-8)));
     }
@@ -84,7 +92,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
     .shell-header {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       justify-content: space-between;
       gap: var(--ui-space-4);
       padding: var(--ui-space-5) var(--ui-space-6);
@@ -94,7 +102,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
     .shell-heading {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       gap: var(--ui-space-3);
       min-width: 0;
     }
@@ -108,7 +116,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
       justify-content: center;
       border-radius: var(--ui-radius-lg);
       background: var(--ui-color-primary-soft);
-      color: var(--ui-color-primary);
+      color: var(--ui-color-on-primary-soft);
     }
 
     .shell-icon mat-icon {
@@ -133,7 +141,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
     .shell-titles h2 {
       margin: 0;
-      font-size: 18px;
+      font-size: 20px;
       font-weight: 600;
       line-height: 26px;
       color: var(--ui-color-text-primary);
@@ -148,8 +156,8 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
     .shell-close-btn {
       flex: 0 0 auto;
-      width: 32px;
-      height: 32px;
+      width: var(--ui-control-md);
+      height: var(--ui-control-md);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -189,7 +197,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
       flex-shrink: 0;
       padding: var(--ui-space-3) var(--ui-space-6);
       border-bottom: 1px solid var(--ui-color-border);
-      background: var(--ui-color-surface-subtle);
+      background: var(--ui-hover);
     }
 
     .shell-body {
@@ -209,7 +217,18 @@ import { MatTooltipModule } from '@angular/material/tooltip';
       gap: var(--ui-space-3);
       padding: var(--ui-space-4) var(--ui-space-6);
       border-top: 1px solid var(--ui-color-border);
-      background: var(--ui-color-surface-panel);
+      background: var(--ui-hover);
+    }
+
+    @media (max-height: 500px) {
+      .dialog-shell {
+        overflow-y: auto;
+      }
+
+      .shell-body {
+        flex: none;
+        overflow: visible;
+      }
     }
 
     @media (max-width: 640px) {
@@ -238,7 +257,7 @@ export class DialogShellComponent {
   readonly subtitle = input<string | null>(null);
   readonly icon = input<string | null>(null);
   readonly tone = input<'primary' | 'danger' | 'warning'>('primary');
-  readonly size = input<'compact' | 'editor' | 'wide'>('editor');
+  readonly size = input<'compact' | 'editor' | 'wide' | 'sheet'>('editor');
   readonly closable = input(true);
   readonly busy = input(false);
   readonly closed = output<void>();

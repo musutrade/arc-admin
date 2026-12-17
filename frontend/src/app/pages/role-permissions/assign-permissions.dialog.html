@@ -1,7 +1,7 @@
 <app-dialog-shell
   [title]="'分配权限 - ' + data.role.roleName"
   subtitle="为当前角色配置功能访问权限。"
-  icon="shield"
+  [icon]="data.role.icon"
   size="wide"
 >
   <div class="assign-toolbar" dialogToolbar>

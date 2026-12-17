@@ -29,9 +29,8 @@ test('通过真实 Angular、Axum 和 PostgreSQL 完成登录与用户创建', a
   await page.getByRole('button', { name: '进入系统' }).click();
   await expect(page.getByRole('heading', { name: '权限目录' })).toBeVisible();
 
-  await page.getByRole('button', { name: '用户管理' }).click();
-  await page.getByRole('link', { name: '用户列表' }).click();
-  await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible();
+  await page.getByRole('link', { name: '成员', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /^成员/, level: 1 })).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: '全栈测试管理员' })).toBeVisible();
 
   const rolesResponse = await page.request.get('/api/v1/roles');
@@ -40,13 +39,13 @@ test('通过真实 Angular、Axum 和 PostgreSQL 完成登录与用户创建', a
   const viewerRole = roles.find((role) => role.code === 'viewer');
   expect(viewerRole).toBeDefined();
 
-  await page.getByRole('button', { name: '新增用户' }).click();
+  await page.getByRole('button', { name: '新增成员' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('用户名').fill(username);
-  await dialog.getByLabel('密码').fill('Smoke-User-Password-2026!');
-  await dialog.getByLabel('显示名称').fill(displayName);
-  await dialog.getByLabel('邮箱').fill(`${username}@example.test`);
-  await dialog.getByLabel('角色').selectOption({ label: viewerRole!.name });
+  await dialog.getByLabel('用户名', { exact: true }).fill(username);
+  await dialog.getByLabel('密码', { exact: true }).fill('Smoke-User-Password-2026!');
+  await dialog.getByLabel('显示名称', { exact: true }).fill(displayName);
+  await dialog.getByLabel('邮箱', { exact: true }).fill(`${username}@example.test`);
+  await dialog.getByRole('checkbox', { name: viewerRole!.name }).check();
   await dialog.getByRole('button', { name: '保存用户' }).click();
 
   const stepUpDialog = page.getByRole('dialog');
@@ -60,7 +59,7 @@ test('通过真实 Angular、Axum 和 PostgreSQL 完成登录与用户创建', a
   await stepUpDialog.getByRole('button', { name: '继续' }).click();
 
   await expect(page.locator('mat-snack-bar-container')).toContainText(`已创建 ${displayName}`);
-  await page.getByPlaceholder('按用户名或邮箱搜索...').fill(username);
+  await page.getByRole('searchbox', { name: '按用户名或邮箱搜索用户' }).fill(username);
   await expect(page.getByRole('row').filter({ hasText: displayName })).toBeVisible();
   await expect(page.getByText('显示第 1-1 条，共 1 条')).toBeVisible();
 

@@ -4,6 +4,9 @@ export interface AppRuntimeConfig {
   readonly appName: string;
   readonly appShortName: string;
   readonly appSlug: string;
+  /** 登录标语支持换行，末行使用品牌渐变。 */
+  readonly loginTitle?: string;
+  readonly loginSubtitle?: string;
   readonly apiBaseUrl: string;
   readonly themeStorageKey: string;
 }
@@ -29,9 +32,10 @@ function valueOrDefault(value: string | undefined, fallback: string): string {
 export function resolveRuntimeConfig(
   source: Partial<AppRuntimeConfig> | undefined,
 ): AppRuntimeConfig {
-  const appSlug = valueOrDefault(source?.appSlug, DEFAULT_APP_CONFIG.appSlug);
-  const appName = valueOrDefault(source?.appName, DEFAULT_APP_CONFIG.appName);
-  const apiBaseUrl = valueOrDefault(source?.apiBaseUrl, DEFAULT_APP_CONFIG.apiBaseUrl).replace(
+  const config = source ?? {};
+  const appSlug = valueOrDefault(config.appSlug, DEFAULT_APP_CONFIG.appSlug);
+  const appName = valueOrDefault(config.appName, DEFAULT_APP_CONFIG.appName);
+  const apiBaseUrl = valueOrDefault(config.apiBaseUrl, DEFAULT_APP_CONFIG.apiBaseUrl).replace(
     /\/+$/,
     '',
   );
@@ -39,12 +43,14 @@ export function resolveRuntimeConfig(
   return Object.freeze({
     appName,
     appShortName: valueOrDefault(
-      source?.appShortName,
-      source?.appName?.trim() ? appName : DEFAULT_APP_CONFIG.appShortName,
+      config.appShortName,
+      config.appName?.trim() ? appName : DEFAULT_APP_CONFIG.appShortName,
     ),
     appSlug,
+    loginTitle: config.loginTitle?.trim() || undefined,
+    loginSubtitle: config.loginSubtitle?.trim() || undefined,
     apiBaseUrl,
-    themeStorageKey: valueOrDefault(source?.themeStorageKey, `${appSlug}-theme`),
+    themeStorageKey: valueOrDefault(config.themeStorageKey, `${appSlug}-theme`),
   });
 }
 

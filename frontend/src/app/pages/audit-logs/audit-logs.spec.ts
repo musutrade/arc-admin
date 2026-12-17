@@ -66,6 +66,18 @@ describe('AuditLogs', () => {
     expect(component.detailText({})).toBe('无附加信息');
   });
 
+  it('filters by an action chosen from the menu and returns to the first page', async () => {
+    component.page.set(2);
+    const element: HTMLElement = fixture.nativeElement;
+    element.querySelector<HTMLButtonElement>('.action-filter')!.click();
+    await fixture.whenStable();
+    const actions = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+    actions.find((action) => action.textContent?.includes('创建部门'))!.click();
+    await fixture.whenStable();
+    expect(getAuditLogs).toHaveBeenLastCalledWith(1, 20, '', 'department.create', undefined);
+    expect(element.querySelector('.action-filter')?.textContent).toContain('创建部门');
+  });
+
   it('copies the trace id through CodeBadgeComponent', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {

@@ -46,7 +46,7 @@ import { AlertBannerComponent } from '../alert-banner/alert-banner';
 
     .recovery-grid {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
       gap: var(--ui-space-2);
     }
 
@@ -61,6 +61,7 @@ import { AlertBannerComponent } from '../alert-banner/alert-banner';
       font-family: var(--ui-font-mono);
       font-size: 13px;
       letter-spacing: 0.04em;
+      overflow-wrap: anywhere;
     }
 
     .recovery-actions {

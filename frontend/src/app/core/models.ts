@@ -12,7 +12,7 @@ export interface User {
   status: UserStatus;
   lastLogin: string | null;
   createdAt: string;
-  avatarColor: string; // 首字母头像背景色
+  avatarColor: string; // 头像配色序号（1 到 7）
 }
 
 export type PermissionType = 'menu' | 'button' | 'api';
@@ -52,6 +52,8 @@ export interface RolePermissionRow {
   roleId: string;
   roleCode: string;
   roleName: string;
+  icon: Role['icon'];
+  color: Role['color'];
   usersAssigned: number;
   active: boolean;
   groupIds: string[];
@@ -60,6 +62,7 @@ export interface RolePermissionRow {
 export interface StatCard {
   label: string;
   value: string;
+  ratio?: number; // 占总数的比例，无法计算时不显示
   trend?: string;
   trendTone?: 'success' | 'warning' | 'danger';
   icon?: string;

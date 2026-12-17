@@ -26,6 +26,8 @@ export class RoleApiService {
       roleId: role.id,
       roleCode: role.code,
       roleName: role.name,
+      icon: role.icon,
+      color: role.color,
       usersAssigned: role.members,
       active: role.isActive,
       groupIds: role.permissionGroupIds,

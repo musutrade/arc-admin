@@ -1,203 +1,161 @@
-<a
-  class="skip-link"
-  href="#main-content"
-  [attr.inert]="sidebarOpen() ? '' : null"
-  (click)="focusMainContent($event)"
-  >跳到主要内容</a
->
-<!-- 主布局:左侧固定侧边栏 + 顶部导航栏 + 内容区 -->
-<div class="app-shell">
-  <!-- ============ 侧边栏 ============ -->
-  <aside
-    #sidebarPanel
-    id="app-sidebar"
-    class="sidebar"
-    [class.collapsed]="collapsed()"
-    [class.open]="sidebarOpen()"
-    aria-label="主导航"
-    tabindex="-1"
-  >
-    <!-- Logo -->
-    <div class="sidebar-logo">
-      <div class="brand-card">
-        <div class="brand-icon" aria-hidden="true">
-          <mat-icon fontSet="material-symbols-outlined" class="filled" aria-hidden="true"
-            >shield</mat-icon
+<a class="skip-link" href="#main-content" (click)="focusMainContent($event)">跳到主要内容</a>
+<div class="app-shell" [class.public]="!auth.currentUser()">
+  @if (auth.currentUser(); as account) {
+    <aside class="sidebar ui-glass">
+      <img
+        class="logo"
+        ngSrc="arc.svg"
+        width="38"
+        height="38"
+        [alt]="appConfig.appShortName"
+        [matTooltip]="appConfig.appName"
+        matTooltipPosition="right"
+      />
+      <nav class="desktop-links" aria-label="主导航">
+        @for (item of navigationItems(); track item.id) {
+          <a
+            class="nav-item"
+            [routerLink]="item.route"
+            routerLinkActive="active"
+            ariaCurrentWhenActive="page"
+            [attr.aria-label]="item.label"
+            [matTooltip]="item.label"
+            matTooltipPosition="right"
           >
-        </div>
-        <div class="brand-text" [class.is-hidden]="collapsed()">
-          <h2 [attr.title]="appConfig.appName">{{ appConfig.appName }}</h2>
-          <p>{{ appConfig.appShortName }}</p>
-        </div>
-      </div>
-    </div>
-
-    <!-- 导航 -->
-    <nav class="sidebar-nav custom-scrollbar">
-      @for (item of navigationItems; track item.id) {
-        @if (canAccess(item)) {
-          @if (item.kind === 'group') {
-            <div class="nav-group">
-              <button
-                type="button"
-                class="nav-item"
-                [class.justify-center]="collapsed()"
-                [class.active]="isNavigationActive(item)"
-                [attr.aria-expanded]="!collapsed() && isGroupExpanded(item.id)"
-                [attr.aria-controls]="'nav-group-' + item.id"
-                [attr.aria-label]="collapsed() ? item.label : null"
-                [matTooltip]="collapsed() ? item.label : ''"
-                matTooltipPosition="right"
-                (click)="toggleNavigationGroup(item)"
-              >
-                <mat-icon fontSet="material-symbols-outlined" aria-hidden="true">{{
-                  item.icon
-                }}</mat-icon>
-                <span class="nav-label" [class.is-hidden]="collapsed()">{{ item.label }}</span>
-                <mat-icon
-                  class="nav-caret"
-                  aria-hidden="true"
-                  [class.is-hidden]="collapsed()"
-                  [class.rotated]="isGroupExpanded(item.id)"
-                  >expand_more</mat-icon
-                >
-              </button>
-              <div
-                class="nav-sub"
-                [id]="'nav-group-' + item.id"
-                [class.is-hidden]="collapsed() || !isGroupExpanded(item.id)"
-              >
-                @for (child of item.children; track child.id) {
-                  @if (canAccess(child)) {
-                    <a
-                      [routerLink]="child.route"
-                      routerLinkActive="sub-active"
-                      ariaCurrentWhenActive="page"
-                      class="nav-sub-item"
-                      (click)="closeMobileNavigation()"
-                    >
-                      <span>{{ child.label }}</span>
-                    </a>
-                  }
-                }
-              </div>
-            </div>
-          } @else {
-            <a
-              [routerLink]="item.route"
-              routerLinkActive="nav-active"
-              ariaCurrentWhenActive="page"
-              class="nav-item"
-              [class.justify-center]="collapsed()"
-              [attr.aria-label]="collapsed() ? item.label : null"
-              [matTooltip]="collapsed() ? item.label : ''"
-              matTooltipPosition="right"
-              (click)="closeMobileNavigation()"
-            >
-              <mat-icon fontSet="material-symbols-outlined" aria-hidden="true">{{
-                item.icon
-              }}</mat-icon>
-              <span class="nav-label" [class.is-hidden]="collapsed()">{{ item.label }}</span>
-            </a>
-          }
+            <mat-icon aria-hidden="true">{{ item.icon }}</mat-icon>
+          </a>
         }
-      }
-    </nav>
-
-    <!-- 折叠按钮 -->
-    <button
-      type="button"
-      class="sidebar-toggle"
-      (click)="$event.stopPropagation(); toggleSidebar()"
-      [attr.aria-label]="collapsed() ? '展开侧边栏' : '收起侧边栏'"
-      [matTooltip]="collapsed() ? '展开侧边栏' : '收起侧边栏'"
-      matTooltipPosition="right"
-    >
-      <mat-icon aria-hidden="true">{{ collapsed() ? 'chevron_right' : 'chevron_left' }}</mat-icon>
-    </button>
-  </aside>
-  @if (sidebarOpen()) {
-    <button
-      type="button"
-      class="sidebar-backdrop"
-      aria-label="关闭菜单"
-      (click)="closeMobileNavigation(true)"
-    ></button>
-  }
-
-  <!-- ============ 顶栏 ============ -->
-  <header class="topbar" [attr.inert]="sidebarOpen() ? '' : null">
-    <div class="topbar-left">
-      <button
-        #mobileMenuButton
-        type="button"
-        class="icon-btn mobile-menu-btn"
-        (click)="toggleMobileNavigation()"
-        [attr.aria-expanded]="sidebarOpen()"
-        aria-controls="app-sidebar"
-        [attr.aria-label]="sidebarOpen() ? '关闭菜单' : '打开菜单'"
-        [matTooltip]="sidebarOpen() ? '关闭菜单' : '打开菜单'"
+      </nav>
+      <a
+        class="nav-item security"
+        [routerLink]="security.route"
+        routerLinkActive="active"
+        ariaCurrentWhenActive="page"
+        aria-label="账号安全"
+        matTooltip="账号安全"
+        matTooltipPosition="right"
       >
-        <mat-icon aria-hidden="true">menu</mat-icon>
-      </button>
-      <div class="topbar-brand">
-        <span class="topbar-title" [attr.title]="appConfig.appName">{{ appConfig.appName }}</span>
-        @if (currentSectionLabel()) {
-          <span class="topbar-sep hide-sm" aria-hidden="true">/</span>
-          <span class="topbar-section hide-sm">{{ currentSectionLabel() }}</span>
-        }
-      </div>
-    </div>
-
-    <div class="topbar-right">
-      <button
-        type="button"
-        class="icon-btn"
-        (click)="toggleTheme()"
-        [attr.aria-label]="isDark() ? '切换到亮色模式' : '切换到暗色模式'"
-        [matTooltip]="isDark() ? '切换到亮色模式' : '切换到暗色模式'"
-      >
-        <mat-icon aria-hidden="true">{{ isDark() ? 'light_mode' : 'dark_mode' }}</mat-icon>
-      </button>
-      <div class="topbar-divider" aria-hidden="true"></div>
+        <mat-icon aria-hidden="true">{{ security.icon }}</mat-icon>
+      </a>
       <button
         type="button"
         [matMenuTriggerFor]="userMenu"
         class="user-chip"
         aria-label="账户菜单"
-        matTooltip="账户与安全设置"
+        matTooltip="账户菜单"
+        matTooltipPosition="right"
       >
-        <span class="avatar" aria-hidden="true">{{
-          auth.currentUser()?.displayName?.charAt(0) ?? 'A'
-        }}</span>
-        <span class="user-meta hide-sm">
-          <span class="user-name">{{ auth.currentUser()?.displayName ?? '账户' }}</span>
-          <span class="user-role">{{ auth.currentUser()?.roles?.[0] ?? '用户' }}</span>
-        </span>
-        <mat-icon class="user-caret hide-sm" aria-hidden="true">expand_more</mat-icon>
+        {{ account.displayName.charAt(0) }}
       </button>
-      <mat-menu #userMenu="matMenu" xPosition="before" class="user-menu">
-        <button type="button" mat-menu-item [routerLink]="['/security']">
-          <mat-icon aria-hidden="true">security</mat-icon><span>账号安全</span>
-        </button>
-        <button type="button" mat-menu-item (click)="openChangePassword()">
-          <mat-icon aria-hidden="true">password</mat-icon><span>修改密码</span>
-        </button>
-        <button type="button" mat-menu-item (click)="logout()">
-          <mat-icon aria-hidden="true">logout</mat-icon><span>退出登录</span>
-        </button>
-      </mat-menu>
-    </div>
-  </header>
+    </aside>
 
-  <!-- ============ 内容区 ============ -->
-  <main
-    #mainContent
-    id="main-content"
-    class="content"
-    tabindex="-1"
-    [attr.inert]="sidebarOpen() ? '' : null"
-  >
+    <header class="topbar">
+      <div class="org ui-glass">
+        <span class="topbar-title">{{ appConfig.appName }}</span>
+      </div>
+      @if (groupLabel()) {
+        <span class="group">/　{{ groupLabel() }}</span>
+      }
+      @if (section(); as item) {
+        <span class="slash">/</span><span class="current">{{ item.label }}</span>
+      }
+      <div class="actions">
+        <button
+          type="button"
+          class="circle ui-glass mobile-search"
+          (click)="openSearch()"
+          aria-label="快速跳转"
+          matTooltip="快速跳转"
+        >
+          <mat-icon aria-hidden="true">search</mat-icon>
+        </button>
+        <button
+          type="button"
+          class="circle ui-glass"
+          (click)="toggleTheme()"
+          [attr.aria-label]="isDark() ? '切换到亮色模式' : '切换到暗色模式'"
+          [matTooltip]="isDark() ? '切换到亮色模式' : '切换到暗色模式'"
+        >
+          <mat-icon aria-hidden="true">{{ isDark() ? 'light_mode' : 'dark_mode' }}</mat-icon>
+        </button>
+        <button
+          type="button"
+          [matMenuTriggerFor]="userMenu"
+          class="user-chip mobile-user"
+          aria-label="账户菜单"
+          matTooltip="账户菜单"
+        >
+          {{ account.displayName.charAt(0) }}
+        </button>
+      </div>
+    </header>
+
+    <mat-menu #userMenu="matMenu" xPosition="before" class="user-menu">
+      <div class="user-info">
+        {{ account.displayName }}<small>{{ account.username }}</small>
+      </div>
+      <button type="button" mat-menu-item routerLink="/security">
+        <mat-icon aria-hidden="true">security</mat-icon>账号安全
+      </button>
+      <button type="button" mat-menu-item (click)="openChangePassword()">
+        <mat-icon aria-hidden="true">password</mat-icon>修改密码
+      </button>
+      <button type="button" mat-menu-item (click)="logout()">
+        <mat-icon aria-hidden="true">logout</mat-icon>退出登录
+      </button>
+    </mat-menu>
+    <nav class="bottom-nav ui-glass" aria-label="主导航">
+      @for (item of mobileItems(); track item.id) {
+        <a
+          class="nav-item"
+          [routerLink]="item.route"
+          routerLinkActive="active"
+          ariaCurrentWhenActive="page"
+          [attr.aria-label]="item.label"
+        >
+          <mat-icon aria-hidden="true">{{ item.icon }}</mat-icon>
+          <span>{{ item.label.replace('管理', '').replace('目录', '') }}</span>
+        </a>
+      }
+      <button
+        type="button"
+        class="nav-item mobile-menu-btn"
+        [matMenuTriggerFor]="moreMenu"
+        [class.active]="moreActive()"
+      >
+        <mat-icon aria-hidden="true">more_horiz</mat-icon>更多
+      </button>
+    </nav>
+    <mat-menu #moreMenu="matMenu" yPosition="above">
+      @for (item of moreItems(); track item.id) {
+        <a
+          mat-menu-item
+          [routerLink]="item.route"
+          routerLinkActive="active"
+          ariaCurrentWhenActive="page"
+        >
+          <mat-icon aria-hidden="true">{{ item.icon }}</mat-icon>{{ item.label }}
+        </a>
+      }
+    </mat-menu>
+  }
+
+  <main #mainContent id="main-content" class="content custom-scrollbar" tabindex="-1">
     <router-outlet />
   </main>
+
+  @if (auth.currentUser()) {
+    <button
+      type="button"
+      class="command ui-glass"
+      aria-label="快速跳转"
+      aria-keyshortcuts="Control+k Meta+k"
+      (click)="openSearch()"
+    >
+      <mat-icon class="spark" aria-hidden="true">auto_awesome</mat-icon>
+      <span>{{ canSearchMembers() ? '搜索成员或跳转到页面' : '搜索并跳转到页面' }}</span>
+      <kbd>{{ shortcut }}</kbd>
+      <span class="go"><mat-icon aria-hidden="true">arrow_forward</mat-icon></span>
+    </button>
+  }
 </div>
