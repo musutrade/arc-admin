@@ -542,8 +542,19 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
     serverUser: User,
     resetOnMatch: boolean,
   ): void {
+    this.syncLocalUserBaseline(userId, serverUser);
     if (snapshot !== undefined) {
       this.acceptedMutation = { userId, snapshot, serverUser, resetOnMatch };
+    }
+  }
+
+  private syncLocalUserBaseline(userId: string, serverUser: User): void {
+    if (serverUser.id !== userId) {
+      return;
+    }
+    this.users.update((items) => items.map((item) => (item.id === userId ? serverUser : item)));
+    if (this.detachedMember()?.id === userId) {
+      this.detachedMember.set(serverUser);
     }
   }
 

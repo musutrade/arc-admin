@@ -2059,4 +2059,114 @@ describe('UsersPage', () => {
     expect(dialogOpen).toHaveBeenCalledTimes(3);
     expect(page.memberId()).toBe(activeTarget.id);
   });
+
+  it('syncs committed server baseline immediately on write so reverting to old name after failed GET stays dirty across close and pause (R6-1)', async () => {
+    grantedPermissions.set(
+      new Set(['dashboard:analytics:read', 'user:write', 'user:admin:deactivate']),
+    );
+    const activeTarget: User = { ...USERS[2], name: 'Old Only Name', status: 'active' };
+    getUsers.mockResolvedValueOnce({
+      items: [activeTarget],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    page.searchUsers('Old Only');
+    await fixture.whenStable();
+    expect(page.statusFilter()).toBe('all');
+
+    const trigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+
+    // 1. Save 'Old Only Name' -> 'New Only Name' succeeds, but first GET fails
+    const nameInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    const saveBtn = fixture.nativeElement.querySelector(
+      'app-member-panel .btn-primary',
+    ) as HTMLButtonElement;
+    nameInput.value = 'New Only Name';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    const renamedTarget: User = { ...activeTarget, name: 'New Only Name' };
+    updateUser.mockResolvedValueOnce(renamedTarget);
+    getUsers.mockRejectedValueOnce(new Error('first GET failed'));
+    saveBtn.click();
+    await vi.waitFor(() => expect(page.busy()).toBe(false));
+    await fixture.whenStable();
+    expect(page.error()).toBeTruthy();
+
+    // 2. Without clicking retry, user reverts input back to 'Old Only Name'
+    nameInput.value = 'Old Only Name';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    const panel = fixture.debugElement.query(By.directive(MemberPanel))
+      .componentInstance as MemberPanel;
+    expect(page.member()?.name).toBe('New Only Name');
+    expect(panel.hasUnsavedChanges()).toBe(true);
+    expect(saveBtn.disabled).toBe(false);
+
+    // 3. Cancel close retains reverted draft 'Old Only Name'
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const dialogOpen = vi
+      .spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(false) } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(false) } as never);
+    await panel.requestClose();
+    expect(page.memberId()).toBe(activeTarget.id);
+    expect(nameInput.value).toBe('Old Only Name');
+
+    // 4. Pause directly under status=all -> refresh returns [] -> input 'Old Only Name' stays mounted with suspended baseline
+    const suspendedTarget: User = { ...renamedTarget, status: 'suspended' };
+    updateUser.mockResolvedValueOnce(suspendedTarget);
+    getUsers.mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    await page.onToggleStatus(page.member()!);
+    await fixture.whenStable();
+
+    expect(page.memberId()).toBe(activeTarget.id);
+    expect(page.member()?.name).toBe('New Only Name');
+    expect(page.member()?.status).toBe('suspended');
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('Old Only Name');
+    expect(panel.hasUnsavedChanges()).toBe(true);
+    expect(saveBtn.disabled).toBe(false);
+
+    // Cancel close still protects 'Old Only Name'
+    await panel.requestClose();
+    expect(dialogOpen).toHaveBeenCalledTimes(4);
+    expect(page.memberId()).toBe(activeTarget.id);
+
+    // Saving again sends 'Old Only Name' back to server
+    updateUser.mockClear();
+    updateUser.mockResolvedValueOnce({ ...suspendedTarget, name: 'Old Only Name' });
+    getUsers.mockResolvedValueOnce({
+      items: [{ ...suspendedTarget, name: 'Old Only Name' }],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    saveBtn.click();
+    await vi.waitFor(() => expect(updateUser).toHaveBeenCalledTimes(1));
+    expect(updateUser).toHaveBeenCalledWith(
+      activeTarget.id,
+      { displayName: 'Old Only Name', email: activeTarget.email },
+      undefined,
+    );
+  });
 });
