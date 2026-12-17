@@ -12,7 +12,7 @@
 - 每份备份保存 SHA-256、开始/结束时间、PostgreSQL 版本、数据库名和最后归档 WAL；
 - 备份账号只授予所需读取与复制权限，凭据通过密钥系统注入，不写入脚本或仓库。
 
-生产 Compose 已启用数据校验和、`archive_mode`、5 分钟 `archive_timeout`，并把 WAL 暂存到 `postgres-wal-archive` 卷。运维任务必须把新 WAL 原子上传到远端，确认远端校验成功后再按保留策略清理本地归档。
+生产 Compose 基于 `postgres:19.0-trixie`，已启用数据校验和、`archive_mode`、5 分钟 `archive_timeout`，数据卷挂载至 PostgreSQL 18+/19 规范目录 `/var/lib/postgresql`（实际 `PGDATA` 为 `/var/lib/postgresql/19/docker`），并把 WAL 暂存到独立卷 `postgres-wal-archive`（`/var/lib/postgresql-wal-archive`）。运维任务必须把新 WAL 原子上传到远端，确认远端校验成功后再按保留策略清理本地归档。
 
 ## 恢复流程
 

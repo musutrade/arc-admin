@@ -6,7 +6,7 @@ set -euo pipefail
 
 CONTAINER_NAME="${ARC_ADMIN_TEST_PG_CONTAINER:-arc-admin-test-pg}"
 HOST_PORT="${ARC_ADMIN_TEST_PG_PORT:-5433}"
-POSTGRES_IMAGE="${ARC_ADMIN_TEST_PG_IMAGE:-postgres:16-alpine}"
+POSTGRES_IMAGE="${ARC_ADMIN_TEST_PG_IMAGE:-postgres:19.0-alpine}"
 PG_USER="arc_admin_test"
 PG_PASSWORD="arc_admin_test"
 PG_DB="arc_admin_test"
@@ -58,7 +58,7 @@ case "${cmd}" in
       "${runtime}" run -d \
         --name "${CONTAINER_NAME}" \
         -p "127.0.0.1:${HOST_PORT}:5432" \
-        --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=512m \
+        --tmpfs /var/lib/postgresql:rw,noexec,nosuid,size=512m \
         -e "POSTGRES_USER=${PG_USER}" \
         -e "POSTGRES_PASSWORD=${PG_PASSWORD}" \
         -e "POSTGRES_DB=${PG_DB}" \

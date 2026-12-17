@@ -1,12 +1,12 @@
 # 项目状态与交接
 
-更新日期：2026-12-16。长期约定以根目录 `AGENTS.md`、[开发指南](development.md)、[架构说明](architecture.md)、[UI 与 CSS 规范](ui-design-system.md) 和生成的 [OpenAPI 契约](openapi.json) 为准。
+更新日期：2026-12-17。长期约定以根目录 `AGENTS.md`、[开发指南](development.md)、[架构说明](architecture.md)、[UI 与 CSS 规范](ui-design-system.md) 和生成的 [OpenAPI 契约](openapi.json) 为准。
 
 ## 当前基线
 
 | 领域     | 当前状态                                                                                               |
 | -------- | ------------------------------------------------------------------------------------------------------ |
-| 版本     | 框架 `v2.3.0`（含后续未发版演进）；Node.js `24.18.0`；Rust `stable`；Angular `22.3` / Material `22.1`；PostgreSQL `17.10`（兼容 `16+`） |
+| 版本     | 框架 `v2.3.0`（含后续未发版演进）；Node.js `24.18.0`；Rust `stable`；Angular `22.3` / Material `22.1`；PostgreSQL `19.0` |
 | 工作流   | `harness-gate`（GateHouse）统一范围检测、Secret Scan、架构审计、格式、lint、编译、测试、`CRAP <= 10` 门禁与报告 |
 | 后端分层 | Handler → Service → Repository → PostgreSQL；SQL 写入位置和反向依赖由 auditor 阻断                     |
 | 认证     | HttpOnly Cookie 服务端会话、CSRF、三维登录限流、会话上限、即时撤销和安全审计                           |
@@ -40,7 +40,7 @@ cd frontend
 VISUAL_REVIEW=1 npm run e2e -- --project=chromium --project=mobile-chromium
 ```
 
-后端集成测试默认启动并销毁一次性 `postgres:16-alpine` 容器；也可显式导出指向隔离测试库的 `TEST_DATABASE_URL`。测试库不得与开发库或生产库相同。
+后端集成测试与全栈冒烟通过 `./scripts/test-db.sh up` 启动本地 `postgres:19.0-alpine`（tmpfs）常驻容器提供 `TEST_DATABASE_URL`，测试按次自动创建并销毁临时逻辑库；也可显式导出指向其他隔离测试库的 `TEST_DATABASE_URL`。测试库不得与开发库或生产库相同。
 
 ## 生产环境仍需完成
 

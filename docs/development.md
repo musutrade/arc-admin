@@ -94,7 +94,7 @@ npm audit --omit=dev --audit-level=high
 - 启用 secret scanning、push protection 和 Dependabot alerts。公共仓库会额外运行 `Dependency review`；私有仓库是否可用取决于 GitHub 计划。
 - 禁止 force push 和直接删除受保护分支。
 
-CI 使用与本地相同的 `harness-gate`（固定版本 `v0.14.1` 预编译签名二进制）命令，按组件拆分为 `Quality gate`（纯配置/脚本检查，无需 Rust）、`Backend verification`、`Frontend verification`（纯前端，不依赖 Rust 与数据库）和 `Fullstack verification`（OpenAPI 契约与真实全栈冒烟）。后端与全栈 job 直接复用 `ubuntu-24.04` Runner 预装的本地 PostgreSQL，不再在测试阶段拉取数据库镜像；`Fullstack verification` 会在干净 checkout 中执行 `harness-gate doctor --strict --json`，任何 warning 都会阻断该 job。
+CI 使用与本地相同的 `harness-gate`（固定版本 `v0.14.1` 预编译签名二进制）命令，按组件拆分为 `Quality gate`（纯配置/脚本检查，无需 Rust）、`Backend verification`、`Frontend verification`（纯前端，不依赖 Rust 与数据库）和 `Fullstack verification`（OpenAPI 契约与真实全栈冒烟）。后端与全栈 job 通过 `.github/actions/setup-test-postgres` 调用 `scripts/test-db.sh` 启动 `postgres:19.0-alpine`（tmpfs）隔离测试库，确保 CI、本地与生产大版本完全一致；`Fullstack verification` 会在干净 checkout 中执行 `harness-gate doctor --strict --json`，任何 warning 都会阻断该 job。
 
 ## 框架升级
 

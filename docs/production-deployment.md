@@ -2,7 +2,7 @@
 
 ## 组成
 
-根目录的 `compose.production.yaml` 提供 PostgreSQL、一次性迁移、Axum API 和 Angular/Nginx 四个服务。后端与前端均使用多阶段镜像并以非 root 用户运行；只有 Nginx 暴露 80/443，数据库和 API 不映射宿主机端口。
+根目录的 `compose.production.yaml` 提供 PostgreSQL 19.0（`postgres:19.0-trixie`）、一次性迁移、Axum API 和 Angular/Nginx 四个服务。数据库数据卷按 PostgreSQL 18+/19 官方镜像布局挂载到 `/var/lib/postgresql`（实际 `PGDATA` 为 `/var/lib/postgresql/19/docker`），WAL 归档挂载到独立的 `/var/lib/postgresql-wal-archive`；后端与前端均使用多阶段镜像并以非 root 用户运行；只有 Nginx 暴露 80/443，数据库和 API 不映射宿主机端口。
 
 Nginx 负责 TLS 终止、HTTP 到 HTTPS 跳转、SPA 静态资源、`/api/` 反向代理和安全响应头。后端只信任 Compose 固定的 `172.30.0.0/24` 代理网段，来源 IP 仍由服务端按受信代理链解析。
 
