@@ -1,5 +1,7 @@
 /** 数据模型定义 —— RBAC Control Center */
 
+import { UserMfaMethod } from '../generated/api/models/user-mfa-method';
+
 export type UserStatus = 'active' | 'inactive' | 'suspended';
 
 export interface User {
@@ -9,6 +11,8 @@ export interface User {
   email: string;
   departmentId: number | null;
   roles: string[];
+  mfaEnabled: boolean;
+  mfaMethods: readonly UserMfaMethod[];
   status: UserStatus;
   lastLogin: string | null;
   createdAt: string;

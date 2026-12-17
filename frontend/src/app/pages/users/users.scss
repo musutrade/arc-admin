@@ -71,6 +71,10 @@
     position: relative;
   }
 
+  tbody tr.member-row {
+    cursor: pointer;
+  }
+
   tbody td {
     overflow-wrap: anywhere;
     color: var(--ui-color-text-secondary);
@@ -128,23 +132,16 @@
   display: grid;
   place-items: center;
   border: 0;
+  border-radius: var(--ui-radius-pill);
   height: var(--ui-control-sm);
   width: var(--ui-control-sm);
   color: var(--ui-text-3);
   background: transparent;
   cursor: pointer;
 
-  &::after {
-    position: absolute;
-    inset: 0;
-    content: '';
-    border-radius: var(--ui-radius-md);
-    z-index: 1;
-  }
-
-  &:focus-visible::after {
+  &:focus-visible {
     outline: 2px solid var(--ui-brand-500);
-    outline-offset: -2px;
+    outline-offset: 1px;
   }
 
   mat-icon {

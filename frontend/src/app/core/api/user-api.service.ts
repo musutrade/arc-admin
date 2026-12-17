@@ -92,6 +92,8 @@ function mapUser(user: UserResponse): User {
     email: user.email ?? '',
     departmentId: user.departmentId,
     roles: user.roles,
+    mfaEnabled: user.mfaEnabled,
+    mfaMethods: user.mfaMethods,
     status: user.status,
     lastLogin: user.lastLoginAt,
     createdAt: user.createdAt,

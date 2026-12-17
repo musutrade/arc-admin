@@ -57,4 +57,21 @@ describe('AuditLogApiService', () => {
       nextCursor: null,
     });
   });
+
+  it('passes targetType and targetId when filtering by audit target', async () => {
+    const result = service.getAuditLogs(1, 3, '', '', undefined, {
+      targetType: ' user ',
+      targetId: 42,
+    });
+    const request = http.expectOne(
+      (candidate) =>
+        candidate.url === '/api/v1/audit-logs' &&
+        candidate.params.get('page') === '1' &&
+        candidate.params.get('pageSize') === '3' &&
+        candidate.params.get('targetType') === 'user' &&
+        candidate.params.get('targetId') === '42',
+    );
+    request.flush({ items: [], total: 0, page: 1, pageSize: 3 });
+    await expect(result).resolves.toEqual({ items: [], total: 0, page: 1, pageSize: 3 });
+  });
 });

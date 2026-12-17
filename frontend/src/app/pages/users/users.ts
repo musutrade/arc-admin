@@ -32,7 +32,7 @@ import { DEPARTMENT_PERMISSIONS } from '../../features/departments/departments.p
 import { Department } from '../../features/departments/models/department.model';
 import { CreateUserRequest } from '../../generated/api/models/create-user-request';
 import { UpdateUserRequest } from '../../generated/api/models/update-user-request';
-import { MemberPanel } from './member-panel';
+import { MemberPanel, MemberPanelSavePayload } from './member-panel';
 import { SegmentedComponent } from '../../shared/ui/segmented/segmented';
 import { PasswordDialog } from './password.dialog';
 import { RoleSelectionDialog } from './role-selection.dialog';
@@ -145,6 +145,8 @@ export class UsersPage implements OnInit {
     this.error() ? undefined : this.users().find((user) => user.id === this.memberId()),
   );
   readonly departments = signal<ReadonlyMap<number, string>>(new Map());
+  readonly departmentList = signal<readonly Department[]>([]);
+  readonly grantableRoles = signal<readonly Role[]>([]);
   readonly roleColors = signal<ReadonlyMap<string, Role['color']>>(new Map());
   readonly canSelect = computed(() => this.canDeactivate() || this.canManageRoles());
   readonly statusOptions = computed(() => {
@@ -255,14 +257,26 @@ export class UsersPage implements OnInit {
     if (this.canManageDepartment()) {
       void this.departmentApi
         .list()
-        .then((rows) => this.departments.set(new Map(rows.map((row) => [row.id, row.name]))))
-        .catch(() => this.departments.set(new Map()));
+        .then((rows) => {
+          this.departmentList.set(rows);
+          this.departments.set(new Map(rows.map((row) => [row.id, row.name])));
+        })
+        .catch(() => {
+          this.departmentList.set([]);
+          this.departments.set(new Map());
+        });
     }
-    if (this.auth.hasPermission('role:directory:read')) {
+    if (this.auth.hasPermission('role:directory:read') || this.canManageRoles()) {
       void this.roleApi
         .getRoles()
-        .then((roles) => this.roleColors.set(new Map(roles.map((role) => [role.name, role.color]))))
-        .catch(() => this.roleColors.set(new Map()));
+        .then((roles) => {
+          this.roleColors.set(new Map(roles.map((role) => [role.name, role.color])));
+          this.grantableRoles.set(this.filterGrantableRoles(roles));
+        })
+        .catch(() => {
+          this.roleColors.set(new Map());
+          this.grantableRoles.set([]);
+        });
     }
   }
 
@@ -305,7 +319,21 @@ export class UsersPage implements OnInit {
     });
   }
 
-  showMember(user: User, trigger: HTMLButtonElement): void {
+  onRowClick(user: User, event: MouseEvent, trigger: HTMLButtonElement): void {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a, input, mat-checkbox, label')) {
+      return;
+    }
+    void this.showMember(user, trigger);
+  }
+
+  async showMember(user: User, trigger: HTMLButtonElement): Promise<void> {
+    if (this.memberId() === user.id) {
+      return;
+    }
+    if (this.panel()?.hasUnsavedChanges() && !(await this.panel()?.confirmDiscardIfDirty())) {
+      return;
+    }
     this.lastTrigger = trigger;
     this.rememberPanel(true);
     this.memberId.set(user.id);
@@ -470,11 +498,28 @@ export class UsersPage implements OnInit {
   }
 
   async onCreate(): Promise<void> {
-    await this.openEditor();
+    await this.openCreateEditor();
   }
 
-  async onEdit(user: User, section: 'roles' | 'profile' = 'profile'): Promise<void> {
-    await this.openEditor(user, section);
+  async onSaveMember(user: User, payload: MemberPanelSavePayload): Promise<void> {
+    const context: UserEditorContext = {
+      roles: [...this.grantableRoles()],
+      departments: [...this.departmentList()],
+      canManageRoles: this.canManageRoles() && !this.isCurrentUser(user),
+      canManageStatus: false,
+      canResetPassword: false,
+      canManageDepartment: this.canManageDepartment() && !this.isCurrentUser(user),
+    };
+    const result: UserEditorResult = {
+      username: user.username,
+      password: '',
+      displayName: payload.displayName,
+      email: payload.email,
+      status: user.status,
+      roleIds: payload.roleIds,
+      departmentId: payload.departmentId,
+    };
+    await this.saveEditedUser(user, result, context);
   }
 
   async onResetPassword(user: User): Promise<void> {
@@ -500,13 +545,13 @@ export class UsersPage implements OnInit {
 
   async onToggleStatus(user: User): Promise<void> {
     const activating = user.status !== 'active';
-    const action = activating ? '启用' : '停用';
+    const action = activating ? '启用' : '暂停';
     const confirmed = await this.confirm(
-      `${action}用户`,
+      `${action}账号`,
       activating
         ? `确定重新启用 ${user.name} 吗？启用后该账号可以正常登录。`
-        : `确定停用 ${user.name} 吗？停用后该账号将无法登录。`,
-      `${action}用户`,
+        : `确定暂停 ${user.name} 吗？暂停后该账号将无法登录。`,
+      `${action}账号`,
       !activating,
     );
     if (!confirmed) {
@@ -515,7 +560,7 @@ export class UsersPage implements OnInit {
     const stepUpToken = await this.stepUp(
       'users.sensitive',
       '敏感操作需要再认证',
-      `${action}用户前，请验证当前管理员身份。`,
+      `${action}账号前，请验证当前管理员身份。`,
     );
     if (!stepUpToken) {
       return;
@@ -524,7 +569,7 @@ export class UsersPage implements OnInit {
       () =>
         this.userApi.updateUser(
           user.id,
-          { status: activating ? 'active' : 'inactive' },
+          { status: activating ? 'active' : 'suspended' },
           stepUpToken,
         ),
       `已${action} ${user.name}`,
@@ -629,7 +674,7 @@ export class UsersPage implements OnInit {
     }
   }
 
-  private async openEditor(user?: User, section?: 'roles' | 'profile'): Promise<void> {
+  private async openCreateEditor(): Promise<void> {
     const context = await this.fetchEditorContext();
     if (!context) {
       return;
@@ -637,30 +682,14 @@ export class UsersPage implements OnInit {
     const result: UserEditorResult | undefined = await firstValueFrom(
       this.dialog
         .open(UserEditorDialog, {
-          ...(user
-            ? {
-                autoFocus:
-                  section === 'roles'
-                    ? 'app-role-picker input[type="search"]'
-                    : '#user-display-name',
-                restoreFocus: 'app-member-panel .sheet',
-                position: { right: 'var(--member-inset, 12px)' },
-                width: 'var(--member-width, 384px)',
-                height: 'calc(100dvh - 2 * var(--member-inset, 12px))',
-                maxWidth: '100vw',
-                maxHeight: '100dvh',
-                panelClass: 'member-editor-panel',
-              }
-            : {}),
           closePredicate: (result, _config, component) =>
             !(component instanceof UserEditorDialog) || component.canDismiss(result),
           data: {
-            user,
             roles: context.roles,
             departments: context.departments,
             defaultDepartmentId: this.currentDepartmentId(),
             canManageRoles: context.canManageRoles,
-            canManageStatus: context.canManageStatus && !(user && this.isCurrentUser(user)),
+            canManageStatus: context.canManageStatus,
             canResetPassword: context.canResetPassword,
             canManageDepartment: context.canManageDepartment,
           },
@@ -670,11 +699,7 @@ export class UsersPage implements OnInit {
     if (!result) {
       return;
     }
-    if (user) {
-      await this.saveEditedUser(user, result, context);
-    } else {
-      await this.saveCreatedUser(result, context);
-    }
+    await this.saveCreatedUser(result, context);
   }
 
   private async fetchEditorContext(): Promise<UserEditorContext | null> {

@@ -24,6 +24,8 @@ const USERS: User[] = Array.from({ length: 12 }, (_, index) => ({
   email: index === 0 ? 'sarah@example.com' : `user${index + 1}@example.com`,
   departmentId: 1,
   roles: [index === 0 ? 'Auditor' : index % 2 === 0 ? 'Viewer' : 'Editor'],
+  mfaEnabled: index === 0 || index === 2,
+  mfaMethods: index === 0 ? ['totp', 'passkey'] : index === 2 ? ['totp'] : [],
   status: index === 1 ? 'suspended' : index % 3 === 0 ? 'inactive' : 'active',
   lastLogin: '2026-08-01T00:00:00Z',
   createdAt: '2026-01-01T00:00:00Z',
@@ -108,36 +110,53 @@ const userApiStub: Partial<UserApiService> = {
   batchAssignUserRoles,
 };
 const getRoles = vi.fn(async () => ROLES);
-const getAuditLogs = vi.fn(async () => ({
-  items: [
-    {
-      id: 4,
-      targetType: 'user',
-      targetId: 1,
-      action: 'user.login',
-      actorUsername: 'sarah',
-      createdAt: '2026-08-02T04:00:00Z',
-    },
-    {
-      id: 3,
-      targetType: 'role',
-      targetId: 1,
-      action: 'role.create',
-      actorUsername: 'other-user',
-      createdAt: '2026-08-01T04:00:00Z',
-    },
-    {
-      id: 2,
-      targetType: 'user',
-      targetId: 2,
-      action: 'user.login',
-      actorUsername: 'other-user',
-      createdAt: '2026-08-01T04:00:00Z',
-    },
-  ],
-}));
+const AUDIT_ITEMS = [
+  {
+    id: 4,
+    targetType: 'user',
+    targetId: 1,
+    action: 'user.login',
+    actorUsername: 'sarah',
+    createdAt: '2026-08-02T04:00:00Z',
+  },
+  {
+    id: 3,
+    targetType: 'role',
+    targetId: 1,
+    action: 'role.create',
+    actorUsername: 'other-user',
+    createdAt: '2026-08-01T04:00:00Z',
+  },
+  {
+    id: 2,
+    targetType: 'user',
+    targetId: 2,
+    action: 'user.login',
+    actorUsername: 'other-user',
+    createdAt: '2026-08-01T04:00:00Z',
+  },
+];
+const getAuditLogs = vi.fn(
+  async (
+    _page: number,
+    pageSize: number,
+    _keyword?: string,
+    _action?: string,
+    _cursor?: string,
+    target?: { targetType?: string; targetId?: number },
+  ) => ({
+    items: AUDIT_ITEMS.filter(
+      (item) =>
+        (!target?.targetType || item.targetType === target.targetType) &&
+        (target?.targetId === undefined || item.targetId === target.targetId),
+    ).slice(0, pageSize),
+  }),
+);
 const roleApiStub: Partial<RoleApiService> = { getRoles };
-const listDepartments = vi.fn(async () => [{ id: 1, name: '研发部' }]);
+const listDepartments = vi.fn(async () => [
+  { id: 1, name: '研发部', status: 'active', depth: 0 },
+  { id: 2, name: '产品部', status: 'active', depth: 1 },
+]);
 const getUserStats = vi.fn(() => Promise.resolve([]));
 const dashboardApiStub: Partial<DashboardApiService> = {
   getUserStats,
@@ -214,17 +233,27 @@ describe('UsersPage', () => {
     expect(page.loading()).toBe(false);
   });
 
-  it('opens the selected member, limits activity to the matching user and restores the list on close', async () => {
-    const trigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
-    trigger.click();
+  it('opens the selected member on row click, queries exact user audit logs, shows MFA summary, and restores focus on close', async () => {
+    const firstRow = fixture.nativeElement.querySelector('tbody tr.member-row') as HTMLElement;
+    const trigger = firstRow.querySelector('.open-detail') as HTMLButtonElement;
+    firstRow.click();
     await fixture.whenStable();
     expect(page.member()).toBe(USERS[0]);
     expect(TestBed.inject(Router).url).toContain('member=1');
     expect(getAuditLogs).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('.sheet footer')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.sheet')?.textContent).toContain(
+      '已绑定 TOTP 动态口令',
+    );
+    expect(fixture.nativeElement.querySelector('.sheet')?.textContent).toContain(
+      '已绑定设备通行密钥',
+    );
     grantedPermissions.set(new Set(['audit:logs:read', 'user:write']));
     await fixture.whenStable();
-    expect(getAuditLogs).toHaveBeenCalledTimes(1);
+    expect(getAuditLogs).toHaveBeenCalledWith(1, 3, '', '', undefined, {
+      targetType: 'user',
+      targetId: 1,
+    });
     const timeline = fixture.nativeElement.querySelector('.timeline') as HTMLElement;
     expect(timeline.textContent).toContain('sarah');
     expect(timeline.textContent).not.toContain('other-user');
@@ -233,6 +262,59 @@ describe('UsersPage', () => {
     expect(page.member()).toBeUndefined();
     expect(TestBed.inject(Router).url).not.toContain('member');
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('supports inline role picker and unsaved-change discard confirmation inside MemberPanel without opening UserEditorDialog', async () => {
+    grantedPermissions.set(
+      new Set([
+        'dashboard:analytics:read',
+        'user:write',
+        'user:roles:write',
+        DEPARTMENT_PERMISSIONS.read,
+      ]),
+    );
+    fixture.destroy();
+    fixture = TestBed.createComponent(UsersPage);
+    page = fixture.componentInstance;
+    await fixture.whenStable();
+
+    const trigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const dialogOpen = vi
+      .spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(false) } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never);
+
+    const addRoleBtn = fixture.nativeElement.querySelector(
+      'app-member-panel button.chip.add',
+    ) as HTMLButtonElement;
+    addRoleBtn.click();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('app-member-panel app-role-picker')).not.toBeNull();
+    expect(dialogOpen).not.toHaveBeenCalled();
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    nameInput.value = 'Sarah Updated';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    const closeBtn = fixture.nativeElement.querySelector(
+      '[aria-label="关闭成员详情"]',
+    ) as HTMLButtonElement;
+    closeBtn.click();
+    await fixture.whenStable();
+    expect(dialogOpen).toHaveBeenCalledTimes(1);
+    expect(page.member()?.id).toBe('1');
+
+    closeBtn.click();
+    await fixture.whenStable();
+    expect(dialogOpen).toHaveBeenCalledTimes(2);
+    expect(page.member()).toBeUndefined();
   });
 
   it('accepts member links from global search and clears the panel when filtering', async () => {
@@ -507,7 +589,7 @@ describe('UsersPage', () => {
     expect(updateUser).toHaveBeenCalledWith('1', { status: 'active' }, 'user-step-up');
 
     await page.onToggleStatus(USERS[2]);
-    expect(updateUser).toHaveBeenCalledWith('3', { status: 'inactive' }, 'user-step-up');
+    expect(updateUser).toHaveBeenCalledWith('3', { status: 'suspended' }, 'user-step-up');
 
     await page.onDelete(USERS[2]);
     expect(deleteUser).toHaveBeenCalledWith('3', 'user-step-up');
@@ -608,47 +690,41 @@ describe('UsersPage', () => {
         afterClosed: () => of({ currentPassword: 'pwd', totpCode: '123456' }),
       } as never)
       .mockReturnValueOnce({
-        afterClosed: () =>
-          of({
-            username: 'sarah',
-            password: '',
-            displayName: 'Sarah Jenkins',
-            email: 'sarah@example.com',
-            departmentId: 1,
-            status: 'inactive',
-            roleIds: ['11'],
-          }),
-      } as never)
-      .mockReturnValueOnce({
-        afterClosed: () =>
-          of({
-            username: 'sarah',
-            password: '',
-            displayName: 'Sarah J.',
-            email: 'sarah@example.com',
-            departmentId: 1,
-            status: 'inactive',
-            roleIds: ['11'],
-          }),
-      } as never)
-      .mockReturnValueOnce({
-        afterClosed: () =>
-          of({
-            username: 'sarah',
-            password: 'Updated123!',
-            displayName: 'Sarah J.',
-            email: '',
-            departmentId: 2,
-            status: 'active',
-            roleIds: [],
-          }),
-      } as never)
-      .mockReturnValueOnce({
         afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
       } as never)
       .mockReturnValueOnce({
         afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
       } as never);
+
+    page.grantableRoles.set(ROLES.filter((role) => role.code !== 'super_admin'));
+    page.departmentList.set([
+      {
+        id: 1,
+        organizationId: 1,
+        parentId: null,
+        code: 'rd',
+        name: '研发部',
+        status: 'active',
+        depth: 0,
+        memberCount: 1,
+        childCount: 0,
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 2,
+        organizationId: 1,
+        parentId: 1,
+        code: 'pm',
+        name: '产品部',
+        status: 'active',
+        depth: 1,
+        memberCount: 0,
+        childCount: 0,
+        createdAt: '',
+        updatedAt: '',
+      },
+    ]);
 
     await page.onCreate();
     expect(ensureModuleUnlock).toHaveBeenCalledWith('users', '用户管理');
@@ -669,28 +745,41 @@ describe('UsersPage', () => {
       'user-step-up',
     );
 
-    await page.onEdit(USERS[0]);
+    await page.onSaveMember(USERS[0], {
+      displayName: 'Sarah Jenkins',
+      email: 'sarah@example.com',
+      departmentId: 1,
+      roleIds: ['11'],
+    });
     expect(openSnackBar).toHaveBeenCalledWith(
       '未检测到需要保存的变更',
       '关闭',
       expect.objectContaining({ duration: 3000 }),
     );
 
-    await page.onEdit(USERS[0]);
+    await page.onSaveMember(USERS[0], {
+      displayName: 'Sarah J.',
+      email: 'sarah@example.com',
+      departmentId: 1,
+      roleIds: ['11'],
+    });
     expect(updateUser).toHaveBeenCalledWith(
       '1',
       { displayName: 'Sarah J.', email: 'sarah@example.com' },
       undefined,
     );
 
-    await page.onEdit(USERS[0]);
+    await page.onSaveMember(USERS[0], {
+      displayName: 'Sarah J.',
+      email: '',
+      departmentId: 2,
+      roleIds: [],
+    });
     expect(updateUser).toHaveBeenCalledWith(
       '1',
       {
         displayName: 'Sarah J.',
         email: null,
-        status: 'active',
-        password: 'Updated123!',
         departmentId: 2,
       },
       'user-step-up',
@@ -726,26 +815,19 @@ describe('UsersPage', () => {
     await page.onDelete(USERS[2]);
     expect(refreshSession).toHaveBeenCalledTimes(1);
 
-    vi.spyOn(dialog, 'open')
-      .mockReturnValueOnce({
-        afterClosed: () =>
-          of({
-            username: 'sarah',
-            password: '',
-            displayName: 'Sarah Partial',
-            email: 'sarah@example.com',
-            departmentId: 1,
-            status: 'inactive',
-            roleIds: [],
-          }),
-      } as never)
-      .mockReturnValueOnce({
-        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
-      } as never);
+    page.grantableRoles.set(ROLES.filter((role) => role.code !== 'super_admin'));
+    vi.spyOn(dialog, 'open').mockReturnValueOnce({
+      afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+    } as never);
     assignUserRoles.mockRejectedValueOnce(new HttpErrorResponse({ status: 500 }));
     getUsers.mockClear();
 
-    await page.onEdit(USERS[0]);
+    await page.onSaveMember(USERS[0], {
+      displayName: 'Sarah Partial',
+      email: 'sarah@example.com',
+      departmentId: 1,
+      roleIds: [],
+    });
     expect(updateUser).toHaveBeenCalled();
     expect(getUsers).toHaveBeenCalledTimes(1);
     expect(openSnackBar).toHaveBeenCalledWith(
