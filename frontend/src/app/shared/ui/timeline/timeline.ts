@@ -69,7 +69,9 @@ export type TimelineStatus = 'ready' | 'loading' | 'error';
         &:first-child::before {
           background: var(--ui-brand-500);
           border-color: var(--ui-brand-500);
-          box-shadow: 0 0 0 4px var(--ui-brand-soft);
+          box-shadow:
+            0 0 0 2px var(--ui-color-surface-panel),
+            0 0 0 5px var(--ui-brand-soft);
         }
       }
 

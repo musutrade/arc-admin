@@ -108,7 +108,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
     input:focus,
     input:focus-visible {
-      border-color: var(--ui-color-primary);
+      border-color: var(--ui-focus-border);
       box-shadow: var(--ui-focus-ring);
       outline: none;
     }

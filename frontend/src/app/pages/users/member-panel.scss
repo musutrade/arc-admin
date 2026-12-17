@@ -182,7 +182,7 @@ h3 {
     font-size: 13px;
 
     &:focus {
-      outline: 2px solid var(--ui-brand-500);
+      outline: 2px solid var(--ui-focus-border);
       outline-offset: -1px;
     }
 

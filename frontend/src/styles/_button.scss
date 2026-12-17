@@ -204,7 +204,10 @@
 }
 
 @media (max-width: 768px) {
-  .ui-btn[data-variant='icon'] {
+  .ui-btn[data-variant='icon'],
+  .ui-btn[data-variant='icon'][data-size='sm'],
+  .ui-btn[data-variant='icon'][data-size='md'],
+  .ui-btn[data-variant='icon'][data-size='lg'] {
     width: var(--ui-control-md);
     height: var(--ui-control-md);
   }

@@ -186,11 +186,24 @@ function relativeLuminance(color: RgbaColor): number {
 }
 
 function contrastRatio(fg: RgbaColor, bg: RgbaColor): number {
-  const opaqueBg = bg.a < 1 ? compositeOver(bg, { r: 255, g: 255, b: 255, a: 1 }) : bg;
-  const compositedFg = fg.a < 1 ? compositeOver(fg, opaqueBg) : fg;
+  if (bg.a < 1) {
+    throw new Error(
+      `对比度计算要求不透明背景（请先在真实底色上完成 Alpha 合成），当前 alpha=${bg.a}`,
+    );
+  }
+  const compositedFg = fg.a < 1 ? compositeOver(fg, bg) : fg;
   const l1 = relativeLuminance(compositedFg);
-  const l2 = relativeLuminance(opaqueBg);
+  const l2 = relativeLuminance(bg);
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+function sameRgb(a: RgbaColor, b: RgbaColor): boolean {
+  return (
+    Math.round(a.r) === Math.round(b.r) &&
+    Math.round(a.g) === Math.round(b.g) &&
+    Math.round(a.b) === Math.round(b.b) &&
+    Math.abs(a.a - b.a) < 1e-6
+  );
 }
 
 function buildThemeTokens(scss: string, theme: ThemeName): Map<string, string> {
@@ -210,6 +223,12 @@ describe('Design tokens WCAG 2.1 AA contrast', () => {
     dark: buildThemeTokens(scss, 'dark'),
   };
 
+  it('rejects uncomposited semi-transparent backgrounds instead of assuming white', () => {
+    const fg = resolveColor(themes.dark, '--ui-color-text-primary');
+    const rawGlass = resolveColor(themes.dark, '--ui-glass');
+    expect(() => contrastRatio(fg, rawGlass)).toThrow(/不透明背景/);
+  });
+
   for (const theme of ['light', 'dark'] as const) {
     describe(`${theme} theme`, () => {
       const tokens = themes[theme];
@@ -217,21 +236,38 @@ describe('Design tokens WCAG 2.1 AA contrast', () => {
       const panelBg = resolveColor(tokens, '--ui-color-surface-panel');
       const subtleBg = resolveColor(tokens, '--ui-color-surface-subtle');
       const mutedBg = resolveColor(tokens, '--ui-color-surface-muted');
-      const glassOnPage = compositeOver(resolveColor(tokens, '--ui-glass'), pageBg);
-      const glassStrongOnPage = compositeOver(resolveColor(tokens, '--ui-glass-strong'), pageBg);
-      const brandSoftOnPanel = compositeOver(resolveColor(tokens, '--ui-brand-soft'), panelBg);
-      const brandSoftOnPage = compositeOver(resolveColor(tokens, '--ui-brand-soft'), pageBg);
+      const rawGlass = resolveColor(tokens, '--ui-glass');
+      const rawGlassStrong = resolveColor(tokens, '--ui-glass-strong');
+      const rawHover = resolveColor(tokens, '--ui-hover');
+      const rawBrandSoft = resolveColor(tokens, '--ui-brand-soft');
+
+      const glassOnPage = compositeOver(rawGlass, pageBg);
+      const glassOnPanel = compositeOver(rawGlass, panelBg);
+      const glassStrongOnPage = compositeOver(rawGlassStrong, pageBg);
+      const glassStrongOnPanel = compositeOver(rawGlassStrong, panelBg);
+      const hoverOnPage = compositeOver(rawHover, pageBg);
+      const hoverOnPanel = compositeOver(rawHover, panelBg);
+      const hoverOnGlassPage = compositeOver(rawHover, glassOnPage);
+      const hoverOnGlassPanel = compositeOver(rawHover, glassOnPanel);
+      const brandSoftOnPanel = compositeOver(rawBrandSoft, panelBg);
+      const brandSoftOnPage = compositeOver(rawBrandSoft, pageBg);
 
       const coreSurfaces: readonly [string, RgbaColor][] = [
         ['--ui-color-surface-page', pageBg],
         ['--ui-color-surface-panel', panelBg],
         ['--ui-glass (over page)', glassOnPage],
+        ['--ui-glass (over panel)', glassOnPanel],
         ['--ui-glass-strong (over page)', glassStrongOnPage],
+        ['--ui-glass-strong (over panel)', glassStrongOnPanel],
+        ['--ui-hover (over page)', hoverOnPage],
+        ['--ui-hover (over panel)', hoverOnPanel],
+        ['--ui-hover (over glass/page)', hoverOnGlassPage],
+        ['--ui-hover (over glass/panel)', hoverOnGlassPanel],
         ['--ui-color-surface-subtle', subtleBg],
         ['--ui-color-surface-muted', mutedBg],
       ];
 
-      it('ensures all neutral text tokens meet >= 4.5:1 on page, panel, and glass surfaces', () => {
+      it('ensures all neutral text tokens meet >= 4.5:1 on page, panel, glass, and hover surfaces', () => {
         const neutralTextTokens = [
           '--ui-color-text-primary',
           '--ui-color-text-secondary',
@@ -289,6 +325,12 @@ describe('Design tokens WCAG 2.1 AA contrast', () => {
             glassOnPage,
           ],
           [
+            '--ui-brand-700',
+            resolveColor(tokens, '--ui-brand-700'),
+            '--ui-glass (over panel)',
+            glassOnPanel,
+          ],
+          [
             '--ui-color-on-primary-soft',
             resolveColor(tokens, '--ui-color-on-primary-soft'),
             '--ui-brand-soft (over panel)',
@@ -316,6 +358,7 @@ describe('Design tokens WCAG 2.1 AA contrast', () => {
             ['--ui-color-surface-page', pageBg],
             ['--ui-color-surface-panel', panelBg],
             ['--ui-glass (over page)', glassOnPage],
+            ['--ui-glass (over panel)', glassOnPanel],
           ] as const) {
             const ratio = contrastRatio(brand500, bg);
             expect(
@@ -341,6 +384,7 @@ describe('Design tokens WCAG 2.1 AA contrast', () => {
             ['--ui-color-surface-page', pageBg],
             ['--ui-color-surface-panel', panelBg],
             ['--ui-glass (over page)', glassOnPage],
+            ['--ui-glass (over panel)', glassOnPanel],
             [softBgToken, resolveColor(tokens, softBgToken)],
           ];
           for (const [bgLabel, bg] of surfaces) {
@@ -382,24 +426,34 @@ describe('Design tokens WCAG 2.1 AA contrast', () => {
         }
       });
 
-      it('ensures non-text UI graphics, focus ring, status dots, and switch track meet >= 3.0:1', () => {
-        const allSurfaceGraphics = [
+      it('ensures focus indicator borders, switch boundaries, timeline dots, and graphics meet >= 3.0:1', () => {
+        const graphicSurfaces: readonly [string, RgbaColor][] = [
+          ['--ui-color-surface-page', pageBg],
+          ['--ui-color-surface-panel', panelBg],
+          ['--ui-glass (over page)', glassOnPage],
+          ['--ui-glass (over panel)', glassOnPanel],
+          ['--ui-glass-strong (over page)', glassStrongOnPage],
+          ['--ui-glass-strong (over panel)', glassStrongOnPanel],
+        ];
+        const focusSurfaces: readonly [string, RgbaColor][] = [
+          ...graphicSurfaces,
+          ['--ui-hover (over page)', hoverOnPage],
+          ['--ui-hover (over panel)', hoverOnPanel],
+          ['--ui-hover (over glass/page)', hoverOnGlassPage],
+          ['--ui-hover (over glass/panel)', hoverOnGlassPanel],
+        ];
+
+        // 1. 通用语义图形（含亮色画布图形推荐的 --ui-brand-600）与实色焦点/错误焦点边界
+        for (const fgToken of [
           '--ui-brand-600',
           '--ui-brand-700',
           '--ui-color-success',
           '--ui-color-warning',
           '--ui-color-error',
           '--ui-color-feature',
-        ];
-        const allSurfaces: readonly [string, RgbaColor][] = [
-          ['--ui-color-surface-page', pageBg],
-          ['--ui-color-surface-panel', panelBg],
-          ['--ui-glass (over page)', glassOnPage],
-          ['--ui-glass-strong (over page)', glassStrongOnPage],
-        ];
-        for (const fgToken of allSurfaceGraphics) {
+        ]) {
           const fg = resolveColor(tokens, fgToken);
-          for (const [bgLabel, bg] of allSurfaces) {
+          for (const [bgLabel, bg] of graphicSurfaces) {
             const ratio = contrastRatio(fg, bg);
             expect(
               ratio,
@@ -408,18 +462,117 @@ describe('Design tokens WCAG 2.1 AA contrast', () => {
           }
         }
 
+        // 实色焦点边框/outline 承担实际焦点指示（22%/20% 投影仅作外层装饰光晕）
+        for (const focusToken of ['--ui-focus-border', '--ui-error-focus-border']) {
+          const fg = resolveColor(tokens, focusToken);
+          for (const [bgLabel, bg] of focusSurfaces) {
+            const ratio = contrastRatio(fg, bg);
+            expect(
+              ratio,
+              `[${theme}] focus indicator ${focusToken} on ${bgLabel} = ${ratio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(3.0);
+          }
+        }
+
+        // 2. app-switch 关闭态与开启态的真实轨道外边界及滑块边界
+        const switchTrackOff = resolveColor(tokens, '--ui-switch-track-off');
+        const switchBorderOff = resolveColor(tokens, '--ui-switch-border-off');
+        const switchTrackOn = resolveColor(tokens, '--ui-switch-track-on');
+        const switchBorderOn = resolveColor(tokens, '--ui-switch-border-on');
+        const switchThumb = resolveColor(tokens, '--ui-switch-thumb');
+        const switchThumbBorderOff = resolveColor(tokens, '--ui-switch-thumb-border');
+        const switchThumbBorderOn = resolveColor(tokens, '--ui-switch-thumb-border-on');
+
+        for (const [bgLabel, bg] of graphicSurfaces) {
+          const offTrackRatio = contrastRatio(switchBorderOff, bg);
+          expect(
+            offTrackRatio,
+            `[${theme}] --ui-switch-border-off on ${bgLabel} = ${offTrackRatio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(3.0);
+
+          const onTrackRatio = contrastRatio(switchBorderOn, bg);
+          expect(
+            onTrackRatio,
+            `[${theme}] --ui-switch-border-on on ${bgLabel} = ${onTrackRatio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(3.0);
+        }
+
+        expect(
+          contrastRatio(switchBorderOff, switchTrackOff),
+          `[${theme}] --ui-switch-border-off vs --ui-switch-track-off`,
+        ).toBeGreaterThanOrEqual(3.0);
+
+        if (sameRgb(switchThumbBorderOff, switchThumb)) {
+          expect(
+            contrastRatio(switchThumb, switchTrackOff),
+            `[${theme}] switch OFF thumb vs track`,
+          ).toBeGreaterThanOrEqual(3.0);
+        } else {
+          expect(
+            contrastRatio(switchThumbBorderOff, switchThumb),
+            `[${theme}] switch OFF thumb outline vs thumb`,
+          ).toBeGreaterThanOrEqual(3.0);
+          expect(
+            contrastRatio(switchThumbBorderOff, switchTrackOff),
+            `[${theme}] switch OFF thumb outline vs track`,
+          ).toBeGreaterThanOrEqual(3.0);
+        }
+
+        if (sameRgb(switchThumbBorderOn, switchThumb)) {
+          expect(
+            contrastRatio(switchThumb, switchTrackOn),
+            `[${theme}] switch ON thumb vs track`,
+          ).toBeGreaterThanOrEqual(3.0);
+        } else {
+          expect(
+            contrastRatio(switchThumbBorderOn, switchThumb),
+            `[${theme}] switch ON thumb outline vs thumb`,
+          ).toBeGreaterThanOrEqual(3.0);
+          expect(
+            contrastRatio(switchThumbBorderOn, switchTrackOn),
+            `[${theme}] switch ON thumb outline vs track`,
+          ).toBeGreaterThanOrEqual(3.0);
+        }
+
+        // 3. app-timeline 最新节点（实心圆点与 2px 实色面板内圈相邻，外层 --ui-brand-soft 仅作装饰光晕）及普通节点
         const brand500 = resolveColor(tokens, '--ui-brand-500');
-        const containerSurfaces: readonly (readonly [string, RgbaColor])[] = [
+        expect(
+          contrastRatio(brand500, panelBg),
+          `[${theme}] timeline latest dot --ui-brand-500 vs inner --ui-color-surface-panel ring`,
+        ).toBeGreaterThanOrEqual(3.0);
+        expect(
+          contrastRatio(resolveColor(tokens, '--ui-text-3'), panelBg),
+          `[${theme}] timeline regular dot --ui-text-3 vs --ui-color-surface-panel`,
+        ).toBeGreaterThanOrEqual(3.0);
+
+        // 4. --ui-brand-500 在实色面板与玻璃容器内满足 >= 3.0:1；亮色裸画布图形须改用 --ui-brand-600
+        const containerSurfaces: readonly [string, RgbaColor][] = [
           ['--ui-color-surface-panel', panelBg],
           ['--ui-glass (over page)', glassOnPage],
+          ['--ui-glass (over panel)', glassOnPanel],
           ['--ui-glass-strong (over page)', glassStrongOnPage],
-          ...(theme === 'dark' ? ([['--ui-color-surface-page', pageBg]] as const) : []),
+          ['--ui-glass-strong (over panel)', glassStrongOnPanel],
         ];
         for (const [bgLabel, bg] of containerSurfaces) {
           const ratio = contrastRatio(brand500, bg);
           expect(
             ratio,
             `[${theme}] graphic --ui-brand-500 on ${bgLabel} = ${ratio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(3.0);
+        }
+
+        const brand500OnPage = contrastRatio(brand500, pageBg);
+        if (theme === 'dark') {
+          expect(
+            brand500OnPage,
+            `[${theme}] graphic --ui-brand-500 on --ui-color-surface-page = ${brand500OnPage.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(3.0);
+        } else {
+          // 明确记录约束：亮色 --ui-brand-500 (#ff5a1f) 对裸画布 #faf6f2 仅 2.90:1，
+          // 因此仅允许用于实色面板/玻璃容器内，亮色裸画布图形统一使用 --ui-brand-600 (>= 4.20:1)
+          expect(brand500OnPage).toBeLessThan(3.0);
+          expect(
+            contrastRatio(resolveColor(tokens, '--ui-brand-600'), pageBg),
           ).toBeGreaterThanOrEqual(3.0);
         }
       });

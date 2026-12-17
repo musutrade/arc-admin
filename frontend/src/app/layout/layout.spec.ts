@@ -136,6 +136,18 @@ describe('LayoutComponent', () => {
     expect(dialogOpen).not.toHaveBeenCalled();
   });
 
+  it('renders md (36px) avatars in both sidebar and mobile topbar account menus', () => {
+    const sidebarAvatar = fixture.nativeElement.querySelector(
+      '.sidebar .user-chip app-avatar',
+    ) as HTMLElement | null;
+    const mobileAvatar = fixture.nativeElement.querySelector(
+      '.topbar .mobile-user app-avatar',
+    ) as HTMLElement | null;
+
+    expect(sidebarAvatar?.getAttribute('data-size')).toBe('md');
+    expect(mobileAvatar?.getAttribute('data-size')).toBe('md');
+  });
+
   it('switches themes from the top bar', () => {
     component.toggleTheme();
     expect(toggleThemeMock).toHaveBeenCalledOnce();

@@ -103,7 +103,7 @@ export interface SearchResult {
       outline: none;
     }
     .search:focus-within {
-      border-color: var(--ui-brand-500);
+      border-color: var(--ui-focus-border);
     }
     [role='listbox'] {
       max-height: min(52dvh, 380px);

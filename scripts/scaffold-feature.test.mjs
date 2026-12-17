@@ -46,6 +46,39 @@ function createTempTarget() {
   return dir;
 }
 
+function assertToolbarInsideTableCard(templateSource) {
+  const openTag = '<div class="table-card">';
+  const startIndex = templateSource.indexOf(openTag);
+  assert.ok(startIndex !== -1, "page template must contain <div class=\"table-card\">");
+
+  const divTagPattern = /<\/?div\b[^>]*>/g;
+  divTagPattern.lastIndex = startIndex + openTag.length;
+  let depth = 1;
+  let closeIndex = -1;
+
+  for (const match of templateSource.matchAll(divTagPattern)) {
+    if (match.index < startIndex + openTag.length) {
+      continue;
+    }
+    if (match[0].startsWith("</div")) {
+      depth -= 1;
+      if (depth === 0) {
+        closeIndex = match.index;
+        break;
+      }
+    } else if (!match[0].endsWith("/>")) {
+      depth += 1;
+    }
+  }
+
+  assert.ok(closeIndex !== -1, "<div class=\"table-card\"> must have a matching closing </div>");
+  const cardInnerHtml = templateSource.slice(startIndex + openTag.length, closeIndex);
+  assert.ok(
+    cardInnerHtml.includes("<app-list-toolbar"),
+    "list toolbar must be rendered inside <div class=\"table-card\">...</div>",
+  );
+}
+
 test("parseArguments parses required options, defaults, flags, and rejects invalid inputs", () => {
   assert.deepEqual(parseArguments(["--help"]), { help: true });
   assert.deepEqual(parseArguments(["-h"]), { help: true });
@@ -261,9 +294,24 @@ test("scaffoldFeature generates 13 valid files with zero leftover placeholders",
     pageContent,
     /\b(?:btn-primary|btn-outline|btn-danger|row-btn|reset-filters|filter-count|filter-right)\b/,
   );
-  assert.ok(
-    pageContent.indexOf('<div class="table-card">') < pageContent.indexOf("<app-list-toolbar"),
-    "list toolbar must be rendered inside .table-card",
+  assertToolbarInsideTableCard(pageContent);
+  assert.throws(
+    () => assertToolbarInsideTableCard('<div class="table-card"></div><app-list-toolbar />'),
+    /inside <div class="table-card">/,
+    "toolbar moved after .table-card must be rejected",
+  );
+  assert.throws(
+    () =>
+      assertToolbarInsideTableCard(
+        '<div class="table-card"><div class="inner"></div></div><app-list-toolbar />',
+      ),
+    /inside <div class="table-card">/,
+    "toolbar moved after nested .table-card must be rejected",
+  );
+  assert.throws(
+    () => assertToolbarInsideTableCard("<app-list-toolbar />"),
+    /must contain <div class="table-card">/,
+    "missing .table-card container must be rejected",
   );
   assert.match(pageContent, /\{\{ item\.name \}\}/);
 

@@ -70,5 +70,13 @@ describe('ButtonDirective', () => {
     button.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
     expect(fixture.componentInstance.clicks()).toBe(1);
+
+    expect(anchor.classList.contains('is-loading')).toBe(true);
+    expect(anchor.getAttribute('aria-busy')).toBe('true');
+    expect(anchor.getAttribute('aria-disabled')).toBe('true');
+
+    const anchorEvent = new MouseEvent('click', { cancelable: true, bubbles: true });
+    anchor.dispatchEvent(anchorEvent);
+    expect(anchorEvent.defaultPrevented).toBe(true);
   });
 });

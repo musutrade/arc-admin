@@ -56,30 +56,35 @@ import { FormValueControl } from '@angular/forms/signals';
       width: 38px;
       height: 22px;
       padding: 2px;
-      border: 1px solid var(--ui-hair);
+      border: 1px solid var(--ui-switch-border-off);
       border-radius: var(--ui-radius-pill);
-      background: var(--ui-color-surface-strong);
+      background: var(--ui-switch-track-off);
       transition:
         background-color var(--ui-duration-fast) var(--ui-ease-standard),
         border-color var(--ui-duration-fast) var(--ui-ease-standard);
     }
 
     .switch-root.is-checked .switch-track {
-      border-color: var(--ui-brand-500);
-      background: var(--ui-brand-500);
+      border-color: var(--ui-switch-border-on);
+      background: var(--ui-switch-track-on);
     }
 
     .switch-thumb {
+      box-sizing: border-box;
       width: 16px;
       height: 16px;
+      border: 1px solid var(--ui-switch-thumb-border);
       border-radius: 50%;
-      background: var(--ui-color-on-solid);
+      background: var(--ui-switch-thumb);
       box-shadow: var(--ui-shadow-sm);
       transform: translateX(0);
-      transition: transform var(--ui-duration-fast) var(--ui-ease-standard);
+      transition:
+        transform var(--ui-duration-fast) var(--ui-ease-standard),
+        border-color var(--ui-duration-fast) var(--ui-ease-standard);
     }
 
     .switch-root.is-checked .switch-thumb {
+      border-color: var(--ui-switch-thumb-border-on);
       transform: translateX(16px);
     }
 
