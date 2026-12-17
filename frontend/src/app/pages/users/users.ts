@@ -150,9 +150,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   readonly batchMode = signal(false);
   readonly filtersOpen = signal(false);
   readonly memberId = signal<string | null>(null);
-  readonly member = computed(() =>
-    this.error() ? undefined : this.users().find((user) => user.id === this.memberId()),
-  );
+  readonly member = computed(() => this.users().find((user) => user.id === this.memberId()));
   readonly departments = signal<ReadonlyMap<number, string>>(new Map());
   readonly departmentList = signal<readonly Department[]>([]);
   readonly allRoles = signal<readonly Role[]>([]);
@@ -183,6 +181,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly panel = viewChild(MemberPanel);
+  private readonly statusSegmented = viewChild(SegmentedComponent);
   private lastTrigger?: HTMLButtonElement;
   private requestSequence = 0;
   private committedSearch = '';
@@ -245,7 +244,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   );
 
   canLeavePage(): boolean | Promise<boolean> {
-    return this.confirmDiscardIfDirty();
+    return this.auth.currentUser() ? this.confirmDiscardIfDirty() : true;
   }
 
   retry(): void {
@@ -390,6 +389,9 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   }
 
   onRowClick(user: User, event: MouseEvent, trigger: HTMLButtonElement): void {
+    if (this.busy()) {
+      return;
+    }
     const target = event.target as HTMLElement | null;
     if (target?.closest('button, a, input, mat-checkbox, label')) {
       return;
@@ -550,10 +552,16 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   }
 
   applyStatusFilter(value: string): void {
-    this.runGuardedQueryChange(() => {
-      this.statusFilter.set(value);
-      this.page.set(1);
-    });
+    if (value === this.statusFilter()) {
+      return;
+    }
+    this.runGuardedQueryChange(
+      () => {
+        this.statusFilter.set(value);
+        this.page.set(1);
+      },
+      () => this.statusSegmented()?.restoreSelection(this.statusFilter()),
+    );
   }
 
   applyMfaFilter(value: string, select?: HTMLSelectElement): void {
@@ -655,29 +663,29 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   }
 
   async onSaveMember(user: User, payload: MemberPanelSavePayload): Promise<void> {
+    const snapshot = payload.draftSnapshot ?? this.panel()?.draftSnapshot();
+    const saved = await this.saveEditedUser(
+      user,
+      toMemberEditorResult(user, payload),
+      this.buildMemberEditorContext(user),
+    );
+    if (saved && snapshot) {
+      this.panel()?.resetDraftIfMatches(user.id, snapshot);
+    }
+  }
+
+  private buildMemberEditorContext(user: User): UserEditorContext {
     const catalog = this.allRoles().length > 0 ? this.allRoles() : this.grantableRoles();
     const roleAmbiguous = hasAmbiguousAssignedRole(user, catalog);
-    const context: UserEditorContext = {
+    const isOther = !this.isCurrentUser(user);
+    return {
       roles: [...this.grantableRoles()],
       departments: [...this.departmentList()],
-      canManageRoles: this.canManageRoles() && !this.isCurrentUser(user) && !roleAmbiguous,
+      canManageRoles: this.canManageRoles() && isOther && !roleAmbiguous,
       canManageStatus: false,
       canResetPassword: false,
-      canManageDepartment: this.canManageDepartment() && !this.isCurrentUser(user),
+      canManageDepartment: this.canManageDepartment() && isOther,
     };
-    const result: UserEditorResult = {
-      username: user.username,
-      password: '',
-      displayName: payload.displayName,
-      email: payload.email,
-      status: user.status,
-      roleIds: payload.roleIds,
-      departmentId: payload.departmentId,
-    };
-    const saved = await this.saveEditedUser(user, result, context);
-    if (saved) {
-      this.panel()?.resetDraft();
-    }
   }
 
   async onResetPassword(user: User): Promise<void> {
@@ -703,16 +711,12 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
 
   async onToggleStatus(user: User): Promise<void> {
     const activating = user.status !== 'active';
+    const nextStatus = activating ? 'active' : 'suspended';
     const action = activating ? '启用' : '暂停';
-    const confirmed = await this.confirm(
-      `${action}账号`,
-      activating
-        ? `确定重新启用 ${user.name} 吗？启用后该账号可以正常登录。`
-        : `确定暂停 ${user.name} 吗？暂停后该账号将无法登录。`,
-      `${action}账号`,
-      !activating,
-    );
-    if (!confirmed) {
+    if (!(await this.confirmDiscardIfRemovedByStatus(user, nextStatus, action))) {
+      return;
+    }
+    if (!(await this.confirmStatusToggle(user, activating, action))) {
       return;
     }
     const stepUpToken = await this.stepUp(
@@ -724,14 +728,37 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
       return;
     }
     await this.runMutation(
-      () =>
-        this.userApi.updateUser(
-          user.id,
-          { status: activating ? 'active' : 'suspended' },
-          stepUpToken,
-        ),
+      () => this.userApi.updateUser(user.id, { status: nextStatus }, stepUpToken),
       `已${action} ${user.name}`,
     );
+  }
+
+  private confirmStatusToggle(user: User, activating: boolean, action: string): Promise<boolean> {
+    const message = activating
+      ? `确定重新启用 ${user.name} 吗？启用后该账号可以正常登录。`
+      : `确定暂停 ${user.name} 吗？暂停后该账号将无法登录。`;
+    return this.confirm(`${action}账号`, message, `${action}账号`, !activating);
+  }
+
+  private confirmDiscardIfRemovedByStatus(
+    user: User,
+    nextStatus: 'active' | 'suspended',
+    action: string,
+  ): boolean | Promise<boolean> {
+    if (!this.willLeaveStatusFilter(user, nextStatus) || !this.panel()?.hasUnsavedChanges()) {
+      return true;
+    }
+    return this.confirm(
+      '放弃未保存的更改',
+      `当前成员资料或角色有尚未保存的更改，${action}后该成员将从当前筛选列表中移除并丢失这些修改。`,
+      '放弃更改',
+      true,
+    );
+  }
+
+  private willLeaveStatusFilter(user: User, nextStatus: 'active' | 'suspended'): boolean {
+    const filter = this.statusFilter();
+    return this.memberId() === user.id && filter !== 'all' && filter !== nextStatus;
   }
 
   isCurrentUser(user: User): boolean {
@@ -1279,4 +1306,16 @@ function hasRolesChanged(
 
 function sameValues(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((value) => right.includes(value));
+}
+
+function toMemberEditorResult(user: User, payload: MemberPanelSavePayload): UserEditorResult {
+  return {
+    username: user.username,
+    password: '',
+    displayName: payload.displayName,
+    email: payload.email,
+    status: user.status,
+    roleIds: payload.roleIds,
+    departmentId: payload.departmentId,
+  };
 }

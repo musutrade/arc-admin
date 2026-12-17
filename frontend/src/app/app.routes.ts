@@ -7,8 +7,12 @@ export interface HasUnsavedChanges {
   canLeavePage(): boolean | Promise<boolean>;
 }
 
-export const unsavedChangesGuard: CanDeactivateFn<HasUnsavedChanges> = (component) =>
-  component.canLeavePage ? component.canLeavePage() : true;
+export const unsavedChangesGuard: CanDeactivateFn<HasUnsavedChanges> = (component) => {
+  if (!inject(AuthService).currentUser()) {
+    return true;
+  }
+  return component.canLeavePage ? component.canLeavePage() : true;
+};
 
 /** 无需登录即可访问的错误页 */
 const PUBLIC_PATHS = new Set(['403', '404', '500']);

@@ -1011,7 +1011,20 @@ describe('UsersPage', () => {
     expect(assignUserRoles).not.toHaveBeenCalled();
   });
 
-  it('guards unsaved drafts against filter/route/leave transitions and preserves drafts across non-save refreshes (M3)', async () => {
+  it('guards unsaved drafts against filter/route/leave transitions, bypasses leave guard when logged out, and preserves drafts across non-save refreshes (M3/R2-1)', async () => {
+    currentUserState.set({
+      id: 999,
+      username: 'operator',
+      displayName: 'Operator',
+      email: 'op@example.com',
+      departmentId: 1,
+      status: 'active',
+      roles: ['Super Admin'],
+      mfaEnabled: true,
+      mfaMethods: ['totp'],
+      lastLoginAt: null,
+      createdAt: '2026-01-01T00:00:00Z',
+    });
     grantedPermissions.set(
       new Set(['dashboard:analytics:read', 'user:write', 'user:admin:deactivate']),
     );
@@ -1055,10 +1068,40 @@ describe('UsersPage', () => {
     expect(page.member()?.id).toBe('1');
     expect(router.url).toContain('member=1');
 
-    // 3. canLeavePage blocks leaving page (e.g. audit-logs link) when cancelled
+    // 3. Authenticated canLeavePage blocks leaving page (e.g. audit-logs link) when cancelled
     await expect(Promise.resolve(page.canLeavePage())).resolves.toBe(false);
 
-    // 4. Non-save status toggle refreshes users with new object but preserves same-ID draft
+    // 3b. Cleared session (logout / 401) immediately allows leaving without prompting (R2-1)
+    const callsBeforeLogout = dialogOpen.mock.calls.length;
+    currentUserState.set(null);
+    expect(page.canLeavePage()).toBe(true);
+    expect(dialogOpen).toHaveBeenCalledTimes(callsBeforeLogout);
+    currentUserState.set({
+      id: 999,
+      username: 'operator',
+      displayName: 'Operator',
+      email: 'op@example.com',
+      departmentId: 1,
+      status: 'active',
+      roles: ['Super Admin'],
+      mfaEnabled: true,
+      mfaMethods: ['totp'],
+      lastLoginAt: null,
+      createdAt: '2026-01-01T00:00:00Z',
+    });
+
+    // 4. Non-save status toggle refreshes users with a cloned new object reference and preserves draft
+    getUsers.mockResolvedValueOnce({
+      items: USERS.slice(0, 10).map((u, idx) =>
+        idx === 0
+          ? { ...u, status: 'active' as const, roles: [...u.roles], mfaMethods: [...u.mfaMethods] }
+          : { ...u, roles: [...u.roles], mfaMethods: [...u.mfaMethods] },
+      ),
+      total: USERS.length,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
     await page.onToggleStatus(USERS[0]);
     await fixture.whenStable();
     expect(
@@ -1134,5 +1177,210 @@ describe('UsersPage', () => {
       window.sessionStorage.removeItem('arc-admin-member-panel');
       width.mockRestore();
     }
+  });
+
+  it('guards dirty drafts before status toggle removes member from filter and preserves draft on refresh error (R2-2)', async () => {
+    grantedPermissions.set(
+      new Set(['dashboard:analytics:read', 'user:write', 'user:admin:deactivate']),
+    );
+    page.applyStatusFilter('active');
+    await fixture.whenStable();
+    const activeUser = page.users()[0];
+    const trigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    nameInput.value = 'Dirty Active Name';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const dialogOpen = vi
+      .spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(false) } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never);
+
+    // Cancel discard before status write -> zero writes, draft intact
+    updateUser.mockClear();
+    await page.onToggleStatus(activeUser);
+    await fixture.whenStable();
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(page.member()?.id).toBe(activeUser.id);
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('Dirty Active Name');
+
+    // Failed list refresh preserves mounted panel and unsaved draft
+    getUsers.mockRejectedValueOnce(new Error('network error'));
+    page.retry();
+    await fixture.whenStable();
+    expect(page.error()).toBeTruthy();
+    expect(page.member()?.id).toBe(activeUser.id);
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('Dirty Active Name');
+
+    // Confirm discard + pause + step-up -> writes status and clears removed member while keeping filter
+    getUsers.mockResolvedValueOnce({
+      items: page
+        .users()
+        .filter((u) => u.id !== activeUser.id)
+        .map((u) => ({ ...u })),
+      total: page.users().length - 1,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    await page.onToggleStatus(activeUser);
+    await fixture.whenStable();
+    expect(updateUser).toHaveBeenCalledWith(activeUser.id, { status: 'suspended' }, 'user-step-up');
+    expect(page.memberId()).toBeNull();
+    expect(page.statusFilter()).toBe('active');
+    expect(dialogOpen).toHaveBeenCalledTimes(4);
+  });
+
+  it('prevents stale save completion from overwriting newer edits or another member draft (R2-3)', async () => {
+    grantedPermissions.set(new Set(['dashboard:analytics:read', 'user:write']));
+    const triggers = fixture.nativeElement.querySelectorAll(
+      '.open-detail',
+    ) as NodeListOf<HTMLButtonElement>;
+    triggers[0].click();
+    await fixture.whenStable();
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    nameInput.value = 'Sarah v1';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    let resolveFirstSave!: (value: User) => void;
+    updateUser.mockImplementationOnce(
+      () =>
+        new Promise<User>((resolve) => {
+          resolveFirstSave = resolve;
+        }),
+    );
+    getUsers.mockResolvedValueOnce({
+      items: USERS.slice(0, 10).map((u, idx) =>
+        idx === 0 ? { ...u, name: 'Sarah v1' } : { ...u },
+      ),
+      total: USERS.length,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+
+    const saveBtn = fixture.nativeElement.querySelector(
+      'app-member-panel .btn-primary',
+    ) as HTMLButtonElement;
+    saveBtn.click();
+    await vi.waitFor(() => expect(updateUser).toHaveBeenCalledTimes(1));
+
+    // Case A: User continues editing same member while save is still in-flight
+    nameInput.value = 'Sarah v2';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    resolveFirstSave({ ...USERS[0], name: 'Sarah v1' });
+    await vi.waitFor(() => expect(page.busy()).toBe(false));
+    await fixture.whenStable();
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('Sarah v2');
+
+    // Case B: User switches to member B and edits B while A's save is still in-flight
+    let resolveSecondSave!: (value: User) => void;
+    updateUser.mockImplementationOnce(
+      () =>
+        new Promise<User>((resolve) => {
+          resolveSecondSave = resolve;
+        }),
+    );
+    const savePromise = page.onSaveMember(page.users()[0], {
+      displayName: 'Sarah v2',
+      email: USERS[0].email,
+      departmentId: USERS[0].departmentId ?? 0,
+      roleIds: [],
+    });
+    await vi.waitFor(() => expect(updateUser).toHaveBeenCalledTimes(2));
+
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    vi.spyOn(dialog, 'open').mockReturnValueOnce({ afterClosed: () => of(true) } as never);
+    await page.showMember(page.users()[1], triggers[1]);
+    await fixture.whenStable();
+
+    const bobInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    bobInput.value = 'Bob Draft';
+    bobInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    resolveSecondSave({ ...USERS[0], name: 'Sarah v2' });
+    await savePromise;
+    await fixture.whenStable();
+    expect(page.member()?.id).toBe('2');
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('Bob Draft');
+  });
+
+  it('rolls back segmented status tab selection and focus when dirty discard is cancelled via click or keyboard (R2-4)', async () => {
+    grantedPermissions.set(new Set(['dashboard:analytics:read', 'user:write']));
+    const trigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    nameInput.value = 'Sarah Unsaved';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const dialogOpen = vi
+      .spyOn(dialog, 'open')
+      .mockReturnValue({ afterClosed: () => of(false) } as never);
+
+    const tabs = fixture.nativeElement.querySelectorAll(
+      'app-segmented [role="tab"]',
+    ) as NodeListOf<HTMLButtonElement>;
+    const [allTab, activeTab] = tabs;
+
+    // Click '启用' -> cancel -> rolls back aria-selected & tabindex with zero requests
+    getUsers.mockClear();
+    activeTab.click();
+    await fixture.whenStable();
+    expect(page.statusFilter()).toBe('all');
+    expect(allTab.getAttribute('aria-selected')).toBe('true');
+    expect(allTab.getAttribute('tabindex')).toBe('0');
+    expect(activeTab.getAttribute('aria-selected')).toBe('false');
+    expect(activeTab.getAttribute('tabindex')).toBe('-1');
+    expect(getUsers).not.toHaveBeenCalled();
+
+    // Clicking '启用' a second time still triggers confirmation
+    activeTab.click();
+    await fixture.whenStable();
+    expect(dialogOpen).toHaveBeenCalledTimes(2);
+    expect(allTab.getAttribute('aria-selected')).toBe('true');
+
+    // Keyboard ArrowRight from '全部' -> cancel -> restores selection & focus back to '全部'
+    allTab.focus();
+    allTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await fixture.whenStable();
+    expect(dialogOpen).toHaveBeenCalledTimes(3);
+    expect(page.statusFilter()).toBe('all');
+    expect(allTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(allTab);
+    expect(getUsers).not.toHaveBeenCalled();
   });
 });

@@ -36,6 +36,7 @@ export interface MemberPanelSavePayload {
   email: string;
   departmentId: number;
   roleIds: string[];
+  draftSnapshot?: string;
 }
 
 export function duplicateActiveRoleNames(roles: readonly Role[]): ReadonlySet<string> {
@@ -206,9 +207,23 @@ export class MemberPanel {
     return this.dirty();
   }
 
+  draftSnapshot(): string {
+    const { displayName, email, departmentId } = this.editModel();
+    const roleIds = [...this.draftRoleIds()].sort().join(',');
+    return `${this.user().id}|${displayName}|${email}|${departmentId}|${roleIds}`;
+  }
+
   resetDraft(): void {
     this.loadedUserId = this.user().id;
     this.resetDraftForUser(this.user());
+  }
+
+  resetDraftIfMatches(userId: string, snapshot: string): boolean {
+    if (this.user().id !== userId || this.draftSnapshot() !== snapshot) {
+      return false;
+    }
+    this.resetDraft();
+    return true;
   }
 
   toggleRolePicker(): void {
@@ -231,6 +246,7 @@ export class MemberPanel {
         email: value.email.trim(),
         departmentId: Number(value.departmentId) || 0,
         roleIds: this.draftRoleIds(),
+        draftSnapshot: this.draftSnapshot(),
       });
     });
   }

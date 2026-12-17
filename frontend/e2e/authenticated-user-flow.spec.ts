@@ -653,16 +653,24 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   await createdUserRow.getByRole('button', { name: '查看成员详情 新用户' }).click();
   await memberDetail.getByRole('button', { name: '添加或调整成员角色' }).click();
   await memberDetail.getByRole('checkbox', { name: /运营专员/ }).check();
+  const roleAssignResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      /\/api\/v1\/users\/2\/roles$/.test(new URL(response.url()).pathname) &&
+      response.status() === 204,
+  );
   await memberDetail.getByRole('button', { name: '保存更改 新用户' }).click();
   await completeStepUp('角色分配需要再认证');
+  await roleAssignResponse;
+  await expect(createdUserRow).toContainText('运营专员');
+  await expect(memberDetail.locator('.chip', { hasText: '运营专员' })).toBeVisible();
+  await expect(memberDetail.getByRole('button', { name: '保存更改 新用户' })).toBeDisabled();
   expect(roleAssignRequest).toEqual({
     userId: 2,
     roleIds: [2, 3],
     stepUpToken: 'step-up-token',
   });
   expect(stepUpRequests.at(-1)?.scope).toBe('users.roles.write');
-  await expect(createdUserRow).toContainText('运营专员');
-  await expect(memberDetail.locator('.chip', { hasText: '运营专员' })).toBeVisible();
   const roleUpdateSnackBar = page.locator('mat-snack-bar-container');
   await expect(roleUpdateSnackBar).toContainText('已更新 新用户');
   await roleUpdateSnackBar.getByRole('button', { name: '关闭' }).click();

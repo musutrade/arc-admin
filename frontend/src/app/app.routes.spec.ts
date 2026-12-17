@@ -26,11 +26,13 @@ function makeRoute(path: string, permissions?: readonly string[]): ActivatedRout
 
 describe('route guards', () => {
   const auth = {
+    currentUser: vi.fn<() => unknown>(() => ({ id: 1 })),
     ensureSession: vi.fn(() => Promise.resolve(false)),
     hasAllPermissions: vi.fn<(codes: readonly string[]) => boolean>(() => false),
   };
 
   beforeEach(() => {
+    auth.currentUser.mockReset().mockReturnValue({ id: 1 });
     auth.ensureSession.mockReset().mockResolvedValue(false);
     auth.hasAllPermissions.mockReset().mockReturnValue(false);
     TestBed.configureTestingModule({
@@ -130,20 +132,28 @@ describe('route guards', () => {
     expect(runRedirect()).toBe('/permissions');
   });
 
-  it('delegates route leave confirmation to unsavedChangesGuard', async () => {
+  it('delegates route leave confirmation to unsavedChangesGuard and bypasses when session is cleared', async () => {
     const usersRoute = routes
       .flatMap((route) => route.children ?? [])
       .find((route) => route.path === 'users');
     expect(usersRoute?.canDeactivate).toEqual([unsavedChangesGuard]);
     const invoke = (component: unknown) =>
-      unsavedChangesGuard(
-        component as never,
-        {} as ActivatedRouteSnapshot,
-        {} as RouterStateSnapshot,
-        {} as RouterStateSnapshot,
+      TestBed.runInInjectionContext(() =>
+        unsavedChangesGuard(
+          component as never,
+          {} as ActivatedRouteSnapshot,
+          {} as RouterStateSnapshot,
+          {} as RouterStateSnapshot,
+        ),
       );
     expect(invoke({})).toBe(true);
     await expect(invoke({ canLeavePage: () => Promise.resolve(false) })).resolves.toBe(false);
     expect(invoke({ canLeavePage: () => true })).toBe(true);
+
+    // Logout / 401 clears currentUser -> never block redirect to /login
+    auth.currentUser.mockReturnValue(null);
+    const canLeavePage = vi.fn(() => Promise.resolve(false));
+    expect(invoke({ canLeavePage })).toBe(true);
+    expect(canLeavePage).not.toHaveBeenCalled();
   });
 });
