@@ -12,6 +12,7 @@
 
 ### 新增与改进
 
+- **PostgreSQL 升级至最新稳定版 19.0**：生产镜像升级为 `postgres:19.0-trixie` 并适配 PG 18+/19 数据卷挂载路径（`/var/lib/postgresql` 与独立 WAL 归档目录 `/var/lib/postgresql-wal-archive`），本地与 CI 测试统一采用 `postgres:19.0-alpine`（tmpfs）；
 - **模板与脚手架体系升级**：新增一键业务域脚手架 `scripts/scaffold-feature.{mjs,sh}`；补齐业务表迁移、Angular 22 特性页/路由/单测、Rust 集成测试等 5 个模板并全面升级既有 8 个模板；修复 `init-project`、`adopt-project`、`upgrade-framework` 缺陷并新增 `--dry-run` 与空目录清理；补齐 `.github/PULL_REQUEST_TEMPLATE.md`、`.github/ISSUE_TEMPLATE/` 与 `SECURITY.md`，移除 4.1MB 追踪冗余 `extracted/`；
 - **共享 UI 组件库与视觉升级**：建设 `frontend/src/app/shared/ui/`（12 个共享组件），统一全站 9 个弹窗与 9 个页面的视觉、交互、暗黑模式与键盘无障碍体验；
 - **全栈安全与性能加固**：补齐用户/角色支配关系校验、数据范围子集校验、TOTP 防重放与挂起 MFA 挑战吊销、事务内连接复用与分页上限保护；升级 Angular 至 `22.3.x`，`npm audit` 漏洞清零；
@@ -20,6 +21,7 @@
 ### 升级说明
 
 - 从旧版迁移到 GateHouse 门禁时，先运行 `./scripts/install-gatehouse.sh`、`git config core.hooksPath .harness-gate/hooks`，并安装 `rustup component add llvm-tools-preview` 与 `cargo install cargo-llvm-cov --locked`；
+- 从 PostgreSQL 17 或更早版本升级到 PostgreSQL 19.0 时，官方镜像已将默认 `PGDATA` 迁至 `/var/lib/postgresql/19/docker` 且数据卷目标变更为 `/var/lib/postgresql`，升级已有生产数据卷前请先完成备份与版本迁移演练；
 - 升级后执行 `cd frontend && npm ci` 同步 Angular `22.3` 依赖，再运行 `harness-gate verify --all` 验收。
 
 ## [v2.3.0] - 2026-08-08

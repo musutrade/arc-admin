@@ -28,7 +28,7 @@ x-backend-environment: &backend-environment
 
 services:
   database:
-    image: postgres:17.10-bookworm
+    image: postgres:19.0-trixie
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-arc_admin}
@@ -44,10 +44,10 @@ services:
       - -c
       - archive_timeout=300s
       - -c
-      - archive_command=test ! -f /var/lib/postgresql/wal-archive/%f && cp %p /var/lib/postgresql/wal-archive/%f
+      - archive_command=test ! -f /var/lib/postgresql-wal-archive/%f && cp %p /var/lib/postgresql-wal-archive/%f
     volumes:
-      - postgres-data:/var/lib/postgresql/data
-      - postgres-wal-archive:/var/lib/postgresql/wal-archive
+      - postgres-data:/var/lib/postgresql
+      - postgres-wal-archive:/var/lib/postgresql-wal-archive
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s

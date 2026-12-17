@@ -1,14 +1,15 @@
 name: Setup Test PostgreSQL
-description: 启动 Runner 原生 PostgreSQL 并初始化隔离测试库（免拉取容器镜像）
+description: 启动隔离的 PostgreSQL 19.0（tmpfs）测试容器并校验就绪
 
 runs:
   using: composite
   steps:
-    - name: 启动 Runner 原生 PostgreSQL
+    - name: 启动 PostgreSQL 19.0 隔离测试库
       shell: bash
       run: |
         set -euo pipefail
-        sudo systemctl start postgresql
-        sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'arc_admin_test') THEN CREATE ROLE arc_admin_test LOGIN SUPERUSER PASSWORD 'arc_admin_test'; END IF; END \$\$;"
-        sudo -u postgres psql -v ON_ERROR_STOP=1 -tc "SELECT 1 FROM pg_database WHERE datname = 'arc_admin_test'" | grep -q 1 || sudo -u postgres createdb -O arc_admin_test arc_admin_test
-        pg_isready -h 127.0.0.1 -p 5432 -U arc_admin_test -d arc_admin_test
+        sudo systemctl stop postgresql 2>/dev/null || true
+        ARC_ADMIN_TEST_PG_CONTAINER=arc-admin-ci-pg \
+          ARC_ADMIN_TEST_PG_PORT=5432 \
+          ./scripts/test-db.sh up >/dev/null
+        docker exec arc-admin-ci-pg psql -U arc_admin_test -d arc_admin_test -tAc "SELECT version();"

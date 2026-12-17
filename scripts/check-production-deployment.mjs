@@ -38,7 +38,8 @@ function checkProductionDeployment() {
   checkDockerfile(frontendDockerfile, "前端 Dockerfile");
 
   for (const expected of [
-    "postgres:17.10-bookworm",
+    "postgres:19.0-trixie",
+    "postgres-data:/var/lib/postgresql",
     'AUTO_MIGRATE: "false"',
     "condition: service_completed_successfully",
     "read_only: true",

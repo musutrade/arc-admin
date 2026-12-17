@@ -2,7 +2,7 @@
 
 # arc-admin
 
-面向生产环境的 RBAC 管理后台与全栈工程基线。前端使用 Angular 22 + Angular Material，后端使用 Rust（Axum + SQLX），数据存储为 PostgreSQL（生产基线 17.10，兼容 16+）。
+面向生产环境的 RBAC 管理后台与全栈工程基线。前端使用 Angular 22 + Angular Material，后端使用 Rust（Axum + SQLX），数据存储为 PostgreSQL 19（`19.0`）。
 <!-- ARC_PROJECT_HEADER_END -->
 
 当前框架版本为 `v2.3.0`。仓库内置身份认证、组织与部门、用户、角色、权限目录、权限分配、审计日志、`super_admin` MFA，以及开发、测试、部署和可观测性工具链。
@@ -39,7 +39,7 @@
 
 - Angular `22.3`、Angular Material `22.1`、TypeScript `6.0`、SCSS；
 - Rust（最新 `stable`）、Axum、SQLX、utoipa；
-- PostgreSQL（生产基线 `17.10`，本地开发/测试兼容 `16+`）；
+- PostgreSQL `19.0`（生产 `postgres:19.0-trixie`，本地/CI 测试 `postgres:19.0-alpine`）；
 - Node.js `24.18.0`；
 - Vitest、Playwright、Clippy、`cargo-llvm-cov`、ESLint、Prettier；
 - Docker Compose、Nginx、Prometheus、Loki、Alloy、Grafana，可选 OpenTelemetry/Tempo。
@@ -74,7 +74,7 @@ Node 版本由 `.node-version` 固定，Rust 默认跟随最新 `stable` 工具�
 # 一次性准备
 cd frontend && npm ci && cd ..
 [[ -f backend/.env ]] || cp backend/.env.example backend/.env
-docker pull postgres:16-alpine
+docker pull postgres:19.0-alpine
 ./scripts/install-gatehouse.sh
 rustup component add llvm-tools-preview
 cargo install cargo-llvm-cov --locked
