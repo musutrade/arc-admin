@@ -450,4 +450,24 @@ describe('RolesPage', () => {
     expect(getUsers).toHaveBeenCalledTimes(1);
     expect(fresh.nativeElement.querySelector('.member-avatar')?.textContent?.trim()).toBe('张');
   });
+
+  it('falls back to neutral placeholders for duplicate role names and zero-member roles', async () => {
+    page.roles.set([
+      { ...ROLES[0], id: '10', code: 'ops_a', name: '运营', members: 2, isActive: true },
+      { ...ROLES[0], id: '11', code: 'ops_b', name: '运营', members: 0, isActive: true },
+    ]);
+    page.roleMembers.set(
+      new Map([['运营', [{ id: '1', name: '张晓明', initials: '张', avatarColor: '1' }]]]),
+    );
+    await fixture.whenStable();
+
+    const cards = Array.from(
+      fixture.nativeElement.querySelectorAll('.role-card') as NodeListOf<HTMLElement>,
+    );
+    expect(cards).toHaveLength(2);
+    expect(cards[0].querySelectorAll('.member-avatar')).toHaveLength(0);
+    expect(cards[0].querySelectorAll('.members mat-icon')).toHaveLength(2);
+    expect(cards[1].querySelectorAll('.member-avatar')).toHaveLength(0);
+    expect(cards[1].querySelectorAll('.members mat-icon')).toHaveLength(0);
+  });
 });

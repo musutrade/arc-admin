@@ -107,8 +107,13 @@ export class RolesPage implements OnInit {
     void this.loadRoleMemberSamples();
   }
 
-  memberPreviews(roleName: string): readonly RoleMemberPreview[] {
-    return this.roleMembers().get(roleName) ?? [];
+  readonly ambiguousRoleNames = computed(() => duplicateRoleNames(this.roles()));
+
+  memberPreviews(role: Role): readonly RoleMemberPreview[] {
+    if (role.members <= 0 || this.ambiguousRoleNames().has(role.name)) {
+      return [];
+    }
+    return this.roleMembers().get(role.name) ?? [];
   }
 
   private async loadRoleMemberSamples(): Promise<void> {
@@ -349,7 +354,7 @@ export class RolesPage implements OnInit {
       await action();
       await this.auth.refreshSession();
       this.snackBar.open(success, '关闭', { duration: 3000 });
-      await this.loadRoles();
+      await Promise.all([this.loadRoles(), this.loadRoleMemberSamples()]);
     } catch (error) {
       this.showError(error, '操作失败，请稍后重试');
     } finally {
@@ -418,6 +423,20 @@ function buildCreateRolePayload(result: RoleEditorResult) {
     description: result.description || null,
     dataScope: result.dataScope,
   };
+}
+
+function duplicateRoleNames(roles: readonly Role[]): ReadonlySet<string> {
+  const counts = new Map<string, number>();
+  for (const role of roles) {
+    counts.set(role.name, (counts.get(role.name) ?? 0) + 1);
+  }
+  const duplicates = new Set<string>();
+  for (const [name, count] of counts) {
+    if (count > 1) {
+      duplicates.add(name);
+    }
+  }
+  return duplicates;
 }
 
 function groupRoleMemberPreviews(

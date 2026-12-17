@@ -196,6 +196,11 @@
           </button>
         }
       </div>
+      @if (roleNameAmbiguous() && canWrite() && canManageRoles() && !isSelf()) {
+        <p class="role-ambiguity-note" role="status">
+          检测到同名启用角色，为避免误授已锁定面板内角色修改，请先在角色管理中区分角色名称。
+        </p>
+      }
       @if (canEditRoles() && rolePickerOpen()) {
         <div class="inline-role-picker">
           <app-role-picker

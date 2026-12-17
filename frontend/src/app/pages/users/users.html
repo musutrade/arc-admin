@@ -67,7 +67,7 @@
         #roles
         aria-label="按角色筛选用户"
         [value]="roleFilter()"
-        (change)="applyRoleFilter(roles.value)"
+        (change)="applyRoleFilter(roles.value, roles)"
       >
         <option value="all">全部角色</option>
         @for (r of roleOptions(); track r) {
@@ -79,7 +79,7 @@
         #mfa
         aria-label="按二次验证状态筛选用户"
         [value]="mfaFilter()"
-        (change)="applyMfaFilter(mfa.value)"
+        (change)="applyMfaFilter(mfa.value, mfa)"
       >
         @for (option of mfaOptions; track option.value) {
           <option [value]="option.value">{{ option.label }}</option>
@@ -90,7 +90,7 @@
         #sorting
         aria-label="按创建时间或姓名排序用户"
         [value]="sortOption()"
-        (change)="applySort(sorting.value)"
+        (change)="applySort(sorting.value, sorting)"
       >
         @for (option of sortOptions; track option.value) {
           <option [value]="option.value">{{ option.label }}</option>
@@ -324,6 +324,7 @@
     [department]="canManageDepartment() ? departmentName(u) : null"
     [departments]="departmentList()"
     [roles]="grantableRoles()"
+    [allRoles]="allRoles()"
     [roleColors]="roleColors()"
     [status]="statusMeta[u.status]"
     [canWrite]="canWrite()"

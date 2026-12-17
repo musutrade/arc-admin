@@ -32,6 +32,10 @@ export const DEFAULT_APP_CONFIG: AppRuntimeConfig = Object.freeze({
   themeStorageKey: 'arc-admin-theme',
 });
 
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const RELATIVE_ORIGIN = 'https://app.invalid';
+
 function valueOrDefault(value: string | undefined, fallback: string): string {
   return value?.trim() || fallback;
 }
@@ -40,19 +44,39 @@ function optionalText(value: string | undefined): string | undefined {
   return value?.trim() || undefined;
 }
 
-function optionalSafeUrl(value: string | undefined, allowMailto = false): string | undefined {
-  const trimmed = value?.trim();
-  if (!trimmed) {
+function hasForbiddenUrlChars(value: string): boolean {
+  return CONTROL_CHARS.test(value) || value.includes('\\');
+}
+
+function isSafeRelativePath(value: string): boolean {
+  if (!value.startsWith('/') || value.startsWith('//')) {
+    return false;
+  }
+  try {
+    return new URL(value, RELATIVE_ORIGIN).origin === RELATIVE_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedAbsoluteUrl(value: string, allowMailto: boolean): boolean {
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.hostname.length > 0;
+    }
+    return allowMailto && parsed.protocol === 'mailto:' && parsed.pathname.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function optionalSafeUrl(value: string | undefined, allowMailto: boolean): string | undefined {
+  const trimmed = optionalText(value);
+  if (!trimmed || hasForbiddenUrlChars(trimmed)) {
     return undefined;
   }
-  if (trimmed.startsWith('/')) {
-    return trimmed.startsWith('//') ? undefined : trimmed;
-  }
-  const lower = trimmed.toLowerCase();
-  if (lower.startsWith('https://') || lower.startsWith('http://')) {
-    return trimmed;
-  }
-  if (allowMailto && lower.startsWith('mailto:')) {
+  if (isSafeRelativePath(trimmed) || isAllowedAbsoluteUrl(trimmed, allowMailto)) {
     return trimmed;
   }
   return undefined;
@@ -79,12 +103,12 @@ export function resolveRuntimeConfig(
     loginTitle: optionalText(config.loginTitle),
     loginSubtitle: optionalText(config.loginSubtitle),
     loginAnnouncement: optionalText(config.loginAnnouncement),
-    docsUrl: optionalSafeUrl(config.docsUrl),
-    statusUrl: optionalSafeUrl(config.statusUrl),
+    docsUrl: optionalSafeUrl(config.docsUrl, false),
+    statusUrl: optionalSafeUrl(config.statusUrl, false),
     contactAdminUrl: optionalSafeUrl(config.contactAdminUrl, true),
     systemStatusText: optionalText(config.systemStatusText),
-    privacyUrl: optionalSafeUrl(config.privacyUrl),
-    termsUrl: optionalSafeUrl(config.termsUrl),
+    privacyUrl: optionalSafeUrl(config.privacyUrl, false),
+    termsUrl: optionalSafeUrl(config.termsUrl, false),
     apiBaseUrl,
     themeStorageKey: valueOrDefault(config.themeStorageKey, `${appSlug}-theme`),
   });

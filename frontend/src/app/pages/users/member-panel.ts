@@ -38,6 +38,26 @@ export interface MemberPanelSavePayload {
   roleIds: string[];
 }
 
+export function duplicateActiveRoleNames(roles: readonly Role[]): ReadonlySet<string> {
+  const counts = new Map<string, number>();
+  for (const role of roles) {
+    if (!role.isActive) continue;
+    counts.set(role.name, (counts.get(role.name) ?? 0) + 1);
+  }
+  const duplicates = new Set<string>();
+  for (const [name, count] of counts) {
+    if (count > 1) {
+      duplicates.add(name);
+    }
+  }
+  return duplicates;
+}
+
+export function hasAmbiguousAssignedRole(user: User, allRoles: readonly Role[]): boolean {
+  const duplicates = duplicateActiveRoleNames(allRoles);
+  return user.roles.some((name) => duplicates.has(name));
+}
+
 @Component({
   selector: 'app-member-panel',
   imports: [
@@ -60,6 +80,7 @@ export class MemberPanel {
   readonly department = input<string | null>(null);
   readonly departments = input<readonly Department[]>([]);
   readonly roles = input<readonly Role[]>([]);
+  readonly allRoles = input<readonly Role[]>([]);
   readonly roleColors = input.required<ReadonlyMap<string, Role['color']>>();
   readonly status = input.required<{ label: string; tone: StatusBadgeTone }>();
   readonly canWrite = input(false);
@@ -80,12 +101,16 @@ export class MemberPanel {
   private readonly dialog = inject(MatDialog);
   private readonly sheet = viewChild.required<ElementRef<HTMLElement>>('sheet');
   private readonly compact = toSignal(inject(BreakpointObserver).observe('(max-width: 1280px)'));
+  private loadedUserId: string | null = null;
   readonly expanded = signal(false);
   readonly overlay = computed(() => this.expanded() || this.compact()?.matches === true);
   readonly canReadAudit = computed(() => this.auth.hasPermission('audit:logs:read'));
   readonly isSelf = computed(() => String(this.auth.currentUser()?.id) === this.user().id);
+  readonly roleNameAmbiguous = computed(() =>
+    hasAmbiguousAssignedRole(this.user(), this.catalogRoles()),
+  );
   readonly canEditRoles = computed(
-    () => this.canWrite() && this.canManageRoles() && !this.isSelf(),
+    () => this.canWrite() && this.canManageRoles() && !this.isSelf() && !this.roleNameAmbiguous(),
   );
   readonly canEditDepartment = computed(
     () =>
@@ -110,9 +135,16 @@ export class MemberPanel {
     email(path.email, { message: '请输入有效的邮箱地址' });
   });
 
-  readonly initialRoleIds = computed(() => activeRoleIds(this.user(), this.roles()));
+  readonly initialRoleIds = computed(() =>
+    activeRoleIds(this.user(), this.roles(), this.catalogRoles()),
+  );
   readonly displayedRoles = computed(() =>
-    resolveRoleNames(this.user(), this.roles(), this.draftRoleIds(), this.canEditRoles()),
+    resolveRoleNames(
+      this.user(),
+      this.roles(),
+      this.draftRoleIds(),
+      this.canEditRoles() && this.rolesTouched(),
+    ),
   );
   readonly dirty = computed(() =>
     hasDraftChanges(
@@ -128,7 +160,12 @@ export class MemberPanel {
   constructor() {
     effect(() => {
       const current = this.user();
-      untracked(() => this.resetDraftForUser(current));
+      untracked(() => {
+        if (this.loadedUserId !== current.id) {
+          this.loadedUserId = current.id;
+          this.resetDraftForUser(current);
+        }
+      });
     });
 
     effect(() => {
@@ -167,6 +204,11 @@ export class MemberPanel {
 
   hasUnsavedChanges(): boolean {
     return this.dirty();
+  }
+
+  resetDraft(): void {
+    this.loadedUserId = this.user().id;
+    this.resetDraftForUser(this.user());
   }
 
   toggleRolePicker(): void {
@@ -215,8 +257,14 @@ export class MemberPanel {
 
   async requestClose(): Promise<void> {
     if (await this.confirmDiscardIfDirty()) {
+      this.resetDraft();
       this.closed.emit();
     }
+  }
+
+  private catalogRoles(): readonly Role[] {
+    const full = this.allRoles();
+    return full.length > 0 ? full : this.roles();
   }
 
   private resetDraftForUser(user: User): void {
@@ -226,13 +274,20 @@ export class MemberPanel {
       departmentId: user.departmentId ? String(user.departmentId) : '',
     });
     this.rolesTouched.set(false);
-    this.draftRoleIds.set(activeRoleIds(user, this.roles()));
+    this.draftRoleIds.set(activeRoleIds(user, this.roles(), this.catalogRoles()));
     this.rolePickerOpen.set(false);
   }
 }
 
-function activeRoleIds(user: User, roles: readonly Role[]): string[] {
-  return roles
+function activeRoleIds(
+  user: User,
+  grantableRoles: readonly Role[],
+  allRoles: readonly Role[],
+): string[] {
+  if (hasAmbiguousAssignedRole(user, allRoles)) {
+    return [];
+  }
+  return grantableRoles
     .filter((role) => role.isActive && user.roles.includes(role.name))
     .map((role) => role.id);
 }
@@ -241,9 +296,9 @@ function resolveRoleNames(
   user: User,
   roles: readonly Role[],
   draftRoleIds: readonly string[],
-  canEditRoles: boolean,
+  useDraft: boolean,
 ): readonly string[] {
-  if (!canEditRoles || roles.length === 0) {
+  if (!useDraft || roles.length === 0) {
     return user.roles;
   }
   const byId = new Map(roles.map((role) => [role.id, role.name]));
@@ -258,16 +313,27 @@ function hasDraftChanges(
   canEditRoles: boolean,
   canEditDepartment: boolean,
 ): boolean {
+  if (hasProfileChanges(user, draft, canEditDepartment)) {
+    return true;
+  }
+  return canEditRoles && hasRoleSelectionChanges(initialRoles, draftRoles);
+}
+
+function hasProfileChanges(
+  user: User,
+  draft: { displayName: string; email: string; departmentId: string },
+  canEditDepartment: boolean,
+): boolean {
   if (draft.displayName.trim() !== user.name || draft.email.trim() !== user.email) {
     return true;
   }
-  const nextDepartment = Number(draft.departmentId) || null;
-  if (canEditDepartment && nextDepartment !== user.departmentId) {
-    return true;
-  }
-  if (!canEditRoles) {
-    return false;
-  }
+  return canEditDepartment && (Number(draft.departmentId) || null) !== user.departmentId;
+}
+
+function hasRoleSelectionChanges(
+  initialRoles: readonly string[],
+  draftRoles: readonly string[],
+): boolean {
   return (
     initialRoles.length !== draftRoles.length || initialRoles.some((id) => !draftRoles.includes(id))
   );

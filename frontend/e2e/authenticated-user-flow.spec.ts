@@ -66,6 +66,19 @@ let roles: ApiRole[] = [
     members: 0,
     permissionGroupIds: [1],
   },
+  {
+    id: 3,
+    code: 'operator',
+    name: '运营专员',
+    category: '业务',
+    icon: 'work',
+    color: 'warning',
+    description: '管理日常业务运营',
+    dataScope: 'department',
+    isActive: true,
+    members: 0,
+    permissionGroupIds: [1],
+  },
 ];
 
 test('logs in, uses permission-aware navigation, and creates a user', async ({
@@ -79,6 +92,8 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
   const stepUpRequests: StepUpRequest[] = [];
   let roleStatusUpdateRequest: UpdateRoleRequest | null = null;
   let statusUpdateRequest: UpdateUserRequest | null = null;
+  let roleAssignRequest: { userId: number; roleIds: number[]; stepUpToken: string | null } | null =
+    null;
 
   await page.route('**/config.js', async (route) => {
     await route.fulfill({
@@ -294,6 +309,23 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
       users = [...users, created];
       roles = roles.map((role) => (role.id === 2 ? { ...role, members: role.members + 1 } : role));
       await route.fulfill({ status: 201, json: created });
+    } else if (/^\/api\/v1\/users\/\d+\/roles$/.test(path) && request.method() === 'PUT') {
+      const userId = Number(path.split('/').at(-2));
+      const payload = request.postDataJSON() as { roleIds: number[] };
+      roleAssignRequest = {
+        userId,
+        roleIds: payload.roleIds,
+        stepUpToken: request.headers()['x-step-up-token'] ?? null,
+      };
+      const assignedNames = roles
+        .filter((role) => payload.roleIds.includes(role.id))
+        .map((role) => role.name);
+      users = users.map((user) => (user.id === userId ? { ...user, roles: assignedNames } : user));
+      roles = roles.map((role) => ({
+        ...role,
+        members: users.filter((user) => user.roles.includes(role.name)).length,
+      }));
+      await route.fulfill({ status: 204 });
     } else if (/^\/api\/v1\/users\/\d+$/.test(path) && request.method() === 'PUT') {
       const userId = Number(path.split('/').at(-1));
       const payload = request.postDataJSON() as UpdateUserRequest;
@@ -619,6 +651,23 @@ test('logs in, uses permission-aware navigation, and creates a user', async ({
 
   const createdUserRow = page.getByRole('row').filter({ hasText: '新用户' });
   await createdUserRow.getByRole('button', { name: '查看成员详情 新用户' }).click();
+  await memberDetail.getByRole('button', { name: '添加或调整成员角色' }).click();
+  await memberDetail.getByRole('checkbox', { name: /运营专员/ }).check();
+  await memberDetail.getByRole('button', { name: '保存更改 新用户' }).click();
+  await completeStepUp('角色分配需要再认证');
+  expect(roleAssignRequest).toEqual({
+    userId: 2,
+    roleIds: [2, 3],
+    stepUpToken: 'step-up-token',
+  });
+  expect(stepUpRequests.at(-1)?.scope).toBe('users.roles.write');
+  await expect(createdUserRow).toContainText('运营专员');
+  await expect(memberDetail.locator('.chip', { hasText: '运营专员' })).toBeVisible();
+  const roleUpdateSnackBar = page.locator('mat-snack-bar-container');
+  await expect(roleUpdateSnackBar).toContainText('已更新 新用户');
+  await roleUpdateSnackBar.getByRole('button', { name: '关闭' }).click();
+  await expect(roleUpdateSnackBar).toBeHidden();
+
   await memberDetail.getByRole('button', { name: '暂停账号 新用户' }).click();
   const deactivateDialog = page.locator('mat-dialog-container');
   await expect(deactivateDialog.getByRole('heading', { name: '暂停账号' })).toBeVisible();

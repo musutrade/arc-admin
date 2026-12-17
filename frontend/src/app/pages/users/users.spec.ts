@@ -973,4 +973,166 @@ describe('UsersPage', () => {
     await Promise.all([firstBatch, secondBatch]);
     expect(dialogOpen).toHaveBeenCalledTimes(1);
   });
+
+  it('locks panel role editing and prevents assignUserRoles when member has an ambiguous duplicate role name (M1)', async () => {
+    const duplicateRoles: Role[] = [
+      { ...ROLES[1], id: '21', code: 'ops_a', name: '运营', isActive: true },
+      { ...ROLES[1], id: '22', code: 'ops_b', name: '运营', isActive: true },
+      { ...ROLES[1], id: '23', code: 'viewer', name: '查看者', isActive: true },
+    ];
+    const ambiguousUser: User = { ...USERS[0], roles: ['运营'] };
+    grantedPermissions.set(new Set(['dashboard:analytics:read', 'user:write', 'user:roles:write']));
+    page.allRoles.set(duplicateRoles);
+    page.grantableRoles.set(duplicateRoles);
+    page.users.set([ambiguousUser]);
+    page.memberId.set(ambiguousUser.id);
+    await fixture.whenStable();
+
+    const panel = fixture.nativeElement.querySelector('app-member-panel') as HTMLElement;
+    expect(panel.querySelector('button.chip.add')).toBeNull();
+    expect(panel.querySelector('.role-ambiguity-note')?.textContent).toContain(
+      '检测到同名启用角色',
+    );
+    expect(panel.textContent).toContain('运营');
+
+    assignUserRoles.mockClear();
+    updateUser.mockClear();
+    await page.onSaveMember(ambiguousUser, {
+      displayName: 'Sarah Renamed',
+      email: ambiguousUser.email,
+      departmentId: 1,
+      roleIds: ['21', '22', '23'],
+    });
+    expect(updateUser).toHaveBeenCalledWith(
+      '1',
+      { displayName: 'Sarah Renamed', email: ambiguousUser.email },
+      undefined,
+    );
+    expect(assignUserRoles).not.toHaveBeenCalled();
+  });
+
+  it('guards unsaved drafts against filter/route/leave transitions and preserves drafts across non-save refreshes (M3)', async () => {
+    grantedPermissions.set(
+      new Set(['dashboard:analytics:read', 'user:write', 'user:admin:deactivate']),
+    );
+    const trigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    nameInput.value = 'Sarah Draft';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const dialogOpen = vi
+      .spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(false) } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(false) } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(false) } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never);
+
+    // 1. Cancel MFA filter change -> keeps original filter & draft
+    getUsers.mockClear();
+    page.applyMfaFilter('enabled');
+    await fixture.whenStable();
+    expect(page.mfaFilter()).toBe('all');
+    expect(getUsers).not.toHaveBeenCalled();
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('Sarah Draft');
+
+    // 2. Cancel browser back / route transition -> restores URL & keeps draft
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/');
+    await fixture.whenStable();
+    expect(page.member()?.id).toBe('1');
+    expect(router.url).toContain('member=1');
+
+    // 3. canLeavePage blocks leaving page (e.g. audit-logs link) when cancelled
+    await expect(Promise.resolve(page.canLeavePage())).resolves.toBe(false);
+
+    // 4. Non-save status toggle refreshes users with new object but preserves same-ID draft
+    await page.onToggleStatus(USERS[0]);
+    await fixture.whenStable();
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('Sarah Draft');
+
+    // 5. Confirming filter discard applies the filter and clears draft
+    page.applyMfaFilter('enabled');
+    await vi.waitFor(() => expect(page.mfaFilter()).toBe('enabled'));
+    expect(dialogOpen).toHaveBeenCalledTimes(6);
+  });
+
+  it('activates wide-screen auto-selected first row with URL/focus/Esc and clears stale member under status filter (M5)', async () => {
+    const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1440);
+    window.sessionStorage.removeItem('arc-admin-member-panel');
+    try {
+      grantedPermissions.set(
+        new Set(['dashboard:analytics:read', 'user:write', 'user:admin:deactivate']),
+      );
+      fixture.destroy();
+      fixture = TestBed.createComponent(UsersPage);
+      page = fixture.componentInstance;
+      await fixture.whenStable();
+
+      expect(page.member()?.id).toBe('1');
+      const router = TestBed.inject(Router);
+      expect(router.url).not.toContain('member=1');
+
+      const firstTrigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+      firstTrigger.click();
+      await fixture.whenStable();
+
+      expect(router.url).toContain('member=1');
+      const sheet = fixture.nativeElement.querySelector('app-member-panel aside') as HTMLElement;
+      expect(document.activeElement).toBe(sheet);
+
+      sheet.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await fixture.whenStable();
+      expect(page.member()).toBeUndefined();
+      expect(document.activeElement).toBe(firstTrigger);
+
+      // Pause active user under status=active filter -> stale memberId & URL cleared while keeping filter
+      page.applyStatusFilter('active');
+      await fixture.whenStable();
+      const activeUser = page.users()[0];
+      const activeTrigger = fixture.nativeElement.querySelector(
+        '.open-detail',
+      ) as HTMLButtonElement;
+      activeTrigger.click();
+      await fixture.whenStable();
+      expect(router.url).toContain(`member=${activeUser.id}`);
+
+      const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+      vi.spyOn(dialog, 'open')
+        .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+        .mockReturnValueOnce({
+          afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+        } as never);
+      getUsers.mockResolvedValueOnce({
+        items: page.users().filter((u) => u.id !== activeUser.id),
+        total: page.users().length - 1,
+        page: 1,
+        pageSize: 10,
+        roleOptions: ['Auditor', 'Editor', 'Viewer'],
+      });
+      await page.onToggleStatus(activeUser);
+      await fixture.whenStable();
+
+      expect(page.memberId()).toBeNull();
+      expect(page.statusFilter()).toBe('active');
+      expect(router.url).not.toContain('member=');
+    } finally {
+      window.sessionStorage.removeItem('arc-admin-member-panel');
+      width.mockRestore();
+    }
+  });
 });

@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { API_BASE_URL } from '../runtime-config';
-import { DashboardApiService } from './dashboard-api.service';
+import { DashboardApiService, buildUserStatCards } from './dashboard-api.service';
 
 describe('DashboardApiService', () => {
   let service: DashboardApiService;
@@ -78,5 +78,67 @@ describe('DashboardApiService', () => {
         chart: { kind: 'bar', ratio: 0.1 },
       }),
     ]);
+  });
+
+  it('handles zero totals, declining/flat/null trends, and exposes getUserStats', async () => {
+    const declining = buildUserStatCards({
+      totalUsers: 0,
+      activeUsers: 0,
+      totalRoles: 1,
+      totalPermissions: 5,
+      suspendedUsers: 0,
+      mfaEnabledUsers: 0,
+      activeUsers30d: 2,
+      previousActiveUsers30d: 4,
+      activeUsers30dChangePercent: -50,
+      dailyActiveTrend: [],
+      newUsers7d: 0,
+      dailyNewUsers: [],
+    });
+    expect(declining[0].trend).toBe('↓ 50.0%');
+    expect(declining[0].trendTone).toBe('danger');
+    expect(declining[0].subtitle).toBe('日均 0 人登录');
+    expect(declining[1].value).toBe('0');
+    expect(declining[3].ratio).toBeUndefined();
+
+    const flat = buildUserStatCards({
+      totalUsers: 2,
+      activeUsers: 2,
+      totalRoles: 1,
+      totalPermissions: 5,
+      suspendedUsers: 0,
+      mfaEnabledUsers: 1,
+      activeUsers30d: 2,
+      previousActiveUsers30d: 2,
+      activeUsers30dChangePercent: 0,
+      dailyActiveTrend: [
+        { date: '2026-12-16', count: 1 },
+        { date: '2026-12-17', count: 2 },
+      ],
+      newUsers7d: 1,
+      dailyNewUsers: [{ date: '2026-12-17', count: 1 }],
+    });
+    expect(flat[0].trend).toBe('持平 0.0%');
+    expect(flat[0].trendTone).toBeUndefined();
+    expect(flat[0].subtitle).toBe('日均 1.5 人登录');
+
+    const cardsPromise = service.getUserStats();
+    http.expectOne('/api/v1/dashboard/stats').flush({
+      totalUsers: 1,
+      activeUsers: 1,
+      totalRoles: 1,
+      totalPermissions: 1,
+      suspendedUsers: 0,
+      mfaEnabledUsers: 0,
+      activeUsers30d: 1,
+      previousActiveUsers30d: 0,
+      activeUsers30dChangePercent: null,
+      dailyActiveTrend: [{ date: '2026-12-17', count: 12 }],
+      newUsers7d: 0,
+      dailyNewUsers: [],
+    });
+    const cards = await cardsPromise;
+    expect(cards[0].trend).toBeUndefined();
+    expect(cards[0].subtitle).toBe('日均 12 人登录');
   });
 });

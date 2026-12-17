@@ -238,6 +238,16 @@ h3 {
   color: var(--ui-text-3);
 }
 
+.role-ambiguity-note {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-warning-soft);
+  color: var(--ui-color-warning);
+  font-size: var(--ui-size-caption);
+  line-height: 1.5;
+}
+
 .inline-form {
   display: grid;
   gap: 10px;

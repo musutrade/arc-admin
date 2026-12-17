@@ -323,4 +323,32 @@ describe('LoginPage', () => {
     expect(root.querySelector('footer a[href="https://example.test/privacy"]')).not.toBeNull();
     expect(root.querySelector('footer a[href="https://example.test/terms"]')).not.toBeNull();
   });
+
+  it('submits on form enter and prevents duplicate submissions while loading', async () => {
+    let resolveLogin!: (value: LoginResponse) => void;
+    auth.login.mockImplementationOnce(
+      () => new Promise<LoginResponse>((resolve) => (resolveLogin = resolve)),
+    );
+
+    const root: HTMLElement = fixture.nativeElement;
+    page.loginModel.set({ username: 'admin', password: 'password123', remember: true });
+    await fixture.whenStable();
+
+    const form = root.querySelector('form') as HTMLFormElement;
+    const inlineBtn = root.querySelector('button.inline-submit-btn') as HTMLButtonElement;
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+
+    expect(auth.login).toHaveBeenCalledTimes(1);
+    expect(page.loading()).toBe(true);
+    expect(inlineBtn.disabled).toBe(true);
+    expect(inlineBtn.getAttribute('aria-label')).toBe('正在登录');
+
+    inlineBtn.click();
+    expect(auth.login).toHaveBeenCalledTimes(1);
+
+    resolveLogin({ status: 'authenticated', methods: [], recoveryCodes: [] });
+    await vi.waitFor(() => expect(router.navigate).toHaveBeenCalledWith(['/']));
+    expect(page.loading()).toBe(false);
+  });
 });

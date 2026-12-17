@@ -190,7 +190,7 @@
           }
           <div class="role-card-foot">
             <div class="role-members">
-              @let previews = memberPreviews(r.name);
+              @let previews = memberPreviews(r);
               @if (previews.length) {
                 <span class="members" aria-hidden="true">
                   @for (member of previews; track member.id) {

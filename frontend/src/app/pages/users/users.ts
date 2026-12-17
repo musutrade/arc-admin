@@ -33,7 +33,8 @@ import { Department } from '../../features/departments/models/department.model';
 import { DashboardStats } from '../../generated/api/models/dashboard-stats';
 import { CreateUserRequest } from '../../generated/api/models/create-user-request';
 import { UpdateUserRequest } from '../../generated/api/models/update-user-request';
-import { MemberPanel, MemberPanelSavePayload } from './member-panel';
+import { HasUnsavedChanges } from '../../app.routes';
+import { MemberPanel, MemberPanelSavePayload, hasAmbiguousAssignedRole } from './member-panel';
 import { SegmentedComponent } from '../../shared/ui/segmented/segmented';
 import { PasswordDialog } from './password.dialog';
 import { RoleSelectionDialog } from './role-selection.dialog';
@@ -114,7 +115,7 @@ const STATUS_META: Record<UserStatus, { tone: StatusBadgeTone; label: string }> 
   templateUrl: './users.html',
   styleUrl: './users.scss',
 })
-export class UsersPage implements OnInit {
+export class UsersPage implements OnInit, HasUnsavedChanges {
   readonly users = signal<User[]>([]);
   readonly stats = signal<StatCard[]>([]);
   readonly dashboardStats = signal<DashboardStats | null>(null);
@@ -154,6 +155,7 @@ export class UsersPage implements OnInit {
   );
   readonly departments = signal<ReadonlyMap<number, string>>(new Map());
   readonly departmentList = signal<readonly Department[]>([]);
+  readonly allRoles = signal<readonly Role[]>([]);
   readonly grantableRoles = signal<readonly Role[]>([]);
   readonly roleColors = signal<ReadonlyMap<string, Role['color']>>(new Map());
   readonly canSelect = computed(() => this.canDeactivate() || this.canManageRoles());
@@ -183,6 +185,8 @@ export class UsersPage implements OnInit {
   private readonly panel = viewChild(MemberPanel);
   private lastTrigger?: HTMLButtonElement;
   private requestSequence = 0;
+  private committedSearch = '';
+  private internalNavigation = false;
 
   private readonly dashboardApi = inject(DashboardApiService);
   private readonly departmentApi = inject(DepartmentApiService);
@@ -240,6 +244,10 @@ export class UsersPage implements OnInit {
     () => this.activeFilterCount() > 0 || this.sortOption() !== 'createdAt:desc',
   );
 
+  canLeavePage(): boolean | Promise<boolean> {
+    return this.confirmDiscardIfDirty();
+  }
+
   retry(): void {
     void this.loadData();
     void this.loadStats();
@@ -287,10 +295,12 @@ export class UsersPage implements OnInit {
       void this.roleApi
         .getRoles()
         .then((roles) => {
+          this.allRoles.set(roles);
           this.roleColors.set(new Map(roles.map((role) => [role.name, role.color])));
           this.grantableRoles.set(this.filterGrantableRoles(roles));
         })
         .catch(() => {
+          this.allRoles.set([]);
           this.roleColors.set(new Map());
           this.grantableRoles.set([]);
         });
@@ -298,47 +308,85 @@ export class UsersPage implements OnInit {
   }
 
   private applyRoute(params: ParamMap): void {
-    this.memberId.set(params.get('member'));
-    const search = params.get('search') ?? '';
-    const page = Number(params.get('page'));
-    const pageNumber = Number.isSafeInteger(page) && page > 0 ? page : 1;
-    const role = params.get('role') || 'all';
-    const status = selectedOption(this.statusOptions(), params.get('status'));
-    const mfa = selectedOption([...this.mfaOptions], params.get('mfa')) as
-      'all' | 'enabled' | 'disabled';
-    const sort = selectedOption(this.sortOptions, params.get('sort'));
-    const sameQuery = [
-      search === this.search(),
-      pageNumber === this.page(),
-      role === this.roleFilter(),
-      status === this.statusFilter(),
-      mfa === this.mfaFilter(),
-      sort === this.sortOption(),
-    ].every(Boolean);
+    const parsed = parseRouteState(params, this.statusOptions(), this.mfaOptions, this.sortOptions);
+    const sameQuery = this.isSameQuery(parsed);
+    const unchanged = this.requestSequence > 0 && sameQuery && parsed.member === this.memberId();
+    const internal = this.consumeInternalNavigation();
+    if (unchanged) {
+      return;
+    }
+    if (!internal && this.hasDirtyRouteDraft()) {
+      void this.handleDirtyRouteChange(parsed, sameQuery);
+      return;
+    }
+    this.commitRouteState(parsed, sameQuery);
+  }
+
+  private consumeInternalNavigation(): boolean {
+    const wasInternal = this.internalNavigation;
+    this.internalNavigation = false;
+    return wasInternal;
+  }
+
+  private hasDirtyRouteDraft(): boolean {
+    return this.requestSequence > 0 && this.panel()?.hasUnsavedChanges() === true;
+  }
+
+  private isSameQuery(parsed: ParsedRouteState): boolean {
+    return (
+      parsed.search === this.committedSearch &&
+      parsed.page === this.page() &&
+      parsed.role === this.roleFilter() &&
+      parsed.status === this.statusFilter() &&
+      parsed.mfa === this.mfaFilter() &&
+      parsed.sort === this.sortOption()
+    );
+  }
+
+  private async handleDirtyRouteChange(
+    parsed: ParsedRouteState,
+    sameQuery: boolean,
+  ): Promise<void> {
+    if (!(await this.confirmDiscardIfDirty())) {
+      this.navigateToMember(this.memberId(), true);
+      return;
+    }
+    this.panel()?.resetDraft();
+    this.commitRouteState(parsed, sameQuery);
+  }
+
+  private commitRouteState(parsed: ParsedRouteState, sameQuery: boolean): void {
+    this.memberId.set(parsed.member);
     if (this.requestSequence > 0 && sameQuery) return;
-    this.search.set(search);
-    this.page.set(pageNumber);
-    this.roleFilter.set(role);
-    this.statusFilter.set(status);
-    this.mfaFilter.set(mfa);
-    this.sortOption.set(sort);
+    this.committedSearch = parsed.search;
+    this.search.set(parsed.search);
+    this.page.set(parsed.page);
+    this.roleFilter.set(parsed.role);
+    this.statusFilter.set(parsed.status);
+    this.mfaFilter.set(parsed.mfa);
+    this.sortOption.set(parsed.sort);
     void this.loadData();
   }
 
   private navigateToMember(id: string | null, replaceUrl: boolean): void {
-    void this.router.navigate([], {
-      relativeTo: this.route,
-      replaceUrl,
-      queryParams: {
-        member: id,
-        search: this.search() || null,
-        page: this.page() > 1 ? this.page() : null,
-        role: this.roleFilter() !== 'all' ? this.roleFilter() : null,
-        status: this.statusFilter() !== 'all' ? this.statusFilter() : null,
-        mfa: this.mfaFilter() !== 'all' ? this.mfaFilter() : null,
-        sort: this.sortOption() !== 'createdAt:desc' ? this.sortOption() : null,
-      },
-    });
+    this.internalNavigation = true;
+    void this.router
+      .navigate([], {
+        relativeTo: this.route,
+        replaceUrl,
+        queryParams: {
+          member: id,
+          search: this.committedSearch || null,
+          page: this.page() > 1 ? this.page() : null,
+          role: this.roleFilter() !== 'all' ? this.roleFilter() : null,
+          status: this.statusFilter() !== 'all' ? this.statusFilter() : null,
+          mfa: this.mfaFilter() !== 'all' ? this.mfaFilter() : null,
+          sort: this.sortOption() !== 'createdAt:desc' ? this.sortOption() : null,
+        },
+      })
+      .finally(() => {
+        this.internalNavigation = false;
+      });
   }
 
   onRowClick(user: User, event: MouseEvent, trigger: HTMLButtonElement): void {
@@ -350,16 +398,19 @@ export class UsersPage implements OnInit {
   }
 
   async showMember(user: User, trigger: HTMLButtonElement): Promise<void> {
-    if (this.memberId() === user.id) {
-      return;
-    }
-    if (this.panel()?.hasUnsavedChanges() && !(await this.panel()?.confirmDiscardIfDirty())) {
+    const switching = this.memberId() !== user.id;
+    if (switching && !(await this.confirmDiscardIfDirty())) {
       return;
     }
     this.lastTrigger = trigger;
     this.rememberPanel(true);
-    this.memberId.set(user.id);
-    this.navigateToMember(user.id, false);
+    if (switching) {
+      this.panel()?.resetDraft();
+      this.memberId.set(user.id);
+    }
+    if (this.route.snapshot.queryParamMap.get('member') !== user.id) {
+      this.navigateToMember(user.id, !switching);
+    }
     afterNextRender(() => this.panel()?.focus(), { injector: this.injector });
   }
 
@@ -368,6 +419,29 @@ export class UsersPage implements OnInit {
     this.rememberPanel(false);
     this.navigateToMember(null, true);
     this.lastTrigger?.focus();
+  }
+
+  private confirmDiscardIfDirty(): boolean | Promise<boolean> {
+    const panel = this.panel();
+    return panel?.hasUnsavedChanges() ? panel.confirmDiscardIfDirty() : true;
+  }
+
+  private runGuardedQueryChange(apply: () => void, onCancel?: () => void): void {
+    const decision = this.confirmDiscardIfDirty();
+    if (decision === true) {
+      apply();
+      this.refreshList();
+      return;
+    }
+    void Promise.resolve(decision).then((confirmed) => {
+      if (!confirmed) {
+        onCancel?.();
+        return;
+      }
+      this.panel()?.resetDraft();
+      apply();
+      this.refreshList();
+    });
   }
 
   private refreshList(): void {
@@ -409,9 +483,7 @@ export class UsersPage implements OnInit {
       this.page.set(result.page);
       this.roleOptions.set(result.roleOptions);
       this.selected.set(new Set());
-      if (this.showFirstMember()) {
-        this.memberId.set(result.items[0]?.id ?? null);
-      }
+      this.reconcileSelectedMember(result.items);
       this.hasLoaded.set(true);
     } catch (error) {
       if (requestSequence === this.requestSequence) {
@@ -421,6 +493,20 @@ export class UsersPage implements OnInit {
       if (requestSequence === this.requestSequence) {
         this.loading.set(false);
       }
+    }
+  }
+
+  private reconcileSelectedMember(items: readonly User[]): void {
+    const activeId = this.memberId();
+    if (activeId && !items.some((item) => item.id === activeId)) {
+      this.memberId.set(null);
+      if (this.route.snapshot.queryParamMap.get('member') === activeId) {
+        this.navigateToMember(null, true);
+      }
+      return;
+    }
+    if (this.showFirstMember()) {
+      this.memberId.set(items[0]?.id ?? null);
     }
   }
 
@@ -441,51 +527,76 @@ export class UsersPage implements OnInit {
   }
 
   searchUsers(value: string): void {
-    this.search.set(value);
-    this.page.set(1);
-    this.refreshList();
+    this.runGuardedQueryChange(
+      () => {
+        this.committedSearch = value;
+        this.search.set(value);
+        this.page.set(1);
+      },
+      () => this.search.set(this.committedSearch),
+    );
   }
 
-  applyRoleFilter(value: string): void {
-    this.roleFilter.set(value);
-    this.page.set(1);
-    this.refreshList();
+  applyRoleFilter(value: string, select?: HTMLSelectElement): void {
+    this.runGuardedQueryChange(
+      () => {
+        this.roleFilter.set(value);
+        this.page.set(1);
+      },
+      () => {
+        if (select) select.value = this.roleFilter();
+      },
+    );
   }
 
   applyStatusFilter(value: string): void {
-    this.statusFilter.set(value);
-    this.page.set(1);
-    this.refreshList();
+    this.runGuardedQueryChange(() => {
+      this.statusFilter.set(value);
+      this.page.set(1);
+    });
   }
 
-  applyMfaFilter(value: string): void {
+  applyMfaFilter(value: string, select?: HTMLSelectElement): void {
     const next = selectedOption([...this.mfaOptions], value) as 'all' | 'enabled' | 'disabled';
-    this.mfaFilter.set(next);
-    this.page.set(1);
-    this.refreshList();
+    this.runGuardedQueryChange(
+      () => {
+        this.mfaFilter.set(next);
+        this.page.set(1);
+      },
+      () => {
+        if (select) select.value = this.mfaFilter();
+      },
+    );
   }
 
-  applySort(value: string): void {
-    this.sortOption.set(value);
-    this.page.set(1);
-    this.refreshList();
+  applySort(value: string, select?: HTMLSelectElement): void {
+    this.runGuardedQueryChange(
+      () => {
+        this.sortOption.set(value);
+        this.page.set(1);
+      },
+      () => {
+        if (select) select.value = this.sortOption();
+      },
+    );
   }
 
   resetFilters(): void {
-    this.search.set('');
-    this.roleFilter.set('all');
-    this.statusFilter.set('all');
-    this.mfaFilter.set('all');
-    this.sortOption.set('createdAt:desc');
-    this.page.set(1);
-    this.refreshList();
+    this.runGuardedQueryChange(() => {
+      this.committedSearch = '';
+      this.search.set('');
+      this.roleFilter.set('all');
+      this.statusFilter.set('all');
+      this.mfaFilter.set('all');
+      this.sortOption.set('createdAt:desc');
+      this.page.set(1);
+    });
   }
 
   goToPage(p: number): void {
     const next = Math.min(Math.max(1, p), this.totalPages());
     if (next !== this.page()) {
-      this.page.set(next);
-      this.refreshList();
+      this.runGuardedQueryChange(() => this.page.set(next));
     }
   }
 
@@ -544,10 +655,12 @@ export class UsersPage implements OnInit {
   }
 
   async onSaveMember(user: User, payload: MemberPanelSavePayload): Promise<void> {
+    const catalog = this.allRoles().length > 0 ? this.allRoles() : this.grantableRoles();
+    const roleAmbiguous = hasAmbiguousAssignedRole(user, catalog);
     const context: UserEditorContext = {
       roles: [...this.grantableRoles()],
       departments: [...this.departmentList()],
-      canManageRoles: this.canManageRoles() && !this.isCurrentUser(user),
+      canManageRoles: this.canManageRoles() && !this.isCurrentUser(user) && !roleAmbiguous,
       canManageStatus: false,
       canResetPassword: false,
       canManageDepartment: this.canManageDepartment() && !this.isCurrentUser(user),
@@ -561,7 +674,10 @@ export class UsersPage implements OnInit {
       roleIds: payload.roleIds,
       departmentId: payload.departmentId,
     };
-    await this.saveEditedUser(user, result, context);
+    const saved = await this.saveEditedUser(user, result, context);
+    if (saved) {
+      this.panel()?.resetDraft();
+    }
   }
 
   async onResetPassword(user: User): Promise<void> {
@@ -782,17 +898,17 @@ export class UsersPage implements OnInit {
     user: User,
     result: UserEditorResult,
     context: UserEditorContext,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const plan = buildUserEditPlan(user, result, context);
     if (!plan.updateNeeded && !plan.rolesChanged) {
       this.snackBar.open('未检测到需要保存的变更', '关闭', { duration: 3000 });
-      return;
+      return false;
     }
     const authorization = await this.authorizeUserEdit(plan);
     if (!authorization) {
-      return;
+      return false;
     }
-    await this.runMutation(
+    return this.runMutation(
       () => this.applyUserEdit(user.id, result.roleIds, plan, authorization),
       `已更新 ${result.displayName}`,
     );
@@ -885,15 +1001,17 @@ export class UsersPage implements OnInit {
     return this.auth.currentUser()?.departmentId ?? null;
   }
 
-  private async runMutation(action: () => Promise<unknown>, success: string): Promise<void> {
+  private async runMutation(action: () => Promise<unknown>, success: string): Promise<boolean> {
     this.busy.set(true);
     try {
       await action();
       await this.auth.refreshSession();
       this.snackBar.open(success, '关闭', { duration: 3000 });
       await Promise.all([this.loadData(), this.loadStats()]);
+      return true;
     } catch (error) {
       this.showError(error, '操作失败，请稍后重试');
+      return false;
     } finally {
       this.busy.set(false);
     }
@@ -1007,7 +1125,35 @@ export class UsersPage implements OnInit {
   }
 }
 
-function selectedOption(options: { value: string }[], value: string | null): string {
+interface ParsedRouteState {
+  member: string | null;
+  search: string;
+  page: number;
+  role: string;
+  status: string;
+  mfa: 'all' | 'enabled' | 'disabled';
+  sort: string;
+}
+
+function parseRouteState(
+  params: ParamMap,
+  statusOptions: readonly { value: string }[],
+  mfaOptions: readonly { value: 'all' | 'enabled' | 'disabled' }[],
+  sortOptions: readonly { value: string }[],
+): ParsedRouteState {
+  const page = Number(params.get('page'));
+  return {
+    member: params.get('member'),
+    search: params.get('search') ?? '',
+    page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+    role: params.get('role') || 'all',
+    status: selectedOption(statusOptions, params.get('status')),
+    mfa: selectedOption(mfaOptions, params.get('mfa')) as 'all' | 'enabled' | 'disabled',
+    sort: selectedOption(sortOptions, params.get('sort')),
+  };
+}
+
+function selectedOption(options: readonly { value: string }[], value: string | null): string {
   return options.find((option) => option.value === value)?.value ?? options[0].value;
 }
 

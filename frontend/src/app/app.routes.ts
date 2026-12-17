@@ -1,7 +1,14 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, RedirectFunction, Router, Routes } from '@angular/router';
+import { CanActivateFn, CanDeactivateFn, RedirectFunction, Router, Routes } from '@angular/router';
 import { AuthService } from './core/auth.service';
 import { ROUTE_ACCESS, defaultLandingRoute } from './app.navigation';
+
+export interface HasUnsavedChanges {
+  canLeavePage(): boolean | Promise<boolean>;
+}
+
+export const unsavedChangesGuard: CanDeactivateFn<HasUnsavedChanges> = (component) =>
+  component.canLeavePage ? component.canLeavePage() : true;
 
 /** 无需登录即可访问的错误页 */
 const PUBLIC_PATHS = new Set(['403', '404', '500']);
@@ -59,6 +66,7 @@ export const routes: Routes = [
       {
         path: 'users',
         canActivate: [permissionGuard],
+        canDeactivate: [unsavedChangesGuard],
         data: { permissions: ROUTE_ACCESS.users },
         loadComponent: () => import('./pages/users/users').then((m) => m.UsersPage),
       },

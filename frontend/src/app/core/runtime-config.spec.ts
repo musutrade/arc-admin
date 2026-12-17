@@ -41,23 +41,23 @@ describe('runtime product config', () => {
       loginTitle: ' 欢迎回来，\n继续工作。 ',
       loginSubtitle: ' 使用公司账号登录 ',
       loginAnnouncement: ' 系统将于周日凌晨维护 ',
-      docsUrl: ' https://docs.example.test ',
-      statusUrl: ' /status ',
+      docsUrl: ' https://docs.example.test/guide?tab=1#top ',
+      statusUrl: ' /status/health ',
       contactAdminUrl: ' mailto:admin@example.test ',
       systemStatusText: ' 所有系统运行正常 ',
-      privacyUrl: ' https://example.test/privacy ',
-      termsUrl: ' https://example.test/terms ',
+      privacyUrl: ' http://example.test/privacy ',
+      termsUrl: ' /legal/terms ',
     });
 
     expect(config.loginTitle).toBe('欢迎回来，\n继续工作。');
     expect(config.loginSubtitle).toBe('使用公司账号登录');
     expect(config.loginAnnouncement).toBe('系统将于周日凌晨维护');
-    expect(config.docsUrl).toBe('https://docs.example.test');
-    expect(config.statusUrl).toBe('/status');
+    expect(config.docsUrl).toBe('https://docs.example.test/guide?tab=1#top');
+    expect(config.statusUrl).toBe('/status/health');
     expect(config.contactAdminUrl).toBe('mailto:admin@example.test');
     expect(config.systemStatusText).toBe('所有系统运行正常');
-    expect(config.privacyUrl).toBe('https://example.test/privacy');
-    expect(config.termsUrl).toBe('https://example.test/terms');
+    expect(config.privacyUrl).toBe('http://example.test/privacy');
+    expect(config.termsUrl).toBe('/legal/terms');
 
     const unsafe = resolveRuntimeConfig({
       loginTitle: ' ',
@@ -66,6 +66,7 @@ describe('runtime product config', () => {
       statusUrl: '//evil.example.test',
       contactAdminUrl: 'data:text/html,hi',
       privacyUrl: 'mailto:not-allowed-here@example.test',
+      termsUrl: 'https://',
     });
     expect(unsafe.loginTitle).toBeUndefined();
     expect(unsafe.loginSubtitle).toBeUndefined();
@@ -73,6 +74,28 @@ describe('runtime product config', () => {
     expect(unsafe.statusUrl).toBeUndefined();
     expect(unsafe.contactAdminUrl).toBeUndefined();
     expect(unsafe.privacyUrl).toBeUndefined();
+    expect(unsafe.termsUrl).toBeUndefined();
+
+    for (const bypass of [
+      '/\\example.invalid',
+      '/\t/example.invalid',
+      '/\n/example.invalid',
+      '/\r/example.invalid',
+      '/ok\u0000path',
+      'https://',
+      'http://',
+      'mailto:',
+    ]) {
+      const checked = resolveRuntimeConfig({
+        docsUrl: bypass,
+        contactAdminUrl: bypass,
+      });
+      expect(checked.docsUrl, `docsUrl should reject ${JSON.stringify(bypass)}`).toBeUndefined();
+      expect(
+        checked.contactAdminUrl,
+        `contactAdminUrl should reject ${JSON.stringify(bypass)}`,
+      ).toBeUndefined();
+    }
   });
 
   it('derives a theme key from the product slug', () => {

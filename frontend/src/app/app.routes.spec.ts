@@ -7,7 +7,13 @@ import {
   UrlTree,
   provideRouter,
 } from '@angular/router';
-import { authGuard, defaultRouteRedirect, permissionGuard, routes } from './app.routes';
+import {
+  authGuard,
+  defaultRouteRedirect,
+  permissionGuard,
+  routes,
+  unsavedChangesGuard,
+} from './app.routes';
 import { ROUTE_ACCESS } from './app.navigation';
 import { AuthService } from './core/auth.service';
 
@@ -122,5 +128,22 @@ describe('route guards', () => {
       required.every((code) => code === 'permission:directory:read'),
     );
     expect(runRedirect()).toBe('/permissions');
+  });
+
+  it('delegates route leave confirmation to unsavedChangesGuard', async () => {
+    const usersRoute = routes
+      .flatMap((route) => route.children ?? [])
+      .find((route) => route.path === 'users');
+    expect(usersRoute?.canDeactivate).toEqual([unsavedChangesGuard]);
+    const invoke = (component: unknown) =>
+      unsavedChangesGuard(
+        component as never,
+        {} as ActivatedRouteSnapshot,
+        {} as RouterStateSnapshot,
+        {} as RouterStateSnapshot,
+      );
+    expect(invoke({})).toBe(true);
+    await expect(invoke({ canLeavePage: () => Promise.resolve(false) })).resolves.toBe(false);
+    expect(invoke({ canLeavePage: () => true })).toBe(true);
   });
 });
