@@ -16,29 +16,15 @@ pub async fn list(
     let cursor = query.cursor.as_deref().map(parse_cursor).transpose()?;
     let page = resolve_page(query.page, cursor.is_some())?;
     let page_size = query.page_size.unwrap_or(20).clamp(1, 100);
-    let keyword = query
-        .keyword
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
-    let action = query
-        .action
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
+    let filter = repositories::audit_logs::AuditLogFilter {
+        keyword: normalize_filter_text(query.keyword.as_deref()),
+        action: normalize_filter_text(query.action.as_deref()),
+        target_type: normalize_filter_text(query.target_type.as_deref()),
+        target_id: validate_target_id(query.target_id)?,
+    };
     let (mut rows, total) = tokio::try_join!(
-        repositories::audit_logs::list(
-            pool,
-            actor,
-            keyword.clone(),
-            action.clone(),
-            page,
-            page_size,
-            cursor,
-        ),
-        repositories::audit_logs::count(pool, actor, keyword, action),
+        repositories::audit_logs::list(pool, actor, &filter, page, page_size, cursor),
+        repositories::audit_logs::count(pool, actor, &filter),
     )
     .map_err(db_error)?;
     let has_more = rows.len() > page_size as usize;
@@ -53,6 +39,20 @@ pub async fn list(
         page_size,
         next_cursor,
     })
+}
+
+fn normalize_filter_text(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+fn validate_target_id(target_id: Option<i64>) -> Result<Option<i64>, ApiError> {
+    if target_id.is_some_and(|id| id <= 0) {
+        return Err(ApiError::validation("targetId 必须是正整数"));
+    }
+    Ok(target_id)
 }
 
 fn resolve_page(page: Option<i64>, has_cursor: bool) -> Result<i64, ApiError> {
@@ -124,5 +124,18 @@ mod tests {
             i64::MAX
         );
         assert_eq!(resolve_page(None, true).expect("cursor default page"), 1);
+        assert_eq!(normalize_filter_text(None), None);
+        assert_eq!(normalize_filter_text(Some("   ")), None);
+        assert_eq!(
+            normalize_filter_text(Some(" user ")),
+            Some("user".to_string())
+        );
+        assert_eq!(validate_target_id(None).expect("none target_id"), None);
+        assert_eq!(
+            validate_target_id(Some(42)).expect("positive target_id"),
+            Some(42)
+        );
+        assert!(validate_target_id(Some(0)).is_err());
+        assert!(validate_target_id(Some(-3)).is_err());
     }
 }

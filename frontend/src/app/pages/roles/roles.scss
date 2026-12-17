@@ -207,21 +207,45 @@ progress::-webkit-progress-value {
 
 .members {
   display: flex;
+  align-items: center;
 
   &:empty {
     display: none;
   }
 
+  .member-avatar,
+  .member-overflow,
   mat-icon {
     display: grid;
     place-items: center;
     width: 24px;
     height: 24px;
-    font-size: 15px;
     border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--ui-color-surface-panel);
+
+    & + .member-avatar,
+    & + .member-overflow,
+    & + mat-icon {
+      margin-inline-start: -6px;
+    }
+  }
+
+  .member-avatar {
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .member-overflow {
+    background: var(--ui-hover);
+    color: var(--ui-color-text-secondary);
+    font-size: 10px;
+    font-weight: 600;
+  }
+
+  mat-icon {
+    font-size: 15px;
     background: linear-gradient(130deg, var(--ui-avatar-1));
     color: var(--ui-color-text-secondary);
-    box-shadow: 0 0 0 2px var(--ui-color-surface-panel);
 
     &:nth-child(2) {
       background: linear-gradient(130deg, var(--ui-avatar-2));
@@ -229,10 +253,6 @@ progress::-webkit-progress-value {
 
     &:nth-child(3) {
       background: linear-gradient(130deg, var(--ui-avatar-3));
-    }
-
-    & + mat-icon {
-      margin-inline-start: -6px;
     }
   }
 }

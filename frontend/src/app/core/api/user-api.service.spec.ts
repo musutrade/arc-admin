@@ -13,6 +13,8 @@ const apiUser: ApiUser = {
   departmentId: 3,
   status: 'active',
   roles: ['查看者'],
+  mfaEnabled: false,
+  mfaMethods: [],
   lastLoginAt: null,
   createdAt: '2026-08-01T00:00:00Z',
 };

@@ -6,6 +6,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { of } from 'rxjs';
 import { PermissionApiService } from '../../core/api/permission-api.service';
 import { RoleApiService } from '../../core/api/role-api.service';
+import { UserApiService } from '../../core/api/user-api.service';
 import { AuthService } from '../../core/auth.service';
 import { PermissionGroup, Role } from '../../core/models';
 import { ModuleUnlockService } from '../../core/module-unlock.service';
@@ -169,6 +170,21 @@ describe('RolesPage', () => {
     expect(coverage.value).toBe(1);
     expect(element.querySelectorAll('.role-card.inactive')).toHaveLength(1);
     expect(element.querySelectorAll('.members mat-icon')).toHaveLength(3);
+
+    page.roleMembers.set(
+      new Map([
+        [
+          '编辑员',
+          [
+            { id: '1', name: '张晓明', initials: '张', avatarColor: '1' },
+            { id: '2', name: '李娜', initials: '李', avatarColor: '2' },
+          ],
+        ],
+      ]),
+    );
+    await fixture.whenStable();
+    expect(element.querySelectorAll('.members .member-avatar')).toHaveLength(2);
+    expect(element.querySelector('.members .member-overflow')?.textContent?.trim()).toBe('+1');
 
     element.querySelector<HTMLButtonElement>('[aria-label="更多操作 编辑员"]')!.click();
     await fixture.whenStable();
@@ -390,5 +406,68 @@ describe('RolesPage', () => {
     resolveGroups(GROUPS);
     await Promise.all([first, second]);
     expect(dialogOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads real member initial avatars in a single request when user:directory:read is granted', async () => {
+    const getUsers = vi.fn(async () => ({
+      items: [
+        {
+          id: '1',
+          username: 'zhang',
+          name: '张晓明',
+          email: 'z@example.com',
+          departmentId: 1,
+          roles: ['编辑员'],
+          mfaEnabled: true,
+          mfaMethods: ['totp'],
+          status: 'active' as const,
+          lastLogin: null,
+          createdAt: '2026-01-01T00:00:00Z',
+          avatarColor: '1',
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 100,
+      roleOptions: ['编辑员'],
+    }));
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [RolesPage],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: RoleApiService, useValue: roleApi },
+        { provide: PermissionApiService, useValue: permissionApi },
+        { provide: UserApiService, useValue: { getUsers } },
+        { provide: AuthService, useValue: auth },
+        { provide: ModuleUnlockService, useValue: moduleUnlock },
+        { provide: MatDialog, useValue: { open: vi.fn() } },
+        { provide: MatSnackBar, useValue: { open: vi.fn() } },
+      ],
+    }).compileComponents();
+    const fresh = TestBed.createComponent(RolesPage);
+    await fresh.whenStable();
+    expect(getUsers).toHaveBeenCalledTimes(1);
+    expect(fresh.nativeElement.querySelector('.member-avatar')?.textContent?.trim()).toBe('张');
+  });
+
+  it('falls back to neutral placeholders for duplicate role names and zero-member roles', async () => {
+    page.roles.set([
+      { ...ROLES[0], id: '10', code: 'ops_a', name: '运营', members: 2, isActive: true },
+      { ...ROLES[0], id: '11', code: 'ops_b', name: '运营', members: 0, isActive: true },
+    ]);
+    page.roleMembers.set(
+      new Map([['运营', [{ id: '1', name: '张晓明', initials: '张', avatarColor: '1' }]]]),
+    );
+    await fixture.whenStable();
+
+    const cards = Array.from(
+      fixture.nativeElement.querySelectorAll('.role-card') as NodeListOf<HTMLElement>,
+    );
+    expect(cards).toHaveLength(2);
+    expect(cards[0].querySelectorAll('.member-avatar')).toHaveLength(0);
+    expect(cards[0].querySelectorAll('.members mat-icon')).toHaveLength(2);
+    expect(cards[1].querySelectorAll('.member-avatar')).toHaveLength(0);
+    expect(cards[1].querySelectorAll('.members mat-icon')).toHaveLength(0);
   });
 });

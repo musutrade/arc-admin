@@ -50,6 +50,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
         >
           <mat-icon aria-hidden="true">{{ visible() ? 'visibility_off' : 'visibility' }}</mat-icon>
         </button>
+        <ng-content select="[passwordFieldSuffix]" />
       </div>
       @if (showError()) {
         <small class="field-error" [id]="errorId()" role="alert">{{ activeError() }}</small>
@@ -179,6 +180,10 @@ import { MatTooltipModule } from '@angular/material/tooltip';
     .visibility-toggle:disabled {
       opacity: 0.5;
       cursor: not-allowed;
+    }
+
+    .login-field:has([passwordFieldSuffix]) .visibility-toggle {
+      right: 48px;
     }
 
     .field-error {

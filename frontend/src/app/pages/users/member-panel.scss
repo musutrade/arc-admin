@@ -206,6 +206,124 @@ h3 {
   &[data-tone='warning'] {
     --dot: var(--ui-color-warning);
   }
+  &.add {
+    background: transparent;
+    border-style: dashed;
+    color: var(--ui-color-text-secondary);
+    cursor: pointer;
+    font-family: inherit;
+    padding: 4px 10px;
+    gap: 4px;
+
+    &::before {
+      display: none;
+    }
+
+    mat-icon {
+      width: 15px;
+      height: 15px;
+      font-size: 15px;
+    }
+
+    &:hover:not(:disabled) {
+      background: var(--ui-brand-soft);
+      border-color: var(--ui-brand-500);
+      color: var(--ui-brand-700);
+    }
+  }
+}
+
+.empty-copy {
+  font-size: 12.5px;
+  color: var(--ui-text-3);
+}
+
+.role-ambiguity-note {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-color-warning-soft);
+  color: var(--ui-color-warning);
+  font-size: var(--ui-size-caption);
+  line-height: 1.5;
+}
+
+.inline-form {
+  display: grid;
+  gap: 10px;
+}
+
+.inline-fieldset {
+  display: grid;
+  gap: 10px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.panel-field {
+  display: grid;
+  gap: 4px;
+
+  label {
+    font-size: var(--ui-size-caption);
+    font-weight: 550;
+    color: var(--ui-color-text-secondary);
+  }
+
+  input,
+  select {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid var(--ui-hair);
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-color-surface-panel);
+    color: var(--ui-color-text-primary);
+    font: inherit;
+    font-size: 13px;
+
+    &:focus {
+      outline: 2px solid var(--ui-brand-500);
+      outline-offset: -1px;
+    }
+
+    &[aria-invalid='true'] {
+      border-color: var(--ui-color-error);
+    }
+  }
+}
+
+.field-error {
+  color: var(--ui-color-error);
+  font-size: var(--ui-size-caption);
+}
+
+.inline-role-picker {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--ui-hair);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-color-surface-panel);
+}
+
+.mfa-pill {
+  margin-left: auto;
+  flex: none;
+  padding: 2px 9px;
+  border-radius: var(--ui-radius-pill);
+  font-size: var(--ui-size-caption);
+  font-weight: 550;
+  background: var(--ui-hover);
+  color: var(--ui-text-3);
+
+  &.enabled {
+    background: var(--ui-color-success-soft);
+    color: var(--ui-color-success);
+  }
 }
 
 .security-row {

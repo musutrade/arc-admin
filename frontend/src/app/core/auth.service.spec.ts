@@ -14,6 +14,8 @@ const user: ApiUser = {
   departmentId: 1,
   status: 'active',
   roles: ['Super Admin'],
+  mfaEnabled: false,
+  mfaMethods: [],
   lastLoginAt: null,
   createdAt: '2026-08-01T00:00:00Z',
 };

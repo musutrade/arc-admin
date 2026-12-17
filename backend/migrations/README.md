@@ -33,6 +33,7 @@
 | `20260811033000_optimize_admin_search.sql` | 为用户目录和审计日志包含式搜索增加 trigram 索引 |
 | `20260811090000_add_department_management_permissions.sql` | 增加组织部门目录读写权限码及默认授权 |
 | `20261216130000_audit_log_fk_and_prune_indexes.sql` | 移除阻断空部门删除的审计外键，补齐会话/MFA/Step-Up 清理部分索引 |
+| `20261217083000_add_dashboard_and_audit_target_indexes.sql` | 增加仪表盘统计（活跃登录/新增用户/TOTP 覆盖）与审计日志目标精确过滤索引 |
 
 迁移文件通过 `sqlx::migrate!` 宏在**编译时**嵌入二进制。`backend/build.rs` 已声明
 `migrations` 为构建输入，新增或修改迁移后，下一次 `cargo build` 会自动重新编译：

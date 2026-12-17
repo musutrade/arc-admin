@@ -35,6 +35,8 @@ pub struct UserWithRolesRow {
     pub last_login_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub roles: Vec<String>,
+    pub totp_enabled: bool,
+    pub passkey_enabled: bool,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -107,6 +109,15 @@ pub struct DashboardStatsRow {
     pub total_roles: i64,
     pub total_permissions: i64,
     pub suspended_users: i64,
+    pub mfa_enabled_users: i64,
+    pub active_users_30d: i64,
+    pub previous_active_users_30d: i64,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DailyCountRow {
+    pub date: String,
+    pub count: i64,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -219,6 +230,25 @@ pub struct ReadinessResponse {
     pub db: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = UserMfaMethod)]
+pub enum UserMfaMethodSchema {
+    Totp,
+    Passkey,
+}
+
+pub fn build_mfa_methods(totp_enabled: bool, passkey_enabled: bool) -> Vec<UserMfaMethodSchema> {
+    let mut methods = Vec::with_capacity(2);
+    if totp_enabled {
+        methods.push(UserMfaMethodSchema::Totp);
+    }
+    if passkey_enabled {
+        methods.push(UserMfaMethodSchema::Passkey);
+    }
+    methods
+}
+
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UserResponse {
@@ -232,12 +262,21 @@ pub struct UserResponse {
     #[schema(required = true, nullable = true)]
     pub department_id: Option<i64>,
     pub roles: Vec<String>,
+    pub mfa_enabled: bool,
+    pub mfa_methods: Vec<UserMfaMethodSchema>,
     #[schema(required = true, nullable = true)]
     pub last_login_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
 
-pub fn user_response(row: UserRow, roles: Vec<String>) -> UserResponse {
+pub fn user_response(
+    row: UserRow,
+    roles: Vec<String>,
+    totp_enabled: bool,
+    passkey_enabled: bool,
+) -> UserResponse {
+    let mfa_methods = build_mfa_methods(totp_enabled, passkey_enabled);
+    let mfa_enabled = !mfa_methods.is_empty();
     UserResponse {
         id: row.id,
         username: row.username,
@@ -246,12 +285,16 @@ pub fn user_response(row: UserRow, roles: Vec<String>) -> UserResponse {
         status: row.status,
         department_id: row.department_id,
         roles,
+        mfa_enabled,
+        mfa_methods,
         last_login_at: row.last_login_at,
         created_at: row.created_at,
     }
 }
 
 pub fn user_with_roles_response(row: UserWithRolesRow) -> UserResponse {
+    let mfa_methods = build_mfa_methods(row.totp_enabled, row.passkey_enabled);
+    let mfa_enabled = !mfa_methods.is_empty();
     UserResponse {
         id: row.id,
         username: row.username,
@@ -260,6 +303,8 @@ pub fn user_with_roles_response(row: UserWithRolesRow) -> UserResponse {
         status: row.status,
         department_id: row.department_id,
         roles: row.roles,
+        mfa_enabled,
+        mfa_methods,
         last_login_at: row.last_login_at,
         created_at: row.created_at,
     }
@@ -597,6 +642,8 @@ pub struct PageQuery {
     #[param(value_type = Option<UserStatusSchema>)]
     pub status: Option<String>,
     pub role: Option<String>,
+    /// 按是否启用二次验证（TOTP 或通行密钥）过滤
+    pub mfa_enabled: Option<bool>,
     #[param(value_type = Option<UserSortBySchema>)]
     pub sort_by: Option<String>,
     #[param(value_type = Option<SortDirectionSchema>)]
@@ -621,6 +668,10 @@ pub struct AuditLogQuery {
     pub page_size: Option<i64>,
     pub keyword: Option<String>,
     pub action: Option<String>,
+    /// 按审计目标类型精确过滤（如 user、role、department、auth_session）
+    pub target_type: Option<String>,
+    /// 按审计目标 ID 精确过滤（正整数）
+    pub target_id: Option<i64>,
     pub cursor: Option<String>,
 }
 
@@ -750,6 +801,22 @@ pub struct PermissionCodes {
     pub codes: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyCountPoint {
+    pub date: String,
+    pub count: i64,
+}
+
+impl From<DailyCountRow> for DailyCountPoint {
+    fn from(row: DailyCountRow) -> Self {
+        Self {
+            date: row.date,
+            count: row.count,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DashboardStats {
@@ -758,16 +825,12 @@ pub struct DashboardStats {
     pub total_roles: i64,
     pub total_permissions: i64,
     pub suspended_users: i64,
-}
-
-impl From<DashboardStatsRow> for DashboardStats {
-    fn from(row: DashboardStatsRow) -> Self {
-        Self {
-            total_users: row.total_users,
-            active_users: row.active_users,
-            total_roles: row.total_roles,
-            total_permissions: row.total_permissions,
-            suspended_users: row.suspended_users,
-        }
-    }
+    pub mfa_enabled_users: i64,
+    pub active_users_30d: i64,
+    pub previous_active_users_30d: i64,
+    #[schema(required = true, nullable = true)]
+    pub active_users_30d_change_percent: Option<f64>,
+    pub daily_active_trend: Vec<DailyCountPoint>,
+    pub new_users_7d: i64,
+    pub daily_new_users: Vec<DailyCountPoint>,
 }

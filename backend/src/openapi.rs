@@ -8,16 +8,18 @@ use crate::error::ErrorEnvelope;
 use crate::models::{
     AssignRolesRequest, AuditLogQuery, BatchAssignRolesRequest, BatchUserIdsRequest,
     ChangePasswordRequest, CreateDepartmentRequest, CreateRoleRequest, CreateUserRequest,
-    DashboardStats, DataScopeSchema, DepartmentResponse, DepartmentStatusSchema, HealthResponse,
-    LoginRequest, LoginResponse, LoginStatusSchema, MfaCodeRequest, MfaFactorRevokeRequest,
-    MfaMethodSchema, MfaPasskeyAuthenticationFinishRequest, MfaPasskeyAuthenticationStartRequest,
-    MfaPasskeyRegistrationFinishRequest, MfaPasskeyRegistrationStartRequest, MfaPasskeyResponse,
-    MfaStatusResponse, MfaWebauthnChallengeResponse, ModuleUnlockRequest, ModuleUnlockScopeSchema,
+    DailyCountPoint, DashboardStats, DataScopeSchema, DepartmentResponse, DepartmentStatusSchema,
+    HealthResponse, LoginRequest, LoginResponse, LoginStatusSchema, MfaCodeRequest,
+    MfaFactorRevokeRequest, MfaMethodSchema, MfaPasskeyAuthenticationFinishRequest,
+    MfaPasskeyAuthenticationStartRequest, MfaPasskeyRegistrationFinishRequest,
+    MfaPasskeyRegistrationStartRequest, MfaPasskeyResponse, MfaStatusResponse,
+    MfaWebauthnChallengeResponse, ModuleUnlockRequest, ModuleUnlockScopeSchema,
     ModuleUnlockStatusResponse, PageAuditLog, PageQuery, PageUser, PermissionCodes,
     PermissionGroupResponse, PermissionResponse, PermissionTypeSchema, ReadinessResponse,
     RecoveryCodesResponse, RoleColorSchema, RolePermissions, RoleResponse, SortDirectionSchema,
     StepUpRequest, StepUpResponse, UpdateDepartmentRequest, UpdateRolePermissionsRequest,
-    UpdateRoleRequest, UpdateUserRequest, UserResponse, UserSortBySchema, UserStatusSchema,
+    UpdateRoleRequest, UpdateUserRequest, UserMfaMethodSchema, UserResponse, UserSortBySchema,
+    UserStatusSchema,
 };
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
 use utoipa::openapi::OpenApi as OpenApiDocument;
@@ -689,7 +691,8 @@ fn dashboard_stats() {}
     params(AuditLogQuery),
     responses(
         (status = 200, description = "审计日志分页结果", body = PageAuditLog),
-        (status = 403, description = "无权读取审计日志", body = ErrorEnvelope)
+        (status = 403, description = "无权读取审计日志", body = ErrorEnvelope),
+        (status = 422, description = "查询参数无效", body = ErrorEnvelope)
     )
 )]
 fn list_audit_logs() {}
@@ -756,6 +759,7 @@ fn list_audit_logs() {}
         SortDirectionSchema,
         HealthResponse,
         ReadinessResponse,
+        UserMfaMethodSchema,
         UserResponse,
         DepartmentResponse,
         RoleResponse,
@@ -795,6 +799,7 @@ fn list_audit_logs() {}
         RolePermissions,
         UpdateRolePermissionsRequest,
         PermissionCodes,
+        DailyCountPoint,
         DashboardStats
     )),
     servers((url = "/api/v1", description = "默认 API 根路径")),

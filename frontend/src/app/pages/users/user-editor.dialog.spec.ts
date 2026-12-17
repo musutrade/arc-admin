@@ -11,6 +11,8 @@ const user = {
   email: 'support@example.com',
   departmentId: 3,
   roles: ['二线支持'],
+  mfaEnabled: false,
+  mfaMethods: [],
   status: 'active' as const,
   lastLogin: null,
   createdAt: '2026-08-08T00:00:00Z',

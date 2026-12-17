@@ -647,6 +647,8 @@ async fn mfa_recovery_regeneration_and_full_passkey_lifecycle() {
         status: user2_row.status.clone(),
         department_id: user2_row.department_id,
         roles: Vec::new(),
+        mfa_enabled: true,
+        mfa_methods: vec![arc_admin_backend::models::UserMfaMethodSchema::Totp],
         last_login_at: user2_row.last_login_at,
         created_at: user2_row.created_at,
     };

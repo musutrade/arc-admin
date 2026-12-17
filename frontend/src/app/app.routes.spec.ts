@@ -7,7 +7,13 @@ import {
   UrlTree,
   provideRouter,
 } from '@angular/router';
-import { authGuard, defaultRouteRedirect, permissionGuard, routes } from './app.routes';
+import {
+  authGuard,
+  defaultRouteRedirect,
+  permissionGuard,
+  routes,
+  unsavedChangesGuard,
+} from './app.routes';
 import { ROUTE_ACCESS } from './app.navigation';
 import { AuthService } from './core/auth.service';
 
@@ -20,11 +26,13 @@ function makeRoute(path: string, permissions?: readonly string[]): ActivatedRout
 
 describe('route guards', () => {
   const auth = {
+    currentUser: vi.fn<() => unknown>(() => ({ id: 1 })),
     ensureSession: vi.fn(() => Promise.resolve(false)),
     hasAllPermissions: vi.fn<(codes: readonly string[]) => boolean>(() => false),
   };
 
   beforeEach(() => {
+    auth.currentUser.mockReset().mockReturnValue({ id: 1 });
     auth.ensureSession.mockReset().mockResolvedValue(false);
     auth.hasAllPermissions.mockReset().mockReturnValue(false);
     TestBed.configureTestingModule({
@@ -122,5 +130,30 @@ describe('route guards', () => {
       required.every((code) => code === 'permission:directory:read'),
     );
     expect(runRedirect()).toBe('/permissions');
+  });
+
+  it('delegates route leave confirmation to unsavedChangesGuard and bypasses when session is cleared', async () => {
+    const usersRoute = routes
+      .flatMap((route) => route.children ?? [])
+      .find((route) => route.path === 'users');
+    expect(usersRoute?.canDeactivate).toEqual([unsavedChangesGuard]);
+    const invoke = (component: unknown) =>
+      TestBed.runInInjectionContext(() =>
+        unsavedChangesGuard(
+          component as never,
+          {} as ActivatedRouteSnapshot,
+          {} as RouterStateSnapshot,
+          {} as RouterStateSnapshot,
+        ),
+      );
+    expect(invoke({})).toBe(true);
+    await expect(invoke({ canLeavePage: () => Promise.resolve(false) })).resolves.toBe(false);
+    expect(invoke({ canLeavePage: () => true })).toBe(true);
+
+    // Logout / 401 clears currentUser -> never block redirect to /login
+    auth.currentUser.mockReturnValue(null);
+    const canLeavePage = vi.fn(() => Promise.resolve(false));
+    expect(invoke({ canLeavePage })).toBe(true);
+    expect(canLeavePage).not.toHaveBeenCalled();
   });
 });

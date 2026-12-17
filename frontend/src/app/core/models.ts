@@ -1,5 +1,7 @@
 /** 数据模型定义 —— RBAC Control Center */
 
+import { UserMfaMethod } from '../generated/api/models/user-mfa-method';
+
 export type UserStatus = 'active' | 'inactive' | 'suspended';
 
 export interface User {
@@ -9,6 +11,8 @@ export interface User {
   email: string;
   departmentId: number | null;
   roles: string[];
+  mfaEnabled: boolean;
+  mfaMethods: readonly UserMfaMethod[];
   status: UserStatus;
   lastLogin: string | null;
   createdAt: string;
@@ -59,12 +63,21 @@ export interface RolePermissionRow {
   groupIds: string[];
 }
 
+export type StatCardChart =
+  | { kind: 'area'; points: readonly number[] }
+  | { kind: 'ring'; ratio: number }
+  | { kind: 'bars'; points: readonly number[] }
+  | { kind: 'bar'; ratio: number };
+
 export interface StatCard {
   label: string;
   value: string;
+  unit?: string;
+  subtitle?: string;
   ratio?: number; // 占总数的比例，无法计算时不显示
   trend?: string;
   trendTone?: 'success' | 'warning' | 'danger';
   icon?: string;
   pulse?: boolean;
+  chart?: StatCardChart;
 }

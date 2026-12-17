@@ -6,11 +6,12 @@ import { SearchInputComponent } from '../../shared/ui';
   selector: 'app-role-picker',
   imports: [SearchInputComponent],
   template: `
-    <fieldset>
+    <fieldset [disabled]="disabled()">
       <legend>角色</legend>
       <app-search-input
         [(value)]="query"
         [compact]="true"
+        [disabled]="disabled()"
         placeholder="搜索角色名称、编码或描述"
         ariaLabel="搜索可分配角色"
       />
@@ -24,7 +25,7 @@ import { SearchInputComponent } from '../../shared/ui';
               type="checkbox"
               [value]="role.id"
               [checked]="selected().includes(role.id)"
-              [disabled]="!role.isActive"
+              [disabled]="disabled() || !role.isActive"
               (change)="toggle(role)"
             />
             <span>
@@ -114,6 +115,7 @@ import { SearchInputComponent } from '../../shared/ui';
 export class RolePicker {
   readonly roles = input.required<readonly Role[]>();
   readonly selected = model.required<string[]>();
+  readonly disabled = input(false);
   readonly query = signal('');
   readonly visibleRoles = computed(() => {
     const query = this.query().toLowerCase().trim();
@@ -123,7 +125,7 @@ export class RolePicker {
   });
 
   toggle(role: Role): void {
-    if (!role.isActive) return;
+    if (!role.isActive || this.disabled()) return;
     this.selected.update((ids) =>
       ids.includes(role.id) ? ids.filter((id) => id !== role.id) : [...ids, role.id],
     );

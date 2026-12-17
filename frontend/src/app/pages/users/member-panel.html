@@ -4,7 +4,7 @@
     class="backdrop"
     tabindex="-1"
     aria-label="关闭详情面板"
-    (click)="closed.emit()"
+    (click)="requestClose()"
   ></button>
 }
 <aside
@@ -17,7 +17,7 @@
   [attr.aria-modal]="overlay() ? 'true' : null"
   [cdkTrapFocus]="overlay()"
   [cdkTrapFocusAutoCapture]="overlay()"
-  (keydown.escape)="closed.emit()"
+  (keydown.escape)="requestClose()"
 >
   @let u = user();
   <header>
@@ -60,7 +60,7 @@
         type="button"
         aria-label="关闭成员详情"
         matTooltip="关闭成员详情"
-        (click)="closed.emit()"
+        (click)="requestClose()"
       >
         <mat-icon aria-hidden="true">close</mat-icon>
       </button>
@@ -91,23 +91,130 @@
         >
       </div>
     </div>
+
+    @if (canWrite()) {
+      <section>
+        <h3>基本资料</h3>
+        <form
+          id="member-edit-form"
+          class="inline-form"
+          (submit)="save(); $event.preventDefault()"
+          novalidate
+        >
+          <fieldset class="inline-fieldset" [disabled]="busy()">
+            <div class="panel-field">
+              <label for="member-display-name">显示名称</label>
+              <input
+                id="member-display-name"
+                type="text"
+                [formField]="editForm.displayName"
+                [attr.aria-invalid]="
+                  editForm.displayName().touched() && editForm.displayName().invalid()
+                "
+                [attr.aria-describedby]="
+                  editForm.displayName().touched() && editForm.displayName().invalid()
+                    ? 'member-display-name-error'
+                    : null
+                "
+              />
+              @if (editForm.displayName().touched() && editForm.displayName().invalid()) {
+                <small id="member-display-name-error" class="field-error" role="alert">
+                  {{ editForm.displayName().errors()[0].message }}
+                </small>
+              }
+            </div>
+            <div class="panel-field">
+              <label for="member-email">邮箱</label>
+              <input
+                id="member-email"
+                type="email"
+                placeholder="可选"
+                [formField]="editForm.email"
+                [attr.aria-invalid]="editForm.email().touched() && editForm.email().invalid()"
+                [attr.aria-describedby]="
+                  editForm.email().touched() && editForm.email().invalid()
+                    ? 'member-email-error'
+                    : null
+                "
+              />
+              @if (editForm.email().touched() && editForm.email().invalid()) {
+                <small id="member-email-error" class="field-error" role="alert">
+                  {{ editForm.email().errors()[0].message }}
+                </small>
+              }
+            </div>
+            @if (canEditDepartment()) {
+              <div class="panel-field">
+                <label for="member-department">所属部门</label>
+                <select id="member-department" [formField]="editForm.departmentId">
+                  @for (dept of departments(); track dept.id) {
+                    <option [value]="dept.id" [disabled]="dept.status !== 'active'">
+                      {{ '—'.repeat(dept.depth) }}{{ dept.depth ? ' ' : '' }}{{ dept.name }}
+                      @if (dept.status !== 'active') {
+                        （停用）
+                      }
+                    </option>
+                  }
+                </select>
+              </div>
+            }
+          </fieldset>
+        </form>
+      </section>
+    }
+
     <section>
       <h3>
         角色
-        @if (canWrite() && canManageRoles()) {
-          <button type="button" class="text-btn" [disabled]="busy()" (click)="edited.emit('roles')">
-            管理角色
+        @if (canEditRoles()) {
+          <button
+            type="button"
+            class="text-btn"
+            [disabled]="busy()"
+            [attr.aria-expanded]="rolePickerOpen()"
+            (click)="toggleRolePicker()"
+          >
+            {{ rolePickerOpen() ? '收起' : '管理角色' }}
           </button>
         }
       </h3>
       <div class="chips">
-        @for (r of u.roles; track r) {
+        @for (r of displayedRoles(); track r) {
           <span class="chip" [attr.data-tone]="roleColors().get(r)">{{ r }}</span>
         } @empty {
-          尚未分配角色
+          <span class="empty-copy">尚未分配角色</span>
+        }
+        @if (canEditRoles()) {
+          <button
+            type="button"
+            class="chip add"
+            [disabled]="busy()"
+            [attr.aria-expanded]="rolePickerOpen()"
+            aria-label="添加或调整成员角色"
+            (click)="toggleRolePicker()"
+          >
+            <mat-icon aria-hidden="true">{{ rolePickerOpen() ? 'check' : 'add' }}</mat-icon>
+            {{ rolePickerOpen() ? '完成' : '添加' }}
+          </button>
         }
       </div>
+      @if (roleNameAmbiguous() && canWrite() && canManageRoles() && !isSelf()) {
+        <p class="role-ambiguity-note" role="status">
+          检测到同名启用角色，为避免误授已锁定面板内角色修改，请先在角色管理中区分角色名称。
+        </p>
+      }
+      @if (canEditRoles() && rolePickerOpen()) {
+        <div class="inline-role-picker">
+          <app-role-picker
+            [roles]="roles()"
+            [selected]="draftRoleIds()"
+            [disabled]="busy()"
+            (selectedChange)="updateRoles($event)"
+          />
+        </div>
+      }
     </section>
+
     <section>
       <h3>账号与安全</h3>
       <div class="security-row">
@@ -115,6 +222,26 @@
         <div>
           用户名<small>{{ u.username }}</small>
         </div>
+      </div>
+      <div class="security-row">
+        <mat-icon aria-hidden="true">phonelink_lock</mat-icon>
+        <div>
+          身份验证器<small>{{
+            totpEnabled() ? '已绑定 TOTP 动态口令' : '尚未启用身份验证器'
+          }}</small>
+        </div>
+        <span class="mfa-pill" [class.enabled]="totpEnabled()">{{
+          totpEnabled() ? '已启用' : '未启用'
+        }}</span>
+      </div>
+      <div class="security-row">
+        <mat-icon aria-hidden="true">passkey</mat-icon>
+        <div>
+          通行密钥<small>{{ passkeyEnabled() ? '已绑定设备通行密钥' : '尚未绑定通行密钥' }}</small>
+        </div>
+        <span class="mfa-pill" [class.enabled]="passkeyEnabled()">{{
+          passkeyEnabled() ? '已启用' : '未启用'
+        }}</span>
       </div>
       @if (canResetPassword()) {
         <div class="security-row">
@@ -133,12 +260,13 @@
       }
       @if (isSelf()) {
         <a class="security-row" routerLink="/security">
-          <mat-icon aria-hidden="true">phonelink_lock</mat-icon>
+          <mat-icon aria-hidden="true">shield_person</mat-icon>
           <div>账号安全<small>管理我的身份验证器和通行密钥</small></div>
           <mat-icon aria-hidden="true">chevron_right</mat-icon>
         </a>
       }
     </section>
+
     <section>
       <h3>
         最近活动
@@ -180,22 +308,22 @@
           class="btn-outline"
           (click)="statusChanged.emit()"
           [disabled]="busy()"
-          [attr.aria-label]="(u.status === 'active' ? '停用用户 ' : '启用用户 ') + u.name"
+          [attr.aria-label]="(u.status === 'active' ? '暂停账号 ' : '启用账号 ') + u.name"
         >
           <mat-icon aria-hidden="true">{{
             u.status === 'active' ? 'pause' : 'play_arrow'
-          }}</mat-icon>{{ u.status === 'active' ? '停用账号' : '启用账号' }}
+          }}</mat-icon>{{ u.status === 'active' ? '暂停账号' : '启用账号' }}
         </button>
       }
       @if (canWrite()) {
         <button
-          type="button"
+          type="submit"
+          form="member-edit-form"
           class="btn-primary"
-          (click)="edited.emit('profile')"
-          [disabled]="busy()"
-          [attr.aria-label]="'编辑用户 ' + u.name"
+          [disabled]="busy() || !dirty() || editForm().invalid()"
+          [attr.aria-label]="'保存更改 ' + u.name"
         >
-          编辑成员
+          保存更改
         </button>
       }
     </footer>

@@ -88,6 +88,12 @@ export class SegmentedComponent {
   readonly value = model.required<string>();
   private readonly tabs = viewChildren<ElementRef<HTMLButtonElement>>('tab');
 
+  restoreSelection(value: string): void {
+    this.value.set(value);
+    const index = this.options().findIndex((item) => item.value === value);
+    this.tabs()[index]?.nativeElement.focus();
+  }
+
   protected move(event: Event, next: number): void {
     event.preventDefault();
     const size = this.options().length;

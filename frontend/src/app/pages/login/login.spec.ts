@@ -273,4 +273,82 @@ describe('LoginPage', () => {
     expect(page.recoveryForm().touched()).toBe(false);
     expect(page.error()).toBeNull();
   });
+
+  it('submits password login via the inline circular button and renders configured optional header/announcement/footer items', async () => {
+    const inlineBtn = fixture.nativeElement.querySelector(
+      'button.inline-submit-btn[type="submit"]',
+    ) as HTMLButtonElement;
+    expect(inlineBtn).not.toBeNull();
+    expect(inlineBtn.getAttribute('aria-label')).toBe('登录');
+    expect(fixture.nativeElement.querySelector('.announcement-pill')).toBeNull();
+    expect(fixture.nativeElement.querySelectorAll('.header-link')).toHaveLength(0);
+
+    TestBed.resetTestingModule();
+    const isDark = signal(false);
+    await TestBed.configureTestingModule({
+      imports: [LoginPage],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: Router, useValue: router },
+        { provide: AuthService, useValue: auth },
+        {
+          provide: ThemeService,
+          useValue: { isDark, toggle: () => isDark.update((value) => !value) },
+        },
+        {
+          provide: APP_CONFIG,
+          useValue: {
+            appName: 'Arc Admin',
+            appShortName: 'Arc',
+            appSlug: 'arc-admin',
+            loginAnnouncement: '系统将于周日凌晨升级',
+            docsUrl: 'https://docs.example.test',
+            statusUrl: 'https://status.example.test',
+            contactAdminUrl: 'mailto:admin@example.test',
+            systemStatusText: '所有系统运行正常',
+            privacyUrl: 'https://example.test/privacy',
+            termsUrl: 'https://example.test/terms',
+            apiBaseUrl: '/api/v1',
+            themeStorageKey: 'arc-admin-theme',
+          },
+        },
+      ],
+    }).compileComponents();
+    const configured = TestBed.createComponent(LoginPage);
+    await configured.whenStable();
+    const root: HTMLElement = configured.nativeElement;
+    expect(root.querySelector('.announcement-pill')?.textContent).toContain('系统将于周日凌晨升级');
+    expect(root.querySelectorAll('.header-link')).toHaveLength(3);
+    expect(root.querySelector('footer')?.textContent).toContain('所有系统运行正常');
+    expect(root.querySelector('footer a[href="https://example.test/privacy"]')).not.toBeNull();
+    expect(root.querySelector('footer a[href="https://example.test/terms"]')).not.toBeNull();
+  });
+
+  it('submits on form enter and prevents duplicate submissions while loading', async () => {
+    let resolveLogin!: (value: LoginResponse) => void;
+    auth.login.mockImplementationOnce(
+      () => new Promise<LoginResponse>((resolve) => (resolveLogin = resolve)),
+    );
+
+    const root: HTMLElement = fixture.nativeElement;
+    page.loginModel.set({ username: 'admin', password: 'password123', remember: true });
+    await fixture.whenStable();
+
+    const form = root.querySelector('form') as HTMLFormElement;
+    const inlineBtn = root.querySelector('button.inline-submit-btn') as HTMLButtonElement;
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+
+    expect(auth.login).toHaveBeenCalledTimes(1);
+    expect(page.loading()).toBe(true);
+    expect(inlineBtn.disabled).toBe(true);
+    expect(inlineBtn.getAttribute('aria-label')).toBe('正在登录');
+
+    inlineBtn.click();
+    expect(auth.login).toHaveBeenCalledTimes(1);
+
+    resolveLogin({ status: 'authenticated', methods: [], recoveryCodes: [] });
+    await vi.waitFor(() => expect(router.navigate).toHaveBeenCalledWith(['/']));
+    expect(page.loading()).toBe(false);
+  });
 });

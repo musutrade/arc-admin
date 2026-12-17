@@ -89,11 +89,18 @@ pub async fn record(
     Ok(())
 }
 
+#[derive(Debug, Clone)]
+pub struct AuditLogFilter {
+    pub keyword: Option<String>,
+    pub action: Option<String>,
+    pub target_type: Option<String>,
+    pub target_id: Option<i64>,
+}
+
 pub async fn list(
     pool: &PgPool,
     actor: &ActorContext,
-    keyword: Option<String>,
-    action: Option<String>,
+    filter: &AuditLogFilter,
     page: i64,
     page_size: i64,
     cursor: Option<(DateTime<Utc>, i64)>,
@@ -129,16 +136,20 @@ pub async fn list(
                 OR u.username ILIKE '%' || $5 || '%'
                 OR a.trace_id = $5)
            AND ($6::text IS NULL OR a.action = $6)
-           AND ($7::timestamptz IS NULL OR (a.created_at, a.id) < ($7, $8::bigint))
+           AND ($7::text IS NULL OR a.target_type = $7)
+           AND ($8::bigint IS NULL OR a.target_id = $8)
+           AND ($9::timestamptz IS NULL OR (a.created_at, a.id) < ($9, $10::bigint))
          ORDER BY a.created_at DESC, a.id DESC
-         LIMIT $9 OFFSET $10",
+         LIMIT $11 OFFSET $12",
     )
     .bind(actor.data_scope.as_str())
     .bind(actor.organization_id)
     .bind(actor.user_id)
     .bind(actor.department_id)
-    .bind(keyword)
-    .bind(action)
+    .bind(&filter.keyword)
+    .bind(&filter.action)
+    .bind(&filter.target_type)
+    .bind(filter.target_id)
     .bind(cursor_created_at)
     .bind(cursor_id)
     .bind(page_size + 1)
@@ -154,8 +165,7 @@ pub async fn list(
 pub async fn count(
     pool: &PgPool,
     actor: &ActorContext,
-    keyword: Option<String>,
-    action: Option<String>,
+    filter: &AuditLogFilter,
 ) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar(
         "WITH RECURSIVE visible_departments AS (
@@ -185,14 +195,18 @@ pub async fn count(
                 OR a.target_type ILIKE '%' || $5 || '%'
                 OR u.username ILIKE '%' || $5 || '%'
                 OR a.trace_id = $5)
-           AND ($6::text IS NULL OR a.action = $6)",
+           AND ($6::text IS NULL OR a.action = $6)
+           AND ($7::text IS NULL OR a.target_type = $7)
+           AND ($8::bigint IS NULL OR a.target_id = $8)",
     )
     .bind(actor.data_scope.as_str())
     .bind(actor.organization_id)
     .bind(actor.user_id)
     .bind(actor.department_id)
-    .bind(keyword)
-    .bind(action)
+    .bind(&filter.keyword)
+    .bind(&filter.action)
+    .bind(&filter.target_type)
+    .bind(filter.target_id)
     .fetch_one(pool)
     .await
 }

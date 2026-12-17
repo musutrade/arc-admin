@@ -5,7 +5,7 @@ use crate::error::{db_error, ApiError};
 use crate::models::{
     nullable_patch, user_response, user_with_roles_response, AssignRolesRequest,
     BatchAssignRolesRequest, BatchUserIdsRequest, CreateUserRequest, PageQuery, PageUser,
-    UpdateUserRequest, UserResponse,
+    UpdateUserRequest, UserResponse, UserRow,
 };
 use crate::repositories;
 use crate::services::{auth, departments};
@@ -38,6 +38,7 @@ pub async fn list(
         keyword,
         status,
         role,
+        mfa_enabled: query.mfa_enabled,
         sort,
         page: requested_page,
         page_size,
@@ -124,15 +125,29 @@ fn resolve_user_sort(field_index: usize, descending: bool) -> repositories::user
     SORTS[field_index][usize::from(descending)]
 }
 
+pub(crate) async fn load_user_response(
+    pool: &PgPool,
+    row: UserRow,
+) -> Result<UserResponse, ApiError> {
+    let (roles, mfa) = tokio::try_join!(
+        repositories::users::role_names_by_user(pool, row.id),
+        repositories::users::mfa_flags_by_user(pool, row.id),
+    )
+    .map_err(db_error)?;
+    Ok(user_response(
+        row,
+        roles,
+        mfa.totp_enabled,
+        mfa.passkey_enabled,
+    ))
+}
+
 pub async fn get(pool: &PgPool, actor: &ActorContext, id: i64) -> Result<UserResponse, ApiError> {
     let row = repositories::users::find_by_id_for_actor(pool, actor, id)
         .await
         .map_err(db_error)?
         .ok_or_else(user_not_found)?;
-    let roles = repositories::users::role_names_by_user(pool, id)
-        .await
-        .map_err(db_error)?;
-    Ok(user_response(row, roles))
+    load_user_response(pool, row).await
 }
 
 fn user_not_found() -> ApiError {
@@ -161,10 +176,7 @@ pub async fn create(
         req.role_ids.as_deref(),
     )
     .await?;
-    let roles = repositories::users::role_names_by_user(pool, row.id)
-        .await
-        .map_err(db_error)?;
-    Ok(user_response(row, roles))
+    load_user_response(pool, row).await
 }
 
 async fn prepare_new_user(
@@ -351,10 +363,7 @@ pub async fn update(
     .await?;
     let actor_user_id = actor.map(|context| context.user_id);
     let row = persist_user_update(pool, id, actor_user_id, req, prepared).await?;
-    let roles = repositories::users::role_names_by_user(pool, id)
-        .await
-        .map_err(db_error)?;
-    Ok(user_response(row, roles))
+    load_user_response(pool, row).await
 }
 
 async fn prepare_user_update(

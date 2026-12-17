@@ -5,6 +5,7 @@ describe('runtime product config', () => {
     const config = resolveRuntimeConfig(undefined);
 
     expect(config).toEqual(DEFAULT_APP_CONFIG);
+    expect(config.appShortName).toBe('Arc');
     expect(Object.isFrozen(config)).toBe(true);
   });
 
@@ -21,21 +22,80 @@ describe('runtime product config', () => {
       appName: '股票分析系统',
       appShortName: '投研平台',
       appSlug: 'stock-analysis',
+      loginTitle: undefined,
+      loginSubtitle: undefined,
+      loginAnnouncement: undefined,
+      docsUrl: undefined,
+      statusUrl: undefined,
+      contactAdminUrl: undefined,
+      systemStatusText: undefined,
+      privacyUrl: undefined,
+      termsUrl: undefined,
       apiBaseUrl: 'https://api.example.test/v1',
       themeStorageKey: 'stock-theme',
     });
   });
 
-  it('normalizes optional login copy while preserving a deliberate line break', () => {
+  it('normalizes optional login copy and safe links while rejecting unsafe URLs', () => {
     const config = resolveRuntimeConfig({
       loginTitle: ' 欢迎回来，\n继续工作。 ',
       loginSubtitle: ' 使用公司账号登录 ',
+      loginAnnouncement: ' 系统将于周日凌晨维护 ',
+      docsUrl: ' https://docs.example.test/guide?tab=1#top ',
+      statusUrl: ' /status/health ',
+      contactAdminUrl: ' mailto:admin@example.test ',
+      systemStatusText: ' 所有系统运行正常 ',
+      privacyUrl: ' http://example.test/privacy ',
+      termsUrl: ' /legal/terms ',
     });
 
     expect(config.loginTitle).toBe('欢迎回来，\n继续工作。');
     expect(config.loginSubtitle).toBe('使用公司账号登录');
-    expect(resolveRuntimeConfig({ loginTitle: ' ' }).loginTitle).toBeUndefined();
-    expect(resolveRuntimeConfig({ loginSubtitle: ' ' }).loginSubtitle).toBeUndefined();
+    expect(config.loginAnnouncement).toBe('系统将于周日凌晨维护');
+    expect(config.docsUrl).toBe('https://docs.example.test/guide?tab=1#top');
+    expect(config.statusUrl).toBe('/status/health');
+    expect(config.contactAdminUrl).toBe('mailto:admin@example.test');
+    expect(config.systemStatusText).toBe('所有系统运行正常');
+    expect(config.privacyUrl).toBe('http://example.test/privacy');
+    expect(config.termsUrl).toBe('/legal/terms');
+
+    const unsafe = resolveRuntimeConfig({
+      loginTitle: ' ',
+      loginSubtitle: ' ',
+      docsUrl: 'javascript:alert(1)',
+      statusUrl: '//evil.example.test',
+      contactAdminUrl: 'data:text/html,hi',
+      privacyUrl: 'mailto:not-allowed-here@example.test',
+      termsUrl: 'https://',
+    });
+    expect(unsafe.loginTitle).toBeUndefined();
+    expect(unsafe.loginSubtitle).toBeUndefined();
+    expect(unsafe.docsUrl).toBeUndefined();
+    expect(unsafe.statusUrl).toBeUndefined();
+    expect(unsafe.contactAdminUrl).toBeUndefined();
+    expect(unsafe.privacyUrl).toBeUndefined();
+    expect(unsafe.termsUrl).toBeUndefined();
+
+    for (const bypass of [
+      '/\\example.invalid',
+      '/\t/example.invalid',
+      '/\n/example.invalid',
+      '/\r/example.invalid',
+      '/ok\u0000path',
+      'https://',
+      'http://',
+      'mailto:',
+    ]) {
+      const checked = resolveRuntimeConfig({
+        docsUrl: bypass,
+        contactAdminUrl: bypass,
+      });
+      expect(checked.docsUrl, `docsUrl should reject ${JSON.stringify(bypass)}`).toBeUndefined();
+      expect(
+        checked.contactAdminUrl,
+        `contactAdminUrl should reject ${JSON.stringify(bypass)}`,
+      ).toBeUndefined();
+    }
   });
 
   it('derives a theme key from the product slug', () => {
