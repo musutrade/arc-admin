@@ -14,7 +14,9 @@ import { UserApiService } from '../../core/api/user-api.service';
 import { AuthService } from '../../core/auth.service';
 import { Role, User } from '../../core/models';
 import { ModuleUnlockService } from '../../core/module-unlock.service';
+import { By } from '@angular/platform-browser';
 import { vi } from 'vitest';
+import { MemberPanel } from './member-panel';
 import { UsersPage } from './users';
 
 const USERS: User[] = Array.from({ length: 12 }, (_, index) => ({
@@ -1382,5 +1384,193 @@ describe('UsersPage', () => {
     expect(allTab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(allTab);
     expect(getUsers).not.toHaveBeenCalled();
+  });
+
+  it('does not roll back form to stale user when save succeeds but list refresh fails, and preserves saved name on retry + email edit (R3-1)', async () => {
+    grantedPermissions.set(new Set(['dashboard:analytics:read', 'user:write']));
+    const triggers = fixture.nativeElement.querySelectorAll(
+      '.open-detail',
+    ) as NodeListOf<HTMLButtonElement>;
+    triggers[1].click();
+    await fixture.whenStable();
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    nameInput.value = 'User 2 New';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    updateUser.mockResolvedValueOnce({ ...USERS[1], name: 'User 2 New' });
+    getUsers.mockRejectedValueOnce(new Error('list refresh failed'));
+
+    const saveBtn = fixture.nativeElement.querySelector(
+      'app-member-panel .btn-primary',
+    ) as HTMLButtonElement;
+    saveBtn.click();
+    await vi.waitFor(() => expect(page.busy()).toBe(false));
+    await fixture.whenStable();
+
+    // Form must keep submitted 'User 2 New', never rolling back to stale 'User 2'
+    expect(page.error()).toBeTruthy();
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('User 2 New');
+
+    // Retry GET succeeds with updated server record -> form matches server and is clean
+    const updatedUser2 = { ...USERS[1], name: 'User 2 New' };
+    getUsers.mockResolvedValueOnce({
+      items: USERS.slice(0, 10).map((u, idx) => (idx === 1 ? updatedUser2 : { ...u })),
+      total: USERS.length,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    page.retry();
+    await fixture.whenStable();
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('User 2 New');
+    expect(saveBtn.disabled).toBe(true);
+
+    // Editing only email must send 'User 2 New', never reverting to 'User 2'
+    const emailInput = fixture.nativeElement.querySelector('#member-email') as HTMLInputElement;
+    emailInput.value = 'other@example.test';
+    emailInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    updateUser.mockClear();
+    updateUser.mockResolvedValueOnce({ ...updatedUser2, email: 'other@example.test' });
+    getUsers.mockResolvedValueOnce({
+      items: USERS.slice(0, 10).map((u, idx) =>
+        idx === 1 ? { ...updatedUser2, email: 'other@example.test' } : { ...u },
+      ),
+      total: USERS.length,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    saveBtn.click();
+    await vi.waitFor(() => expect(updateUser).toHaveBeenCalledTimes(1));
+    expect(updateUser).toHaveBeenCalledWith(
+      '2',
+      { displayName: 'User 2 New', email: 'other@example.test' },
+      undefined,
+    );
+  });
+
+  it('retains panel with post-submit edits when renamed member leaves search results and clears when no new edits exist (R3-2)', async () => {
+    grantedPermissions.set(new Set(['dashboard:analytics:read', 'user:write']));
+    page.searchUsers('Sarah');
+    await fixture.whenStable();
+    expect(page.users().map((u) => u.id)).toEqual(['1']);
+
+    const trigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    nameInput.value = 'Renamed Once';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    let resolveFirstSave!: (value: User) => void;
+    updateUser.mockImplementationOnce(
+      () =>
+        new Promise<User>((resolve) => {
+          resolveFirstSave = resolve;
+        }),
+    );
+    getUsers.mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+
+    const saveBtn = fixture.nativeElement.querySelector(
+      'app-member-panel .btn-primary',
+    ) as HTMLButtonElement;
+    saveBtn.click();
+    await vi.waitFor(() => expect(updateUser).toHaveBeenCalledTimes(1));
+    fixture.detectChanges();
+
+    // Form fieldset is disabled while busy
+    const fieldset = fixture.nativeElement.querySelector(
+      'app-member-panel .inline-fieldset',
+    ) as HTMLFieldSetElement;
+    expect(fieldset.disabled).toBe(true);
+
+    // Simulate new post-submit edit while save is in-flight
+    nameInput.value = 'Renamed v2';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    resolveFirstSave({ ...USERS[0], name: 'Renamed Once' });
+    await vi.waitFor(() => expect(page.busy()).toBe(false));
+    await fixture.whenStable();
+
+    // Member left search results, but panel stays mounted with post-submit edit intact
+    expect(page.users()).toEqual([]);
+    expect(page.memberId()).toBe('1');
+    expect(page.member()?.id).toBe('1');
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('Renamed v2');
+
+    // Saving again without further edits clears removed member & ?member= URL
+    const router = TestBed.inject(Router);
+    updateUser.mockResolvedValueOnce({ ...USERS[0], name: 'Renamed v2' });
+    getUsers.mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    saveBtn.click();
+    await vi.waitFor(() => expect(page.busy()).toBe(false));
+    await fixture.whenStable();
+    expect(page.memberId()).toBeNull();
+    expect(page.member()).toBeUndefined();
+    expect(router.url).not.toContain('member=');
+  });
+
+  it('prevents draft snapshot collision across delimiter boundaries (R3-3)', async () => {
+    grantedPermissions.set(new Set(['dashboard:analytics:read', 'user:write']));
+    const triggers = fixture.nativeElement.querySelectorAll(
+      '.open-detail',
+    ) as NodeListOf<HTMLButtonElement>;
+    triggers[1].click();
+    await fixture.whenStable();
+
+    const panel = fixture.debugElement.query(By.directive(MemberPanel))
+      .componentInstance as MemberPanel;
+    const nameInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    const emailInput = fixture.nativeElement.querySelector('#member-email') as HTMLInputElement;
+
+    nameInput.value = 'A|b';
+    nameInput.dispatchEvent(new Event('input'));
+    emailInput.value = 'c@example.test';
+    emailInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    const snapshotFirst = panel.draftSnapshot();
+
+    nameInput.value = 'A';
+    nameInput.dispatchEvent(new Event('input'));
+    emailInput.value = 'b|c@example.test';
+    emailInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    const snapshotSecond = panel.draftSnapshot();
+
+    expect(snapshotFirst).not.toBe(snapshotSecond);
+    expect(panel.resetDraftIfMatches(USERS[1], snapshotFirst)).toBe(false);
+    expect(nameInput.value).toBe('A');
+    expect(emailInput.value).toBe('b|c@example.test');
   });
 });

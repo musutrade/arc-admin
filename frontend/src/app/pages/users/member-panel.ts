@@ -209,8 +209,13 @@ export class MemberPanel {
 
   draftSnapshot(): string {
     const { displayName, email, departmentId } = this.editModel();
-    const roleIds = [...this.draftRoleIds()].sort().join(',');
-    return `${this.user().id}|${displayName}|${email}|${departmentId}|${roleIds}`;
+    return JSON.stringify([
+      this.user().id,
+      displayName,
+      email,
+      departmentId,
+      [...this.draftRoleIds()].sort(),
+    ]);
   }
 
   resetDraft(): void {
@@ -218,11 +223,12 @@ export class MemberPanel {
     this.resetDraftForUser(this.user());
   }
 
-  resetDraftIfMatches(userId: string, snapshot: string): boolean {
-    if (this.user().id !== userId || this.draftSnapshot() !== snapshot) {
+  resetDraftIfMatches(freshUser: User, snapshot: string): boolean {
+    if (this.user().id !== freshUser.id || this.draftSnapshot() !== snapshot) {
       return false;
     }
-    this.resetDraft();
+    this.loadedUserId = freshUser.id;
+    this.resetDraftForUser(freshUser);
     return true;
   }
 

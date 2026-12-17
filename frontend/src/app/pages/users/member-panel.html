@@ -101,62 +101,64 @@
           (submit)="save(); $event.preventDefault()"
           novalidate
         >
-          <div class="panel-field">
-            <label for="member-display-name">显示名称</label>
-            <input
-              id="member-display-name"
-              type="text"
-              [formField]="editForm.displayName"
-              [attr.aria-invalid]="
-                editForm.displayName().touched() && editForm.displayName().invalid()
-              "
-              [attr.aria-describedby]="
-                editForm.displayName().touched() && editForm.displayName().invalid()
-                  ? 'member-display-name-error'
-                  : null
-              "
-            />
-            @if (editForm.displayName().touched() && editForm.displayName().invalid()) {
-              <small id="member-display-name-error" class="field-error" role="alert">
-                {{ editForm.displayName().errors()[0].message }}
-              </small>
-            }
-          </div>
-          <div class="panel-field">
-            <label for="member-email">邮箱</label>
-            <input
-              id="member-email"
-              type="email"
-              placeholder="可选"
-              [formField]="editForm.email"
-              [attr.aria-invalid]="editForm.email().touched() && editForm.email().invalid()"
-              [attr.aria-describedby]="
-                editForm.email().touched() && editForm.email().invalid()
-                  ? 'member-email-error'
-                  : null
-              "
-            />
-            @if (editForm.email().touched() && editForm.email().invalid()) {
-              <small id="member-email-error" class="field-error" role="alert">
-                {{ editForm.email().errors()[0].message }}
-              </small>
-            }
-          </div>
-          @if (canEditDepartment()) {
+          <fieldset class="inline-fieldset" [disabled]="busy()">
             <div class="panel-field">
-              <label for="member-department">所属部门</label>
-              <select id="member-department" [formField]="editForm.departmentId">
-                @for (dept of departments(); track dept.id) {
-                  <option [value]="dept.id" [disabled]="dept.status !== 'active'">
-                    {{ '—'.repeat(dept.depth) }}{{ dept.depth ? ' ' : '' }}{{ dept.name }}
-                    @if (dept.status !== 'active') {
-                      （停用）
-                    }
-                  </option>
-                }
-              </select>
+              <label for="member-display-name">显示名称</label>
+              <input
+                id="member-display-name"
+                type="text"
+                [formField]="editForm.displayName"
+                [attr.aria-invalid]="
+                  editForm.displayName().touched() && editForm.displayName().invalid()
+                "
+                [attr.aria-describedby]="
+                  editForm.displayName().touched() && editForm.displayName().invalid()
+                    ? 'member-display-name-error'
+                    : null
+                "
+              />
+              @if (editForm.displayName().touched() && editForm.displayName().invalid()) {
+                <small id="member-display-name-error" class="field-error" role="alert">
+                  {{ editForm.displayName().errors()[0].message }}
+                </small>
+              }
             </div>
-          }
+            <div class="panel-field">
+              <label for="member-email">邮箱</label>
+              <input
+                id="member-email"
+                type="email"
+                placeholder="可选"
+                [formField]="editForm.email"
+                [attr.aria-invalid]="editForm.email().touched() && editForm.email().invalid()"
+                [attr.aria-describedby]="
+                  editForm.email().touched() && editForm.email().invalid()
+                    ? 'member-email-error'
+                    : null
+                "
+              />
+              @if (editForm.email().touched() && editForm.email().invalid()) {
+                <small id="member-email-error" class="field-error" role="alert">
+                  {{ editForm.email().errors()[0].message }}
+                </small>
+              }
+            </div>
+            @if (canEditDepartment()) {
+              <div class="panel-field">
+                <label for="member-department">所属部门</label>
+                <select id="member-department" [formField]="editForm.departmentId">
+                  @for (dept of departments(); track dept.id) {
+                    <option [value]="dept.id" [disabled]="dept.status !== 'active'">
+                      {{ '—'.repeat(dept.depth) }}{{ dept.depth ? ' ' : '' }}{{ dept.name }}
+                      @if (dept.status !== 'active') {
+                        （停用）
+                      }
+                    </option>
+                  }
+                </select>
+              </div>
+            }
+          </fieldset>
         </form>
       </section>
     }
@@ -206,6 +208,7 @@
           <app-role-picker
             [roles]="roles()"
             [selected]="draftRoleIds()"
+            [disabled]="busy()"
             (selectedChange)="updateRoles($event)"
           />
         </div>

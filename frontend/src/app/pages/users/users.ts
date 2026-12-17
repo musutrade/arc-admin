@@ -150,7 +150,10 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   readonly batchMode = signal(false);
   readonly filtersOpen = signal(false);
   readonly memberId = signal<string | null>(null);
-  readonly member = computed(() => this.users().find((user) => user.id === this.memberId()));
+  private readonly detachedMember = signal<User | null>(null);
+  readonly member = computed(() =>
+    findSelectedMember(this.users(), this.memberId(), this.detachedMember()),
+  );
   readonly departments = signal<ReadonlyMap<number, string>>(new Map());
   readonly departmentList = signal<readonly Department[]>([]);
   readonly allRoles = signal<readonly Role[]>([]);
@@ -355,6 +358,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   }
 
   private commitRouteState(parsed: ParsedRouteState, sameQuery: boolean): void {
+    this.detachedMember.set(null);
     this.memberId.set(parsed.member);
     if (this.requestSequence > 0 && sameQuery) return;
     this.committedSearch = parsed.search;
@@ -407,6 +411,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
     this.lastTrigger = trigger;
     this.rememberPanel(true);
     if (switching) {
+      this.detachedMember.set(null);
       this.panel()?.resetDraft();
       this.memberId.set(user.id);
     }
@@ -417,6 +422,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   }
 
   closeMember(): void {
+    this.detachedMember.set(null);
     this.memberId.set(null);
     this.rememberPanel(false);
     this.navigateToMember(null, true);
@@ -447,6 +453,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   }
 
   private refreshList(): void {
+    this.detachedMember.set(null);
     this.memberId.set(null);
     if (this.route.snapshot.queryParamMap.keys.length) {
       this.navigateToMember(null, true);
@@ -471,26 +478,23 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
     }
   }
 
-  private async loadData(): Promise<void> {
+  private async loadData(acceptedSnapshot?: string): Promise<boolean> {
     const requestSequence = ++this.requestSequence;
+    const previousMember = this.member();
     this.loading.set(true);
     this.error.set(null);
     try {
       const result = await this.userApi.getUsers(this.userQuery());
       if (requestSequence !== this.requestSequence) {
-        return;
+        return false;
       }
-      this.users.set(result.items);
-      this.total.set(result.total);
-      this.page.set(result.page);
-      this.roleOptions.set(result.roleOptions);
-      this.selected.set(new Set());
-      this.reconcileSelectedMember(result.items);
-      this.hasLoaded.set(true);
+      this.applyLoadedUsers(result, previousMember, acceptedSnapshot);
+      return true;
     } catch (error) {
       if (requestSequence === this.requestSequence) {
         this.error.set(apiErrorMessage(error, '用户数据加载失败，请稍后重试'));
       }
+      return false;
     } finally {
       if (requestSequence === this.requestSequence) {
         this.loading.set(false);
@@ -498,17 +502,64 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
     }
   }
 
-  private reconcileSelectedMember(items: readonly User[]): void {
+  private applyLoadedUsers(
+    result: { items: User[]; total: number; page: number; roleOptions: string[] },
+    previousMember: User | undefined,
+    acceptedSnapshot?: string,
+  ): void {
+    this.users.set(result.items);
+    this.total.set(result.total);
+    this.page.set(result.page);
+    this.roleOptions.set(result.roleOptions);
+    this.selected.set(new Set());
+    this.reconcileSelectedMember(result.items, previousMember, acceptedSnapshot);
+    this.hasLoaded.set(true);
+  }
+
+  private reconcileSelectedMember(
+    items: readonly User[],
+    previousMember: User | undefined,
+    acceptedSnapshot?: string,
+  ): void {
     const activeId = this.memberId();
-    if (activeId && !items.some((item) => item.id === activeId)) {
-      this.memberId.set(null);
-      if (this.route.snapshot.queryParamMap.get('member') === activeId) {
-        this.navigateToMember(null, true);
-      }
+    if (!activeId) {
+      this.selectDefaultMemberIfNeeded(items);
       return;
     }
+    if (items.some((item) => item.id === activeId)) {
+      this.detachedMember.set(null);
+      return;
+    }
+    if (previousMember?.id === activeId && this.hasUnacceptedDraft(activeId, acceptedSnapshot)) {
+      this.detachedMember.set(previousMember);
+      return;
+    }
+    this.clearRemovedMember(activeId);
+  }
+
+  private selectDefaultMemberIfNeeded(items: readonly User[]): void {
+    this.detachedMember.set(null);
     if (this.showFirstMember()) {
       this.memberId.set(items[0]?.id ?? null);
+    }
+  }
+
+  private hasUnacceptedDraft(activeId: string, acceptedSnapshot?: string): boolean {
+    const panel = this.panel();
+    if (!panel || panel.user().id !== activeId) {
+      return false;
+    }
+    if (acceptedSnapshot !== undefined) {
+      return panel.draftSnapshot() !== acceptedSnapshot;
+    }
+    return panel.hasUnsavedChanges();
+  }
+
+  private clearRemovedMember(activeId: string): void {
+    this.detachedMember.set(null);
+    this.memberId.set(null);
+    if (this.route.snapshot.queryParamMap.get('member') === activeId) {
+      this.navigateToMember(null, true);
     }
   }
 
@@ -664,13 +715,22 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
 
   async onSaveMember(user: User, payload: MemberPanelSavePayload): Promise<void> {
     const snapshot = payload.draftSnapshot ?? this.panel()?.draftSnapshot();
-    const saved = await this.saveEditedUser(
+    const refreshed = await this.saveEditedUser(
       user,
       toMemberEditorResult(user, payload),
       this.buildMemberEditorContext(user),
+      snapshot,
     );
-    if (saved && snapshot) {
-      this.panel()?.resetDraftIfMatches(user.id, snapshot);
+    this.resetSavedDraftIfFresh(user.id, refreshed, snapshot);
+  }
+
+  private resetSavedDraftIfFresh(userId: string, refreshed: boolean, snapshot?: string): void {
+    if (!refreshed || !snapshot) {
+      return;
+    }
+    const freshUser = this.users().find((item) => item.id === userId);
+    if (freshUser) {
+      this.panel()?.resetDraftIfMatches(freshUser, snapshot);
     }
   }
 
@@ -719,6 +779,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
     if (!(await this.confirmStatusToggle(user, activating, action))) {
       return;
     }
+    const confirmedSnapshot = this.currentMemberSnapshot(user.id);
     const stepUpToken = await this.stepUp(
       'users.sensitive',
       '敏感操作需要再认证',
@@ -730,7 +791,12 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
     await this.runMutation(
       () => this.userApi.updateUser(user.id, { status: nextStatus }, stepUpToken),
       `已${action} ${user.name}`,
+      confirmedSnapshot,
     );
+  }
+
+  private currentMemberSnapshot(userId: string): string | undefined {
+    return this.memberId() === userId ? this.panel()?.draftSnapshot() : undefined;
   }
 
   private confirmStatusToggle(user: User, activating: boolean, action: string): Promise<boolean> {
@@ -925,6 +991,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
     user: User,
     result: UserEditorResult,
     context: UserEditorContext,
+    acceptedSnapshot?: string,
   ): Promise<boolean> {
     const plan = buildUserEditPlan(user, result, context);
     if (!plan.updateNeeded && !plan.rolesChanged) {
@@ -938,6 +1005,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
     return this.runMutation(
       () => this.applyUserEdit(user.id, result.roleIds, plan, authorization),
       `已更新 ${result.displayName}`,
+      acceptedSnapshot,
     );
   }
 
@@ -1028,14 +1096,18 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
     return this.auth.currentUser()?.departmentId ?? null;
   }
 
-  private async runMutation(action: () => Promise<unknown>, success: string): Promise<boolean> {
+  private async runMutation(
+    action: () => Promise<unknown>,
+    success: string,
+    acceptedSnapshot?: string,
+  ): Promise<boolean> {
     this.busy.set(true);
     try {
       await action();
       await this.auth.refreshSession();
       this.snackBar.open(success, '关闭', { duration: 3000 });
-      await Promise.all([this.loadData(), this.loadStats()]);
-      return true;
+      const [refreshed] = await Promise.all([this.loadData(acceptedSnapshot), this.loadStats()]);
+      return refreshed;
     } catch (error) {
       this.showError(error, '操作失败，请稍后重试');
       return false;
@@ -1318,4 +1390,17 @@ function toMemberEditorResult(user: User, payload: MemberPanelSavePayload): User
     roleIds: payload.roleIds,
     departmentId: payload.departmentId,
   };
+}
+
+function findSelectedMember(
+  users: readonly User[],
+  memberId: string | null,
+  detached: User | null,
+): User | undefined {
+  if (!memberId) {
+    return undefined;
+  }
+  return (
+    users.find((user) => user.id === memberId) ?? (detached?.id === memberId ? detached : undefined)
+  );
 }
