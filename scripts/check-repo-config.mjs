@@ -14,6 +14,7 @@ const CHECKS = [
   { label: "生产部署配置", script: "scripts/check-production-deployment.mjs" },
   { label: "审计日志保留配置", script: "scripts/check-audit-retention.mjs" },
   { label: "供应链安全配置", script: "scripts/check-supply-chain.mjs" },
+  { label: "前端业务页边界", script: "scripts/check-pages-boundaries.mjs" },
 ];
 
 const SHELL_SCRIPTS = [

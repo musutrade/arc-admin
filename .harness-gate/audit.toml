@@ -179,18 +179,16 @@ allowlist = []
 exclude_patterns = []
 
 [[arch_rules]]
-name = "业务页面禁止跨目录引用兄弟业务页私有代码或样式"
+name = "业务页面禁止绕行 pages 目录跨页引用"
 layer = "frontend-pages"
 paths = ["frontend/src/app/pages"]
 extensions = ["ts", "scss"]
 forbidden_patterns = [
-  '''(?:from\s+|import\s*\(\s*|import\s+)['"](?:\.\./)+(?:pages/|[^./'"]+/)''',
-  '''@(?:use|forward|import)\s+['"](?:\.\./)+(?:pages/|[^./'"]+/)''',
+  '''(?:from\s+|import\s*\(\s*|import\s+)['"](?:\.\./)+pages/''',
+  '''@(?:use|forward|import)\s+['"](?:\.\./)+pages/''',
 ]
-allowed_patterns = [
-  '''(?:from\s+|import\s*\(\s*|import\s+|@(?:use|forward|import)\s+)['"](?:\.\./){2,}(?:core|shared|layout|generated|features|styles)(?:/|['"])''',
-]
-suggestion = "请将跨页面复用的基础组件移至 frontend/src/app/shared/ui/，或将平台级共享弹窗/辅助模块移至 frontend/src/app/core/"
+allowed_patterns = []
+suggestion = "请将跨页面复用的基础组件移至 frontend/src/app/shared/ui/，或将平台级共享弹窗/辅助模块移至 frontend/src/app/core/（完整相对路径归一化跨页检查由 scripts/check-pages-boundaries.mjs 执行）"
 allowlist = []
 exclude_patterns = []
 
