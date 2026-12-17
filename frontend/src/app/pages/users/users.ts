@@ -89,7 +89,7 @@ interface UserCreatePlan {
 
 interface AcceptedMemberMutation {
   userId: string;
-  snapshot: string;
+  snapshot: string | null;
   serverUser: User;
   resetOnMatch: boolean;
 }
@@ -194,6 +194,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   private readonly statusSegmented = viewChild(SegmentedComponent);
   private lastTrigger?: HTMLButtonElement;
   private requestSequence = 0;
+  private mutationSequence = 0;
   private committedSearch = '';
   private internalNavigation = false;
   private acceptedMutation: AcceptedMemberMutation | null = null;
@@ -492,18 +493,19 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
 
   private async loadData(): Promise<boolean> {
     const requestSequence = ++this.requestSequence;
+    const startedMutationSequence = this.mutationSequence;
     const previousMember = this.member();
     this.loading.set(true);
     this.error.set(null);
     try {
       const result = await this.userApi.getUsers(this.userQuery());
-      if (requestSequence !== this.requestSequence) {
+      if (this.isStaleLoad(requestSequence, startedMutationSequence)) {
         return false;
       }
       this.applyLoadedUsers(result, previousMember);
       return true;
     } catch (error) {
-      if (requestSequence === this.requestSequence) {
+      if (!this.isStaleLoad(requestSequence, startedMutationSequence)) {
         this.error.set(apiErrorMessage(error, '用户数据加载失败，请稍后重试'));
       }
       return false;
@@ -512,6 +514,12 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
         this.loading.set(false);
       }
     }
+  }
+
+  private isStaleLoad(requestSequence: number, startedMutationSequence: number): boolean {
+    return (
+      requestSequence !== this.requestSequence || startedMutationSequence !== this.mutationSequence
+    );
   }
 
   private applyLoadedUsers(
@@ -530,11 +538,11 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
 
   private recordAcceptedMutation(
     userId: string,
-    snapshot: string | undefined,
+    snapshot: string | null | undefined,
     serverUser: User,
     resetOnMatch: boolean,
   ): void {
-    if (snapshot) {
+    if (snapshot !== undefined) {
       this.acceptedMutation = { userId, snapshot, serverUser, resetOnMatch };
     }
   }
@@ -581,7 +589,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   }
 
   private applyAcceptedReset(freshUser: User, accepted: AcceptedMemberMutation | null): void {
-    if (accepted?.resetOnMatch && accepted.userId === freshUser.id) {
+    if (accepted?.resetOnMatch && accepted.snapshot !== null && accepted.userId === freshUser.id) {
       this.panel()?.resetDraftIfMatches(freshUser, accepted.snapshot);
     }
   }
@@ -598,7 +606,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
     if (!panel || panel.user().id !== activeId) {
       return false;
     }
-    if (accepted?.userId === activeId) {
+    if (accepted?.userId === activeId && accepted.snapshot !== null) {
       return panel.draftSnapshot() !== accepted.snapshot;
     }
     return panel.hasUnsavedChanges();
@@ -822,13 +830,14 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
     const activating = user.status !== 'active';
     const nextStatus = activating ? 'active' : 'suspended';
     const action = activating ? '启用' : '暂停';
-    if (!(await this.confirmDiscardIfRemovedByStatus(user, nextStatus, action))) {
+    const discardConfirmed = this.willLeaveStatusFilter(user, nextStatus);
+    if (!(await this.confirmDiscardIfRemovedByStatus(discardConfirmed, action))) {
       return;
     }
     if (!(await this.confirmStatusToggle(user, activating, action))) {
       return;
     }
-    const confirmedSnapshot = this.currentMemberSnapshot(user.id);
+    const acceptedSnapshot = this.statusAcceptedSnapshot(user.id, discardConfirmed);
     const stepUpToken = await this.stepUp(
       'users.sensitive',
       '敏感操作需要再认证',
@@ -840,12 +849,33 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
     await this.runMutation(
       () => this.userApi.updateUser(user.id, { status: nextStatus }, stepUpToken),
       `已${action} ${user.name}`,
-      (serverUser) => this.recordAcceptedMutation(user.id, confirmedSnapshot, serverUser, false),
+      (serverUser) => this.recordToggleMutation(user.id, acceptedSnapshot, serverUser),
     );
   }
 
-  private currentMemberSnapshot(userId: string): string | undefined {
-    return this.memberId() === userId ? this.panel()?.draftSnapshot() : undefined;
+  private statusAcceptedSnapshot(userId: string, discardConfirmed: boolean): string | null {
+    if (this.memberId() !== userId) {
+      return null;
+    }
+    const panel = this.panel();
+    if (!panel) {
+      return null;
+    }
+    const snapshot = panel.draftSnapshot();
+    if (discardConfirmed || !panel.hasUnsavedChanges()) {
+      return snapshot;
+    }
+    return this.isAlreadyAcceptedSnapshot(userId, snapshot) ? snapshot : null;
+  }
+
+  private isAlreadyAcceptedSnapshot(userId: string, snapshot: string): boolean {
+    return this.acceptedMutation?.userId === userId && this.acceptedMutation.snapshot === snapshot;
+  }
+
+  private recordToggleMutation(userId: string, snapshot: string | null, serverUser: User): void {
+    if (this.memberId() === userId) {
+      this.recordAcceptedMutation(userId, snapshot, serverUser, false);
+    }
   }
 
   private confirmStatusToggle(user: User, activating: boolean, action: string): Promise<boolean> {
@@ -856,11 +886,10 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   }
 
   private confirmDiscardIfRemovedByStatus(
-    user: User,
-    nextStatus: 'active' | 'suspended',
+    willLeave: boolean,
     action: string,
   ): boolean | Promise<boolean> {
-    if (!this.willLeaveStatusFilter(user, nextStatus) || !this.panel()?.hasUnsavedChanges()) {
+    if (!willLeave || !this.panel()?.hasUnsavedChanges()) {
       return true;
     }
     return this.confirm(
@@ -1179,6 +1208,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
     this.busy.set(true);
     try {
       const result = await action();
+      this.mutationSequence += 1;
       onWritten?.(result);
       await this.auth.refreshSession();
       this.snackBar.open(success, '关闭', { duration: 3000 });
@@ -1258,6 +1288,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
         credentials.totpCode,
       );
       await action(token.token);
+      this.mutationSequence += 1;
       onWritten?.();
       await this.auth.refreshSession();
       await Promise.all([this.loadData(), this.loadStats()]);

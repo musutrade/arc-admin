@@ -1853,4 +1853,210 @@ describe('UsersPage', () => {
     expect(router.url).not.toContain('member=');
     expect(dialogOpen).toHaveBeenCalledTimes(7);
   });
+
+  it('ignores pre-mutation retry GET returning during refreshSession so newer acceptedMutation is not consumed (R5-1)', async () => {
+    grantedPermissions.set(new Set(['dashboard:analytics:read', 'user:write']));
+    const triggers = fixture.nativeElement.querySelectorAll(
+      '.open-detail',
+    ) as NodeListOf<HTMLButtonElement>;
+    triggers[1].click();
+    await fixture.whenStable();
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    const saveBtn = fixture.nativeElement.querySelector(
+      'app-member-panel .btn-primary',
+    ) as HTMLButtonElement;
+
+    // 1. First save 'User 2 New' succeeds, but list GET fails
+    nameInput.value = 'User 2 New';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    updateUser.mockResolvedValueOnce({ ...USERS[1], name: 'User 2 New' });
+    getUsers.mockRejectedValueOnce(new Error('first GET failed'));
+    saveBtn.click();
+    await vi.waitFor(() => expect(page.busy()).toBe(false));
+    await fixture.whenStable();
+
+    // 2. User edits to 'User 2 Newer' and triggers retry GET (delayed) before saving 'User 2 Newer'
+    nameInput.value = 'User 2 Newer';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    let resolveRetryGet!: (value: Awaited<ReturnType<typeof getUsers>>) => void;
+    getUsers.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRetryGet = resolve;
+        }),
+    );
+    page.retry();
+
+    // 3. Second save 'User 2 Newer' succeeds, then pauses inside refreshSession
+    let resolveRefreshSession!: () => void;
+    refreshSession.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          resolveRefreshSession = () => resolve(undefined);
+        }),
+    );
+    updateUser.mockResolvedValueOnce({ ...USERS[1], name: 'User 2 Newer' });
+    saveBtn.click();
+    await vi.waitFor(() => expect(refreshSession).toHaveBeenCalledTimes(2));
+
+    // 4. Pre-mutation retry GET resolves with stale 'User 2 New' BEFORE refreshSession completes
+    resolveRetryGet({
+      items: USERS.slice(0, 10).map((u, idx) =>
+        idx === 1 ? { ...u, name: 'User 2 New' } : { ...u },
+      ),
+      total: USERS.length,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    await Promise.resolve();
+    await fixture.whenStable();
+
+    // Stale retry GET must be ignored -> input still holds 'User 2 Newer'
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('User 2 Newer');
+
+    // 5. Post-write GET returns 'User 2 Newer' after refreshSession completes
+    const newerUser2 = { ...USERS[1], name: 'User 2 Newer' };
+    getUsers.mockResolvedValueOnce({
+      items: USERS.slice(0, 10).map((u, idx) => (idx === 1 ? newerUser2 : { ...u })),
+      total: USERS.length,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    resolveRefreshSession();
+    await vi.waitFor(() => expect(page.busy()).toBe(false));
+    await fixture.whenStable();
+
+    expect(page.member()?.name).toBe('User 2 Newer');
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('User 2 Newer');
+    expect(saveBtn.disabled).toBe(true);
+
+    // 6. Editing only email must send 'User 2 Newer', never reverting to 'User 2 New'
+    const emailInput = fixture.nativeElement.querySelector('#member-email') as HTMLInputElement;
+    emailInput.value = 'other@example.test';
+    emailInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    updateUser.mockClear();
+    updateUser.mockResolvedValueOnce({ ...newerUser2, email: 'other@example.test' });
+    getUsers.mockResolvedValueOnce({
+      items: USERS.slice(0, 10).map((u, idx) =>
+        idx === 1 ? { ...newerUser2, email: 'other@example.test' } : { ...u },
+      ),
+      total: USERS.length,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    saveBtn.click();
+    await vi.waitFor(() => expect(updateUser).toHaveBeenCalledTimes(1));
+    expect(updateUser).toHaveBeenCalledWith(
+      '2',
+      { displayName: 'User 2 Newer', email: 'other@example.test' },
+      undefined,
+    );
+  });
+
+  it('preserves unconfirmed dirty draft and updates status baseline when pausing a detached member under status=all (R5-2)', async () => {
+    grantedPermissions.set(
+      new Set(['dashboard:analytics:read', 'user:write', 'user:admin:deactivate']),
+    );
+    const activeTarget: User = { ...USERS[2], name: 'Active Only Target', status: 'active' };
+    getUsers.mockResolvedValueOnce({
+      items: [activeTarget],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    page.searchUsers('Active Only');
+    await fixture.whenStable();
+    expect(page.statusFilter()).toBe('all');
+
+    const trigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+
+    // Save rename -> first GET fails -> add new draft 'v2' -> retry returns [] (detached with v2)
+    const nameInput = fixture.nativeElement.querySelector(
+      '#member-display-name',
+    ) as HTMLInputElement;
+    nameInput.value = 'Renamed Target';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    updateUser.mockResolvedValueOnce({ ...activeTarget, name: 'Renamed Target' });
+    getUsers.mockRejectedValueOnce(new Error('first GET failed'));
+    (
+      fixture.nativeElement.querySelector('app-member-panel .btn-primary') as HTMLButtonElement
+    ).click();
+    await vi.waitFor(() => expect(page.busy()).toBe(false));
+    await fixture.whenStable();
+
+    nameInput.value = 'Renamed Target v2';
+    nameInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    getUsers.mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+    page.retry();
+    await fixture.whenStable();
+    expect(page.member()?.name).toBe('Renamed Target');
+
+    // Pause detached member under status=all (only confirms pause, never confirms discarding v2)
+    const dialog = (page as unknown as { dialog: MatDialog }).dialog;
+    const dialogOpen = vi
+      .spyOn(dialog, 'open')
+      .mockReturnValueOnce({ afterClosed: () => of(true) } as never)
+      .mockReturnValueOnce({
+        afterClosed: () => of({ currentPassword: 'pwd', totpCode: '' }),
+      } as never)
+      .mockReturnValueOnce({ afterClosed: () => of(false) } as never);
+
+    updateUser.mockResolvedValueOnce({
+      ...activeTarget,
+      name: 'Renamed Target',
+      status: 'suspended',
+    });
+    getUsers.mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+      roleOptions: ['Auditor', 'Editor', 'Viewer'],
+    });
+
+    await page.onToggleStatus(page.member()!);
+    await fixture.whenStable();
+
+    // Panel must remain mounted with 'Renamed Target v2' intact, status updated to suspended, close confirms
+    expect(page.memberId()).toBe(activeTarget.id);
+    expect(page.member()?.status).toBe('suspended');
+    expect(
+      (fixture.nativeElement.querySelector('#member-display-name') as HTMLInputElement).value,
+    ).toBe('Renamed Target v2');
+
+    const panel = fixture.debugElement.query(By.directive(MemberPanel))
+      .componentInstance as MemberPanel;
+    expect(panel.hasUnsavedChanges()).toBe(true);
+    await panel.requestClose();
+    expect(dialogOpen).toHaveBeenCalledTimes(3);
+    expect(page.memberId()).toBe(activeTarget.id);
+  });
 });
