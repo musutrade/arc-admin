@@ -23,7 +23,6 @@ export interface NavigationGroup {
   readonly id: string;
   readonly label: string;
   readonly icon: string;
-  readonly permissions: readonly string[];
   readonly children: readonly NavigationLink[];
 }
 
@@ -32,51 +31,59 @@ export type NavigationItem = NavigationLink | NavigationGroup;
 export const APP_NAVIGATION = [
   {
     kind: 'group',
-    id: 'user-management',
-    label: '用户管理',
+    id: 'organization',
+    label: '组织与成员',
     icon: 'group',
-    permissions: ROUTE_ACCESS.users,
     children: [
       {
         kind: 'link',
         id: 'users',
         label: '成员',
+        icon: 'person',
         route: '/users',
         permissions: ROUTE_ACCESS.users,
+      },
+      {
+        kind: 'link',
+        id: 'departments',
+        label: '部门管理',
+        icon: 'account_tree',
+        route: '/departments',
+        permissions: ROUTE_ACCESS.departments,
       },
     ],
   },
   {
-    kind: 'link',
-    id: 'departments',
-    label: '部门管理',
-    icon: 'account_tree',
-    route: '/departments',
-    permissions: ROUTE_ACCESS.departments,
-  },
-  {
-    kind: 'link',
-    id: 'roles',
-    label: '角色管理',
-    icon: 'badge',
-    route: '/roles',
-    permissions: ROUTE_ACCESS.roles,
-  },
-  {
-    kind: 'link',
-    id: 'permissions',
-    label: '权限目录',
-    icon: 'key',
-    route: '/permissions',
-    permissions: ROUTE_ACCESS.permissionDirectory,
-  },
-  {
-    kind: 'link',
-    id: 'role-permissions',
-    label: '权限分配',
-    icon: 'shield',
-    route: '/role-permissions',
-    permissions: ROUTE_ACCESS.rolePermissions,
+    kind: 'group',
+    id: 'access-control',
+    label: '角色与权限',
+    icon: 'admin_panel_settings',
+    children: [
+      {
+        kind: 'link',
+        id: 'roles',
+        label: '角色管理',
+        icon: 'badge',
+        route: '/roles',
+        permissions: ROUTE_ACCESS.roles,
+      },
+      {
+        kind: 'link',
+        id: 'permissions',
+        label: '权限目录',
+        icon: 'key',
+        route: '/permissions',
+        permissions: ROUTE_ACCESS.permissionDirectory,
+      },
+      {
+        kind: 'link',
+        id: 'role-permissions',
+        label: '权限分配',
+        icon: 'shield',
+        route: '/role-permissions',
+        permissions: ROUTE_ACCESS.rolePermissions,
+      },
+    ],
   },
   {
     kind: 'link',
@@ -87,6 +94,61 @@ export const APP_NAVIGATION = [
     permissions: ROUTE_ACCESS.auditLogs,
   },
 ] as const satisfies readonly NavigationItem[];
+
+export function isRouteActive(url: string, route: string): boolean {
+  const path = url.split(/[?#]/, 1)[0];
+  return path === route || path.startsWith(route + '/');
+}
+
+export function linksOfNavigationItem(item: NavigationItem): readonly NavigationLink[] {
+  if (item.kind === 'link') {
+    return [item];
+  }
+  return item.children.map((child) => ({ ...child, icon: child.icon ?? item.icon }));
+}
+
+export function flattenNavigationLinks(
+  items: readonly NavigationItem[] = APP_NAVIGATION,
+): readonly NavigationLink[] {
+  return items.flatMap(linksOfNavigationItem);
+}
+
+function filterNavigationItem(
+  item: NavigationItem,
+  hasAllPermissions: (permissions: readonly string[]) => boolean,
+): NavigationItem | null {
+  if (item.kind === 'link') {
+    return hasAllPermissions(item.permissions) ? item : null;
+  }
+  const children = item.children.filter((child) => hasAllPermissions(child.permissions));
+  return children.length > 0 ? { ...item, children } : null;
+}
+
+export function filterNavigationTree(
+  items: readonly NavigationItem[],
+  hasAllPermissions: (permissions: readonly string[]) => boolean,
+): readonly NavigationItem[] {
+  const visible: NavigationItem[] = [];
+  for (const item of items) {
+    const filtered = filterNavigationItem(item, hasAllPermissions);
+    if (filtered) {
+      visible.push(filtered);
+    }
+  }
+  return visible;
+}
+
+export function findNavigationGroupLabel(
+  url: string,
+  items: readonly NavigationItem[] = APP_NAVIGATION,
+): string {
+  for (const item of items) {
+    if (item.kind === 'group' && item.children.some((child) => isRouteActive(url, child.route))) {
+      return item.label;
+    }
+  }
+  return '';
+}
 
 export function defaultLandingRoute(
   hasAllPermissions: (permissions: readonly string[]) => boolean,

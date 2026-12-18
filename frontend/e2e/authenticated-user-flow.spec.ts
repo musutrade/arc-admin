@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type {
   ChangePasswordRequest,
   CreateUserRequest,
@@ -927,5 +927,493 @@ test('renders the public error page with one main landmark', async ({ page }, te
       path: testInfo.outputPath('error-404.png'),
       fullPage: true,
     });
+  }
+});
+
+async function setupSidebarTestRoutes(page: Page): Promise<void> {
+  const longUsers: ApiUser[] = [
+    administrator,
+    ...Array.from({ length: 14 }, (_, index): ApiUser => ({
+      id: index + 2,
+      username: `member_${index + 2}`,
+      displayName: `测试成员 ${index + 2}`,
+      email: `member${index + 2}@example.test`,
+      departmentId: 1,
+      status: 'active',
+      roles: ['查看者'],
+      mfaEnabled: index % 2 === 0,
+      mfaMethods: index % 2 === 0 ? ['totp'] : [],
+      lastLoginAt: '2026-08-01T00:00:00Z',
+      createdAt: '2026-08-01T00:00:00Z',
+    })),
+  ];
+
+  await page.route('**/config.js', async (route) => {
+    await route.fulfill({
+      contentType: 'application/javascript',
+      body: `window.__ARC_ADMIN_CONFIG__ = {
+        appName: '股票分析系统',
+        appShortName: '投研平台',
+        appSlug: 'stock-analysis',
+        apiBaseUrl: '/api/v1',
+        themeStorageKey: 'stock-analysis-theme'
+      };`,
+    });
+  });
+
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/auth/me') {
+      await route.fulfill({ json: administrator });
+    } else if (path === '/api/v1/auth/me/permissions') {
+      await route.fulfill({ json: { codes: permissions } });
+    } else if (path === '/api/v1/permissions/groups') {
+      await route.fulfill({ json: [] });
+    } else if (path === '/api/v1/users') {
+      await route.fulfill({
+        json: {
+          items: longUsers.slice(0, 10),
+          total: longUsers.length,
+          page: 1,
+          pageSize: 10,
+          roleOptions: ['超级管理员', '查看者'],
+        },
+      });
+    } else if (path === '/api/v1/dashboard/stats') {
+      await route.fulfill({
+        json: {
+          totalUsers: longUsers.length,
+          activeUsers: longUsers.length,
+          totalRoles: 2,
+          totalPermissions: 3,
+          suspendedUsers: 0,
+          mfaEnabledUsers: 8,
+          activeUsers30d: longUsers.length,
+          previousActiveUsers30d: 10,
+          activeUsers30dChangePercent: 50,
+          dailyActiveTrend: [{ date: '2026-08-04', count: longUsers.length }],
+          newUsers7d: 3,
+          dailyNewUsers: [{ date: '2026-08-04', count: 3 }],
+        },
+      });
+    } else if (path === '/api/v1/departments') {
+      await route.fulfill({ json: [] });
+    } else if (path === '/api/v1/roles') {
+      await route.fulfill({ json: roles });
+    } else if (path === '/api/v1/audit-logs') {
+      await route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20 } });
+    } else {
+      await route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: path } } });
+    }
+  });
+}
+
+test('supports expandable desktop sidebar, grouped menus, preference persistence, and tablet overlay drawer', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile-chromium', '桌面与中屏侧边栏交互仅在桌面项目验证');
+  await setupSidebarTestRoutes(page);
+
+  const shell = page.locator('.app-shell');
+  await page.goto('/permissions');
+  await expect(page.getByRole('heading', { name: '权限目录' })).toBeVisible();
+
+  const sidebar = page.locator('aside.sidebar');
+  const collapseBtn = page.getByRole('button', { name: '收起侧边栏' });
+  await expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(sidebar).toHaveClass(/\bexpanded\b/);
+  const expandedBox = await sidebar.boundingBox();
+  expect(expandedBox).not.toBeNull();
+  expect(expandedBox!.width).toBeGreaterThanOrEqual(220);
+
+  // Expanded state: groups are expanded by default and can collapse/re-expand
+  const accessGroupToggle = page.getByRole('button', { name: '角色与权限' });
+  await expect(accessGroupToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('link', { name: '权限目录', exact: true })).toBeVisible();
+  await accessGroupToggle.click();
+  await expect(accessGroupToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(accessGroupToggle).toHaveClass(/\bcollapsed-active\b/);
+  await accessGroupToggle.click();
+  await expect(accessGroupToggle).toHaveAttribute('aria-expanded', 'true');
+
+  // Collapse to 76px icon rail, persist in localStorage, and survive reload
+  await collapseBtn.click();
+  const expandBtn = page.getByRole('button', { name: '展开侧边栏' });
+  await expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('stock-analysis-sidebar-collapsed')))
+    .toBe('true');
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: '展开侧边栏' })).toBeVisible();
+  await expect
+    .poll(() =>
+      shell.evaluate((el) => parseFloat(getComputedStyle(el).gridTemplateColumns.split(' ')[0])),
+    )
+    .toBeCloseTo(76, 0);
+
+  // Collapsed state: active group popover shows aria-current="page" and opens rightward (xPosition="after")
+  const accessTrigger = page.getByRole('button', { name: '角色与权限' });
+  const triggerBox = await accessTrigger.boundingBox();
+  await accessTrigger.click();
+  const activeMenuItem = page.getByRole('menuitem', { name: '权限目录' });
+  await expect(activeMenuItem).toHaveAttribute('aria-current', 'page');
+  const menuPanel = page.locator('.mat-mdc-menu-panel');
+  await menuPanel.evaluate(async (element) => {
+    await Promise.allSettled(
+      element.getAnimations({ subtree: true }).map((animation) => animation.finished),
+    );
+  });
+  const menuBox = await menuPanel.boundingBox();
+  expect(triggerBox).not.toBeNull();
+  expect(menuBox).not.toBeNull();
+  expect(menuBox!.x).toBeGreaterThanOrEqual(triggerBox!.x - 2);
+  expect(menuBox!.x + menuBox!.width).toBeGreaterThan(triggerBox!.x + triggerBox!.width);
+  await page.keyboard.press('Escape');
+
+  // Click another collapsed group icon to open popover menu and navigate to /users
+  await page.getByRole('button', { name: '组织与成员' }).click();
+  await page.getByRole('menuitem', { name: '成员' }).click();
+  await expect(page).toHaveURL(/\/users/);
+  await expect(page.getByRole('heading', { name: /^成员/, level: 1 })).toBeVisible();
+
+  // Re-expand desktop sidebar so entering 900px verifies automatic fallback from expanded rail to 76px
+  await page.getByRole('button', { name: '展开侧边栏' }).click();
+  await expect(page.getByRole('button', { name: '收起侧边栏' })).toBeVisible();
+  await expect(sidebar).toHaveClass(/\bexpanded\b/);
+  await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+
+  // Tablet (769px–1024px): fixed 76px rail + overlay drawer with stacked Esc / backdrop / link auto-close
+  await page.setViewportSize({ width: 900, height: 800 });
+  const tabletExpand = page.getByRole('button', { name: '展开侧边栏' });
+  await expect(tabletExpand).toBeVisible();
+  await expect
+    .poll(() =>
+      shell.evaluate((el) => parseFloat(getComputedStyle(el).gridTemplateColumns.split(' ')[0])),
+    )
+    .toBeCloseTo(76, 0);
+  const pageWidthBeforeDrawer = await page
+    .locator('.page')
+    .evaluate((el) => el.getBoundingClientRect().width);
+
+  await tabletExpand.click();
+  await expect(sidebar).toHaveAttribute('role', 'dialog');
+  await expect(page.locator('.sidebar-backdrop')).toBeVisible();
+  const pageWidthWithDrawer = await page
+    .locator('.page')
+    .evaluate((el) => el.getBoundingClientRect().width);
+  expect(pageWidthWithDrawer).toBeCloseTo(pageWidthBeforeDrawer, 0);
+
+  // Open account menu inside tablet drawer: first Esc closes only menu, second Esc closes drawer & restores focus
+  await sidebar.getByRole('button', { name: '账户菜单' }).click();
+  await expect(page.getByRole('menuitem', { name: '修改密码' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem', { name: '修改密码' })).toBeHidden();
+  await expect(sidebar).toHaveAttribute('role', 'dialog');
+  await expect(page.locator('.sidebar-backdrop')).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.sidebar-backdrop')).toBeHidden();
+  await expect(sidebar).not.toHaveAttribute('role', 'dialog');
+  await expect(tabletExpand).toBeFocused();
+
+  await tabletExpand.click();
+  await page.locator('.sidebar-backdrop').click();
+  await expect(page.locator('.sidebar-backdrop')).toBeHidden();
+
+  await tabletExpand.click();
+  await page.getByRole('link', { name: '审计日志' }).click();
+  await expect(page).toHaveURL(/\/audit-logs/);
+  await expect(page.locator('.sidebar-backdrop')).toBeHidden();
+});
+
+test('protects desktop table-card width across breakpoints, transitions, resizes, and reduced motion', async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name === 'mobile-chromium',
+    '桌面断点宽度保护与动效采样仅在桌面项目验证',
+  );
+  await setupSidebarTestRoutes(page);
+
+  const shell = page.locator('.app-shell');
+
+  const expectDesktopTableLayout = async () => {
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const pageEl = document.querySelector('.page') as HTMLElement | null;
+          const cardEl = document.querySelector('.table-card') as HTMLElement | null;
+          const theadEl = document.querySelector('.users-table thead') as HTMLElement | null;
+          const rowEl = document.querySelector(
+            '.users-table tbody tr.member-row',
+          ) as HTMLElement | null;
+          if (!pageEl || !cardEl || !theadEl || !rowEl) return null;
+          return {
+            pageWidth: pageEl.getBoundingClientRect().width,
+            tableCardClientWidth: cardEl.clientWidth,
+            theadHeight: theadEl.getBoundingClientRect().height,
+            rowDisplay: getComputedStyle(rowEl).display,
+          };
+        }),
+      )
+      .toMatchObject({
+        rowDisplay: 'table-row',
+      });
+    const metrics = await page.evaluate(() => {
+      const pageEl = document.querySelector('.page') as HTMLElement;
+      const cardEl = document.querySelector('.table-card') as HTMLElement;
+      const theadEl = document.querySelector('.users-table thead') as HTMLElement;
+      const rowEl = document.querySelector('.users-table tbody tr.member-row') as HTMLElement;
+      return {
+        pageWidth: pageEl.getBoundingClientRect().width,
+        tableCardClientWidth: cardEl.clientWidth,
+        theadHeight: theadEl.getBoundingClientRect().height,
+        rowDisplay: getComputedStyle(rowEl).display,
+      };
+    });
+    expect(metrics.pageWidth).toBeGreaterThanOrEqual(769);
+    expect(metrics.tableCardClientWidth).toBeGreaterThanOrEqual(769);
+    expect(metrics.theadHeight).toBeGreaterThan(10);
+    expect(metrics.rowDisplay).toBe('table-row');
+  };
+
+  const sampleSidebarToggleTransition = async (buttonName: '收起侧边栏' | '展开侧边栏') => {
+    const toggleButton = page.getByRole('button', { name: buttonName });
+    await expect(toggleButton).toBeVisible();
+    await expect(toggleButton).toBeEnabled();
+    await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+
+    const sampling = page.evaluate(
+      () =>
+        new Promise<{
+          sawStateChange: boolean;
+          framesAfterToggle: number;
+          minPageWidth: number;
+          minTableCardClientWidth: number;
+          sawNonTableRow: boolean;
+        }>((resolve) => {
+          const shellEl = document.querySelector('.app-shell') as HTMLElement;
+          const pageEl = document.querySelector('.page') as HTMLElement;
+          const cardEl = document.querySelector('.table-card') as HTMLElement;
+          const rowEl = document.querySelector('.users-table tbody tr.member-row') as HTMLElement;
+          const initialExpanded = shellEl.classList.contains('sidebar-expanded');
+          let sawStateChange = false;
+          let changeAt = 0;
+          let framesAfterToggle = 0;
+          let minPageWidth = Infinity;
+          let minTableCardClientWidth = Infinity;
+          let sawNonTableRow = false;
+          const startedAt = performance.now();
+          const tick = () => {
+            const now = performance.now();
+            if (
+              !sawStateChange &&
+              shellEl.classList.contains('sidebar-expanded') !== initialExpanded
+            ) {
+              sawStateChange = true;
+              changeAt = now;
+            }
+            if (sawStateChange) {
+              framesAfterToggle += 1;
+              minPageWidth = Math.min(minPageWidth, pageEl.getBoundingClientRect().width);
+              minTableCardClientWidth = Math.min(minTableCardClientWidth, cardEl.clientWidth);
+              if (getComputedStyle(rowEl).display !== 'table-row') {
+                sawNonTableRow = true;
+              }
+            }
+            const doneAfterChange = sawStateChange && now - changeAt >= 260;
+            const timedOut = now - startedAt >= 1500;
+            if (doneAfterChange || timedOut) {
+              resolve({
+                sawStateChange,
+                framesAfterToggle,
+                minPageWidth,
+                minTableCardClientWidth,
+                sawNonTableRow,
+              });
+            } else {
+              requestAnimationFrame(tick);
+            }
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await toggleButton.click();
+    const result = await sampling;
+    await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+    return result;
+  };
+
+  const sampleViewportResize = async (targetWidth: number, targetHeight: number) => {
+    await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+    await expectDesktopTableLayout();
+
+    const sampling = page.evaluate(
+      (expectedWidth) =>
+        new Promise<{
+          sawTargetWidth: boolean;
+          framesAtTarget: number;
+          minPageWidth: number;
+          minTableCardClientWidth: number;
+          sawNonTableRow: boolean;
+        }>((resolve) => {
+          const pageEl = document.querySelector('.page') as HTMLElement;
+          const cardEl = document.querySelector('.table-card') as HTMLElement;
+          const rowEl = document.querySelector('.users-table tbody tr.member-row') as HTMLElement;
+          let sawTargetWidth = false;
+          let reachedAt = 0;
+          let framesAtTarget = 0;
+          let minPageWidth = Infinity;
+          let minTableCardClientWidth = Infinity;
+          let sawNonTableRow = false;
+          const startedAt = performance.now();
+          const tick = () => {
+            const now = performance.now();
+            minPageWidth = Math.min(minPageWidth, pageEl.getBoundingClientRect().width);
+            minTableCardClientWidth = Math.min(minTableCardClientWidth, cardEl.clientWidth);
+            if (getComputedStyle(rowEl).display !== 'table-row') {
+              sawNonTableRow = true;
+            }
+            if (!sawTargetWidth && Math.abs(window.innerWidth - expectedWidth) <= 1) {
+              sawTargetWidth = true;
+              reachedAt = now;
+            }
+            if (sawTargetWidth) {
+              framesAtTarget += 1;
+            }
+            const doneAfterTarget = sawTargetWidth && now - reachedAt >= 260;
+            const timedOut = now - startedAt >= 1500;
+            if (doneAfterTarget || timedOut) {
+              resolve({
+                sawTargetWidth,
+                framesAtTarget,
+                minPageWidth,
+                minTableCardClientWidth,
+                sawNonTableRow,
+              });
+            } else {
+              requestAnimationFrame(tick);
+            }
+          };
+          requestAnimationFrame(tick);
+        }),
+      targetWidth,
+    );
+    await page.setViewportSize({ width: targetWidth, height: targetHeight });
+    return sampling;
+  };
+
+  await page.setViewportSize({ width: 1328, height: 640 });
+  await page.goto('/users');
+  await expect(page.getByRole('heading', { name: /^成员/, level: 1 })).toBeVisible();
+
+  // Collapse sidebar first, then verify 1328px -> 1281px shrink with collapsed sidebar + docked MemberPanel
+  await page.getByRole('button', { name: '收起侧边栏' }).click();
+  await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+  const openMember = page.getByRole('button', { name: '查看成员详情 管理员' });
+  await openMember.click();
+  const memberAside = page.locator('app-member-panel aside');
+  await expect(memberAside).toHaveAttribute('role', 'complementary');
+  const shrink1328To1281 = await sampleViewportResize(1281, 640);
+  expect(shrink1328To1281.sawTargetWidth).toBe(true);
+  expect(shrink1328To1281.framesAtTarget).toBeGreaterThanOrEqual(3);
+  expect(shrink1328To1281.minPageWidth).toBeGreaterThanOrEqual(769);
+  expect(shrink1328To1281.minTableCardClientWidth).toBeGreaterThanOrEqual(769);
+  expect(shrink1328To1281.sawNonTableRow).toBe(false);
+
+  // Expand at 1281px while MemberPanel is docked (docked -> overlay transition) under normal motion
+  const transition1281 = await sampleSidebarToggleTransition('展开侧边栏');
+  expect(transition1281.sawStateChange).toBe(true);
+  expect(transition1281.framesAfterToggle).toBeGreaterThanOrEqual(3);
+  expect(transition1281.minPageWidth).toBeGreaterThanOrEqual(769);
+  expect(transition1281.minTableCardClientWidth).toBeGreaterThanOrEqual(769);
+  expect(transition1281.sawNonTableRow).toBe(false);
+  await expect(page.getByRole('button', { name: '收起侧边栏' })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('stock-analysis-sidebar-collapsed')))
+    .toBe('false');
+  await expect(memberAside).toHaveAttribute('role', 'dialog');
+  await expectDesktopTableLayout();
+
+  // 1366px + expanded sidebar + MemberPanel -> overlay, desktop table intact
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await expect(memberAside).toHaveAttribute('role', 'dialog');
+  await expectDesktopTableLayout();
+
+  // 1496px -> 1440px shrink with expanded sidebar + docked 3-column MemberPanel (zero intermediate card dip)
+  await page.setViewportSize({ width: 1496, height: 640 });
+  await expect(memberAside).toHaveAttribute('role', 'complementary');
+  const shrink1496To1440 = await sampleViewportResize(1440, 640);
+  expect(shrink1496To1440.sawTargetWidth).toBe(true);
+  expect(shrink1496To1440.framesAtTarget).toBeGreaterThanOrEqual(3);
+  expect(shrink1496To1440.minPageWidth).toBeGreaterThanOrEqual(769);
+  expect(shrink1496To1440.minTableCardClientWidth).toBeGreaterThanOrEqual(769);
+  expect(shrink1496To1440.sawNonTableRow).toBe(false);
+
+  // Collapse at 1440px while 3-column docked under normal motion -> zero intermediate dips below 769px
+  const transition1440 = await sampleSidebarToggleTransition('收起侧边栏');
+  expect(transition1440.sawStateChange).toBe(true);
+  expect(transition1440.framesAfterToggle).toBeGreaterThanOrEqual(3);
+  expect(transition1440.minPageWidth).toBeGreaterThanOrEqual(769);
+  expect(transition1440.minTableCardClientWidth).toBeGreaterThanOrEqual(769);
+  expect(transition1440.sawNonTableRow).toBe(false);
+  await page.getByRole('button', { name: '展开侧边栏' }).click();
+  await expect(page.getByRole('button', { name: '收起侧边栏' })).toBeVisible();
+  await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+  await page.getByRole('button', { name: '关闭成员详情' }).click();
+
+  // 1081px expanded sidebar with long list + scrollbar -> desktop table intact
+  await page.setViewportSize({ width: 1081, height: 640 });
+  await expectDesktopTableLayout();
+
+  // 1100px -> 1025px shrink without MemberPanel (zero intermediate card dip) + collapse transition sampling
+  await page.setViewportSize({ width: 1100, height: 640 });
+  const shrink1100To1025 = await sampleViewportResize(1025, 640);
+  expect(shrink1100To1025.sawTargetWidth).toBe(true);
+  expect(shrink1100To1025.framesAtTarget).toBeGreaterThanOrEqual(3);
+  expect(shrink1100To1025.minPageWidth).toBeGreaterThanOrEqual(769);
+  expect(shrink1100To1025.minTableCardClientWidth).toBeGreaterThanOrEqual(769);
+  expect(shrink1100To1025.sawNonTableRow).toBe(false);
+
+  const transition1025 = await sampleSidebarToggleTransition('收起侧边栏');
+  expect(transition1025.sawStateChange).toBe(true);
+  expect(transition1025.framesAfterToggle).toBeGreaterThanOrEqual(3);
+  expect(transition1025.minPageWidth).toBeGreaterThanOrEqual(769);
+  expect(transition1025.minTableCardClientWidth).toBeGreaterThanOrEqual(769);
+  expect(transition1025.sawNonTableRow).toBe(false);
+  await page.getByRole('button', { name: '展开侧边栏' }).click();
+  await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+
+  // Reduced motion: layout elements disable transition-property both at rest and during active toggle
+  const expectNoLayoutTransitions = async () => {
+    const props = await page.evaluate(() =>
+      ['.app-shell', '.sidebar', '.topbar', '.content', '.page'].map((selector) => {
+        const element = document.querySelector(selector) as HTMLElement | null;
+        return [selector, element ? getComputedStyle(element).transitionProperty : null] as const;
+      }),
+    );
+    expect(props).toEqual([
+      ['.app-shell', 'none'],
+      ['.sidebar', 'none'],
+      ['.topbar', 'none'],
+      ['.content', 'none'],
+      ['.page', 'none'],
+    ]);
+  };
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  try {
+    await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+    await expectNoLayoutTransitions();
+
+    await page.getByRole('button', { name: '收起侧边栏' }).click();
+    await expectNoLayoutTransitions();
+    await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+    await expectNoLayoutTransitions();
+
+    await page.getByRole('button', { name: '展开侧边栏' }).click();
+    await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+  } finally {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
   }
 });

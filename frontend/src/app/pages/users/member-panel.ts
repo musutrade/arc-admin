@@ -1,5 +1,4 @@
 import { CdkTrapFocus } from '@angular/cdk/a11y';
-import { BreakpointObserver } from '@angular/cdk/layout';
 import { DatePipe, formatDate } from '@angular/common';
 import {
   Component,
@@ -13,7 +12,6 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
 import { FormField, email, form, maxLength, required, submit } from '@angular/forms/signals';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
@@ -25,6 +23,7 @@ import { AuditLogApiService } from '../../core/api/audit-log-api.service';
 import { AuthService } from '../../core/auth.service';
 import { ConfirmDialog } from '../../core/confirm.dialog';
 import { Role, User } from '../../core/models';
+import { SidebarService } from '../../core/sidebar.service';
 import { Department } from '../../features/departments/models/department.model';
 import { AuditLogResponse } from '../../generated/api/models/audit-log-response';
 import {
@@ -113,11 +112,11 @@ export class MemberPanel {
   private readonly auth = inject(AuthService);
   private readonly auditApi = inject(AuditLogApiService);
   private readonly dialog = inject(MatDialog);
+  private readonly sidebar = inject(SidebarService);
   private readonly sheet = viewChild.required<ElementRef<HTMLElement>>('sheet');
-  private readonly compact = toSignal(inject(BreakpointObserver).observe('(max-width: 1280px)'));
   private loadedUserId: string | null = null;
   readonly expanded = signal(false);
-  readonly overlay = computed(() => this.expanded() || this.compact()?.matches === true);
+  readonly overlay = computed(() => this.expanded() || !this.sidebar.canDockMemberPanel());
   readonly canReadAudit = computed(() => this.auth.hasPermission('audit:logs:read'));
   readonly isSelf = computed(() => String(this.auth.currentUser()?.id) === this.user().id);
   readonly roleNameAmbiguous = computed(() =>

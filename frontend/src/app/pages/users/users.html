@@ -1,4 +1,8 @@
-<div class="page" [class.with-member-panel]="!!member()">
+<div
+  class="page"
+  [class.with-member-panel]="!!member() && sidebar.canDockMemberPanel()"
+  [class.sidebar-transitioning]="sidebar.isTransitioning()"
+>
   <app-page-header title="成员" [count]="hasLoaded() ? total() : null" [description]="summary()">
     @if (canSelect()) {
       <button
