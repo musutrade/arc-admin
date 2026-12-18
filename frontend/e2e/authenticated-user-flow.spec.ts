@@ -1317,6 +1317,38 @@ test('supports expandable desktop sidebar, grouped menus, preference persistence
   await page.getByRole('button', { name: '展开侧边栏' }).click();
   await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
 
+  // Reduced motion: layout elements disable transition-property both at rest and during active toggle
+  const expectNoLayoutTransitions = async () => {
+    const props = await page.evaluate(() =>
+      ['.app-shell', '.sidebar', '.topbar', '.content', '.page'].map((selector) => {
+        const element = document.querySelector(selector) as HTMLElement | null;
+        return [selector, element ? getComputedStyle(element).transitionProperty : null] as const;
+      }),
+    );
+    expect(props).toEqual([
+      ['.app-shell', 'none'],
+      ['.sidebar', 'none'],
+      ['.topbar', 'none'],
+      ['.content', 'none'],
+      ['.page', 'none'],
+    ]);
+  };
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  try {
+    await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+    await expectNoLayoutTransitions();
+
+    await page.getByRole('button', { name: '收起侧边栏' }).click();
+    await expectNoLayoutTransitions();
+    await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+    await expectNoLayoutTransitions();
+
+    await page.getByRole('button', { name: '展开侧边栏' }).click();
+    await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+  } finally {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+  }
+
   // Tablet (769px–1024px): fixed 76px rail + overlay drawer with stacked Esc / backdrop / link auto-close
   await page.setViewportSize({ width: 900, height: 800 });
   const tabletExpand = page.getByRole('button', { name: '展开侧边栏' });

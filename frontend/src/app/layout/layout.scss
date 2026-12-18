@@ -646,9 +646,13 @@ a {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .app-shell,
   .app-shell.sidebar-transitioning,
+  .sidebar,
   .app-shell.sidebar-transitioning .sidebar,
+  .topbar,
   .app-shell.sidebar-transitioning .topbar,
+  .content,
   .app-shell.sidebar-transitioning .content,
   .nav-group-toggle,
   .nav-group-panel,
