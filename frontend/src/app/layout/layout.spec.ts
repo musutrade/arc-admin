@@ -10,6 +10,7 @@ import { AuthService } from '../core/auth.service';
 import { APP_CONFIG } from '../core/runtime-config';
 import {
   SIDEBAR_BREAKPOINTS,
+  SIDEBAR_TRANSITION_MS,
   SidebarService,
   readSidebarCollapsed,
   resolveSidebarStorageKey,
@@ -252,6 +253,16 @@ describe('LayoutComponent', () => {
       overlayPane.remove();
     }
 
+    // Open MatDialog also prevents Escape from closing the underlying drawer
+    const dialog = TestBed.inject(MatDialog);
+    Object.assign(dialog, { openDialogs: [{}] });
+    try {
+      component.onDocumentEscape(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(component.sidebar.isOverlayDrawer()).toBe(true);
+    } finally {
+      Object.assign(dialog, { openDialogs: [] });
+    }
+
     // Escape closes drawer and restores focus to toggle button
     const focusSpy = vi.spyOn(toggleBtn, 'focus');
     component.onDocumentEscape(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -324,6 +335,51 @@ describe('LayoutComponent', () => {
       expect(sidebarService.canDockMemberPanel()).toBe(false);
       sidebarService.setCollapsed(false);
       expect(sidebarService.canDockMemberPanel()).toBe(false);
+    }
+  });
+
+  it('scopes layout transition class to desktop sidebar toggle and cancels immediately on resize', () => {
+    vi.useFakeTimers();
+    try {
+      const shell = fixture.nativeElement.querySelector('.app-shell') as HTMLElement;
+      expect(component.sidebar.isTransitioning()).toBe(false);
+      expect(shell.classList.contains('sidebar-transitioning')).toBe(false);
+
+      // Desktop toggle enables transition class and clears it after SIDEBAR_TRANSITION_MS
+      component.toggleSidebar();
+      fixture.detectChanges();
+      expect(component.sidebar.isTransitioning()).toBe(true);
+      expect(shell.classList.contains('sidebar-transitioning')).toBe(true);
+
+      // Rapid second toggle resets timer cleanly
+      vi.advanceTimersByTime(100);
+      component.toggleSidebar();
+      fixture.detectChanges();
+      expect(component.sidebar.isTransitioning()).toBe(true);
+
+      vi.advanceTimersByTime(SIDEBAR_TRANSITION_MS);
+      fixture.detectChanges();
+      expect(component.sidebar.isTransitioning()).toBe(false);
+      expect(shell.classList.contains('sidebar-transitioning')).toBe(false);
+
+      // Window resize immediately cancels an active sidebar toggle transition
+      component.toggleSidebar();
+      fixture.detectChanges();
+      expect(component.sidebar.isTransitioning()).toBe(true);
+      window.dispatchEvent(new Event('resize'));
+      fixture.detectChanges();
+      expect(component.sidebar.isTransitioning()).toBe(false);
+      expect(shell.classList.contains('sidebar-transitioning')).toBe(false);
+
+      // Tablet overlay drawer toggle does not trigger main grid layout transition
+      breakpoint$.next(breakpointStateForWidth(900));
+      fixture.detectChanges();
+      component.toggleSidebar();
+      fixture.detectChanges();
+      expect(component.sidebar.isOverlayDrawer()).toBe(true);
+      expect(component.sidebar.isTransitioning()).toBe(false);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

@@ -1011,6 +1011,8 @@ test('supports expandable desktop sidebar, grouped menus, preference persistence
     }
   });
 
+  const shell = page.locator('.app-shell');
+
   const expectDesktopTableLayout = async () => {
     await expect
       .poll(() =>
@@ -1052,10 +1054,81 @@ test('supports expandable desktop sidebar, grouped menus, preference persistence
   };
 
   const sampleSidebarToggleTransition = async (buttonName: '收起侧边栏' | '展开侧边栏') => {
+    const toggleButton = page.getByRole('button', { name: buttonName });
+    await expect(toggleButton).toBeVisible();
+    await expect(toggleButton).toBeEnabled();
+    await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+
     const sampling = page.evaluate(
       () =>
         new Promise<{
-          frames: number;
+          sawStateChange: boolean;
+          framesAfterToggle: number;
+          minPageWidth: number;
+          minTableCardClientWidth: number;
+          sawNonTableRow: boolean;
+        }>((resolve) => {
+          const shellEl = document.querySelector('.app-shell') as HTMLElement;
+          const pageEl = document.querySelector('.page') as HTMLElement;
+          const cardEl = document.querySelector('.table-card') as HTMLElement;
+          const rowEl = document.querySelector('.users-table tbody tr.member-row') as HTMLElement;
+          const initialExpanded = shellEl.classList.contains('sidebar-expanded');
+          let sawStateChange = false;
+          let changeAt = 0;
+          let framesAfterToggle = 0;
+          let minPageWidth = Infinity;
+          let minTableCardClientWidth = Infinity;
+          let sawNonTableRow = false;
+          const startedAt = performance.now();
+          const tick = () => {
+            const now = performance.now();
+            if (
+              !sawStateChange &&
+              shellEl.classList.contains('sidebar-expanded') !== initialExpanded
+            ) {
+              sawStateChange = true;
+              changeAt = now;
+            }
+            if (sawStateChange) {
+              framesAfterToggle += 1;
+              minPageWidth = Math.min(minPageWidth, pageEl.getBoundingClientRect().width);
+              minTableCardClientWidth = Math.min(minTableCardClientWidth, cardEl.clientWidth);
+              if (getComputedStyle(rowEl).display !== 'table-row') {
+                sawNonTableRow = true;
+              }
+            }
+            const doneAfterChange = sawStateChange && now - changeAt >= 260;
+            const timedOut = now - startedAt >= 1500;
+            if (doneAfterChange || timedOut) {
+              resolve({
+                sawStateChange,
+                framesAfterToggle,
+                minPageWidth,
+                minTableCardClientWidth,
+                sawNonTableRow,
+              });
+            } else {
+              requestAnimationFrame(tick);
+            }
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await toggleButton.click();
+    const result = await sampling;
+    await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+    return result;
+  };
+
+  const sampleViewportResize = async (targetWidth: number, targetHeight: number) => {
+    await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+    await expectDesktopTableLayout();
+
+    const sampling = page.evaluate(
+      (expectedWidth) =>
+        new Promise<{
+          sawTargetWidth: boolean;
+          framesAtTarget: number;
           minPageWidth: number;
           minTableCardClientWidth: number;
           sawNonTableRow: boolean;
@@ -1063,35 +1136,52 @@ test('supports expandable desktop sidebar, grouped menus, preference persistence
           const pageEl = document.querySelector('.page') as HTMLElement;
           const cardEl = document.querySelector('.table-card') as HTMLElement;
           const rowEl = document.querySelector('.users-table tbody tr.member-row') as HTMLElement;
-          let frames = 0;
+          let sawTargetWidth = false;
+          let reachedAt = 0;
+          let framesAtTarget = 0;
           let minPageWidth = Infinity;
           let minTableCardClientWidth = Infinity;
           let sawNonTableRow = false;
-          const start = performance.now();
+          const startedAt = performance.now();
           const tick = () => {
-            frames += 1;
+            const now = performance.now();
             minPageWidth = Math.min(minPageWidth, pageEl.getBoundingClientRect().width);
             minTableCardClientWidth = Math.min(minTableCardClientWidth, cardEl.clientWidth);
             if (getComputedStyle(rowEl).display !== 'table-row') {
               sawNonTableRow = true;
             }
-            if (performance.now() - start < 350) {
-              requestAnimationFrame(tick);
+            if (!sawTargetWidth && Math.abs(window.innerWidth - expectedWidth) <= 1) {
+              sawTargetWidth = true;
+              reachedAt = now;
+            }
+            if (sawTargetWidth) {
+              framesAtTarget += 1;
+            }
+            const doneAfterTarget = sawTargetWidth && now - reachedAt >= 260;
+            const timedOut = now - startedAt >= 1500;
+            if (doneAfterTarget || timedOut) {
+              resolve({
+                sawTargetWidth,
+                framesAtTarget,
+                minPageWidth,
+                minTableCardClientWidth,
+                sawNonTableRow,
+              });
             } else {
-              resolve({ frames, minPageWidth, minTableCardClientWidth, sawNonTableRow });
+              requestAnimationFrame(tick);
             }
           };
           requestAnimationFrame(tick);
         }),
+      targetWidth,
     );
-    await page.getByRole('button', { name: buttonName }).click();
+    await page.setViewportSize({ width: targetWidth, height: targetHeight });
     return sampling;
   };
 
   await page.goto('/permissions');
   await expect(page.getByRole('heading', { name: '权限目录' })).toBeVisible();
 
-  const shell = page.locator('.app-shell');
   const sidebar = page.locator('aside.sidebar');
   const collapseBtn = page.getByRole('button', { name: '收起侧边栏' });
   await expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
@@ -1126,16 +1216,23 @@ test('supports expandable desktop sidebar, grouped menus, preference persistence
     )
     .toBeCloseTo(76, 0);
 
-  // Collapsed state: active group popover shows aria-current="page" and opens to the right
+  // Collapsed state: active group popover shows aria-current="page" and opens rightward (xPosition="after")
   const accessTrigger = page.getByRole('button', { name: '角色与权限' });
   const triggerBox = await accessTrigger.boundingBox();
   await accessTrigger.click();
   const activeMenuItem = page.getByRole('menuitem', { name: '权限目录' });
   await expect(activeMenuItem).toHaveAttribute('aria-current', 'page');
-  const menuBox = await page.locator('.mat-mdc-menu-panel').boundingBox();
+  const menuPanel = page.locator('.mat-mdc-menu-panel');
+  await menuPanel.evaluate(async (element) => {
+    await Promise.allSettled(
+      element.getAnimations({ subtree: true }).map((animation) => animation.finished),
+    );
+  });
+  const menuBox = await menuPanel.boundingBox();
   expect(triggerBox).not.toBeNull();
   expect(menuBox).not.toBeNull();
-  expect(menuBox!.x).toBeGreaterThanOrEqual(triggerBox!.x);
+  expect(menuBox!.x).toBeGreaterThanOrEqual(triggerBox!.x - 2);
+  expect(menuBox!.x + menuBox!.width).toBeGreaterThan(triggerBox!.x + triggerBox!.width);
   await page.keyboard.press('Escape');
 
   // Click another collapsed group icon to open popover menu and navigate to /users
@@ -1144,17 +1241,23 @@ test('supports expandable desktop sidebar, grouped menus, preference persistence
   await expect(page).toHaveURL(/\/users/);
   await expect(page.getByRole('heading', { name: /^成员/, level: 1 })).toBeVisible();
 
-  // Verify 1281px collapsed sidebar + docked MemberPanel with long list & vertical scrollbar
-  await page.setViewportSize({ width: 1281, height: 640 });
+  // Verify 1328px -> 1281px shrink with collapsed sidebar + docked MemberPanel (zero intermediate card dip)
+  await page.setViewportSize({ width: 1328, height: 640 });
   const openMember = page.getByRole('button', { name: '查看成员详情 管理员' });
   await openMember.click();
   const memberAside = page.locator('app-member-panel aside');
   await expect(memberAside).toHaveAttribute('role', 'complementary');
-  await expectDesktopTableLayout();
+  const shrink1328To1281 = await sampleViewportResize(1281, 640);
+  expect(shrink1328To1281.sawTargetWidth).toBe(true);
+  expect(shrink1328To1281.framesAtTarget).toBeGreaterThanOrEqual(3);
+  expect(shrink1328To1281.minPageWidth).toBeGreaterThanOrEqual(769);
+  expect(shrink1328To1281.minTableCardClientWidth).toBeGreaterThanOrEqual(769);
+  expect(shrink1328To1281.sawNonTableRow).toBe(false);
 
   // Expand at 1281px while MemberPanel is docked (docked -> overlay transition) under normal motion
   const transition1281 = await sampleSidebarToggleTransition('展开侧边栏');
-  expect(transition1281.frames).toBeGreaterThanOrEqual(3);
+  expect(transition1281.sawStateChange).toBe(true);
+  expect(transition1281.framesAfterToggle).toBeGreaterThanOrEqual(3);
   expect(transition1281.minPageWidth).toBeGreaterThanOrEqual(769);
   expect(transition1281.minTableCardClientWidth).toBeGreaterThanOrEqual(769);
   expect(transition1281.sawNonTableRow).toBe(false);
@@ -1170,34 +1273,49 @@ test('supports expandable desktop sidebar, grouped menus, preference persistence
   await expect(memberAside).toHaveAttribute('role', 'dialog');
   await expectDesktopTableLayout();
 
-  // 1440px + expanded sidebar + MemberPanel -> 3-column docked, desktop table intact even with scrollbar
-  await page.setViewportSize({ width: 1440, height: 640 });
+  // 1496px -> 1440px shrink with expanded sidebar + docked 3-column MemberPanel (zero intermediate card dip)
+  await page.setViewportSize({ width: 1496, height: 640 });
   await expect(memberAside).toHaveAttribute('role', 'complementary');
-  await expectDesktopTableLayout();
+  const shrink1496To1440 = await sampleViewportResize(1440, 640);
+  expect(shrink1496To1440.sawTargetWidth).toBe(true);
+  expect(shrink1496To1440.framesAtTarget).toBeGreaterThanOrEqual(3);
+  expect(shrink1496To1440.minPageWidth).toBeGreaterThanOrEqual(769);
+  expect(shrink1496To1440.minTableCardClientWidth).toBeGreaterThanOrEqual(769);
+  expect(shrink1496To1440.sawNonTableRow).toBe(false);
 
   // Collapse at 1440px while 3-column docked under normal motion -> zero intermediate dips below 769px
   const transition1440 = await sampleSidebarToggleTransition('收起侧边栏');
-  expect(transition1440.frames).toBeGreaterThanOrEqual(3);
+  expect(transition1440.sawStateChange).toBe(true);
+  expect(transition1440.framesAfterToggle).toBeGreaterThanOrEqual(3);
   expect(transition1440.minPageWidth).toBeGreaterThanOrEqual(769);
   expect(transition1440.minTableCardClientWidth).toBeGreaterThanOrEqual(769);
   expect(transition1440.sawNonTableRow).toBe(false);
   await page.getByRole('button', { name: '展开侧边栏' }).click();
   await expect(page.getByRole('button', { name: '收起侧边栏' })).toBeVisible();
+  await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
   await page.getByRole('button', { name: '关闭成员详情' }).click();
 
   // 1081px expanded sidebar with long list + scrollbar -> desktop table intact
   await page.setViewportSize({ width: 1081, height: 640 });
   await expectDesktopTableLayout();
 
-  // 1025px narrow desktop expanded sidebar + long list + normal-motion collapse transition sampling
-  await page.setViewportSize({ width: 1025, height: 640 });
-  await expectDesktopTableLayout();
+  // 1100px -> 1025px shrink without MemberPanel (zero intermediate card dip) + collapse transition sampling
+  await page.setViewportSize({ width: 1100, height: 640 });
+  const shrink1100To1025 = await sampleViewportResize(1025, 640);
+  expect(shrink1100To1025.sawTargetWidth).toBe(true);
+  expect(shrink1100To1025.framesAtTarget).toBeGreaterThanOrEqual(3);
+  expect(shrink1100To1025.minPageWidth).toBeGreaterThanOrEqual(769);
+  expect(shrink1100To1025.minTableCardClientWidth).toBeGreaterThanOrEqual(769);
+  expect(shrink1100To1025.sawNonTableRow).toBe(false);
+
   const transition1025 = await sampleSidebarToggleTransition('收起侧边栏');
-  expect(transition1025.frames).toBeGreaterThanOrEqual(3);
+  expect(transition1025.sawStateChange).toBe(true);
+  expect(transition1025.framesAfterToggle).toBeGreaterThanOrEqual(3);
   expect(transition1025.minPageWidth).toBeGreaterThanOrEqual(769);
   expect(transition1025.minTableCardClientWidth).toBeGreaterThanOrEqual(769);
   expect(transition1025.sawNonTableRow).toBe(false);
   await page.getByRole('button', { name: '展开侧边栏' }).click();
+  await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
 
   // Tablet (769px–1024px): fixed 76px rail + overlay drawer with stacked Esc / backdrop / link auto-close
   await page.setViewportSize({ width: 900, height: 800 });

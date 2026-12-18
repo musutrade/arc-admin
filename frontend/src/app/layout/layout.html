@@ -3,6 +3,7 @@
   class="app-shell"
   [class.public]="!auth.currentUser()"
   [class.sidebar-expanded]="sidebar.dockedExpanded()"
+  [class.sidebar-transitioning]="sidebar.isTransitioning()"
 >
   @if (auth.currentUser(); as account) {
     @if (sidebar.isOverlayDrawer()) {

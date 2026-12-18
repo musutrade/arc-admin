@@ -66,6 +66,7 @@ const SECURITY: NavigationLink = {
     '(document:keydown.control.k)': 'openSearch($event)',
     '(document:keydown.meta.k)': 'openSearch($event)',
     '(document:keydown.escape)': 'onDocumentEscape($event)',
+    '(window:resize)': 'onWindowResize()',
   },
 })
 export class LayoutComponent {
@@ -119,6 +120,10 @@ export class LayoutComponent {
 
   toggleSidebar(): void {
     this.sidebar.toggle();
+  }
+
+  onWindowResize(): void {
+    this.sidebar.endTransition();
   }
 
   closeDrawer(restoreFocus = false): void {

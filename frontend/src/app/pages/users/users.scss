@@ -1,5 +1,8 @@
 .page {
   margin-right: 0;
+}
+
+.page.sidebar-transitioning {
   transition: margin-right var(--ui-duration-normal) var(--ui-ease-standard);
 }
 
@@ -8,7 +11,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .page {
+  .page.sidebar-transitioning {
     transition: none;
   }
 }

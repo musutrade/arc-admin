@@ -2215,12 +2215,23 @@ describe('UsersPage', () => {
       expect(pageEl.classList.contains('with-member-panel')).toBe(false);
       expect(sheetEl.getAttribute('role')).toBe('dialog');
 
-      // Reaching 1440px docks side-by-side even with expanded sidebar
+      // Reaching 1440px docks side-by-side even with expanded sidebar without transition class
       breakpoint$.next(breakpointStateForWidth(1440));
       await fixture.whenStable();
       expect(sidebar.canDockMemberPanel()).toBe(true);
       expect(pageEl.classList.contains('with-member-panel')).toBe(true);
+      expect(pageEl.classList.contains('sidebar-transitioning')).toBe(false);
       expect(sheetEl.getAttribute('role')).toBe('complementary');
+
+      // Explicit desktop sidebar toggle enables synchronized transition on .page and endTransition clears it
+      sidebar.toggle();
+      await fixture.whenStable();
+      expect(pageEl.classList.contains('sidebar-transitioning')).toBe(true);
+      sidebar.endTransition();
+      await fixture.whenStable();
+      expect(pageEl.classList.contains('sidebar-transitioning')).toBe(false);
+      sidebar.setCollapsed(false);
+      await fixture.whenStable();
 
       // Dropping to 1281px with expanded sidebar switches back to overlay; collapsing sidebar docks
       breakpoint$.next(breakpointStateForWidth(1281));

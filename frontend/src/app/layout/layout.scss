@@ -11,7 +11,27 @@
   grid-template-columns: var(--rail) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   color: var(--ui-color-text-primary);
+}
+.app-shell.sidebar-transitioning {
   transition: grid-template-columns var(--ui-duration-normal) var(--ui-ease-standard);
+
+  .sidebar {
+    transition:
+      width var(--ui-duration-normal) var(--ui-ease-standard),
+      padding var(--ui-duration-normal) var(--ui-ease-standard);
+  }
+
+  .topbar {
+    transition:
+      margin-left var(--ui-duration-normal) var(--ui-ease-standard),
+      margin-right var(--ui-duration-normal) var(--ui-ease-standard);
+  }
+
+  .content {
+    transition:
+      padding-left var(--ui-duration-normal) var(--ui-ease-standard),
+      padding-right var(--ui-duration-normal) var(--ui-ease-standard);
+  }
 }
 .app-shell.sidebar-expanded {
   --rail: 212px;
@@ -38,9 +58,6 @@
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
-  transition:
-    width var(--ui-duration-normal) var(--ui-ease-standard),
-    padding var(--ui-duration-normal) var(--ui-ease-standard);
 }
 .sidebar.expanded {
   padding: 14px 12px;
@@ -364,9 +381,6 @@ a {
   color: var(--ui-color-text-secondary);
   font-size: 12.5px;
   font-weight: 500;
-  transition:
-    margin-left var(--ui-duration-normal) var(--ui-ease-standard),
-    margin-right var(--ui-duration-normal) var(--ui-ease-standard);
 }
 .org {
   border-radius: var(--ui-radius-pill);
@@ -422,9 +436,6 @@ a {
   overflow: auto;
   scroll-padding: 16px 0;
   outline-offset: -3px;
-  transition:
-    padding-left var(--ui-duration-normal) var(--ui-ease-standard),
-    padding-right var(--ui-duration-normal) var(--ui-ease-standard);
 }
 .command {
   grid-column: 2;
@@ -635,10 +646,10 @@ a {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .app-shell,
-  .sidebar,
-  .topbar,
-  .content,
+  .app-shell.sidebar-transitioning,
+  .app-shell.sidebar-transitioning .sidebar,
+  .app-shell.sidebar-transitioning .topbar,
+  .app-shell.sidebar-transitioning .content,
   .nav-group-toggle,
   .nav-group-panel,
   .nav-chevron,

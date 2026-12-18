@@ -1,5 +1,5 @@
 import { BreakpointObserver } from '@angular/cdk/layout';
-import { computed, effect, inject, Service, signal } from '@angular/core';
+import { computed, DestroyRef, effect, inject, Service, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { APP_CONFIG, AppRuntimeConfig, DEFAULT_APP_CONFIG } from './runtime-config';
 
@@ -9,6 +9,8 @@ export const SIDEBAR_BREAKPOINTS = {
   dockCollapsedPanel: '(min-width: 1281px)',
   dockExpandedPanel: '(min-width: 1440px)',
 } as const;
+
+export const SIDEBAR_TRANSITION_MS = 220;
 
 export function resolveSidebarStorageKey(config: Partial<AppRuntimeConfig>): string {
   const explicit = config.sidebarStorageKey?.trim();
@@ -41,6 +43,7 @@ export function writeSidebarCollapsed(storageKey: string, collapsed: boolean): v
 @Service()
 export class SidebarService {
   private readonly storageKey = resolveSidebarStorageKey(inject(APP_CONFIG));
+  private readonly destroyRef = inject(DestroyRef);
   private readonly breakpoints = toSignal(
     inject(BreakpointObserver).observe([
       SIDEBAR_BREAKPOINTS.mobile,
@@ -49,9 +52,11 @@ export class SidebarService {
       SIDEBAR_BREAKPOINTS.dockExpandedPanel,
     ]),
   );
+  private transitionTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly collapsed = signal(readSidebarCollapsed(this.storageKey));
   readonly drawerOpen = signal(false);
+  readonly isTransitioning = signal(false);
 
   readonly isMobile = computed(
     () => this.breakpoints()?.breakpoints[SIDEBAR_BREAKPOINTS.mobile] === true,
@@ -76,10 +81,13 @@ export class SidebarService {
 
   constructor() {
     effect(() => {
+      this.breakpoints();
+      this.endTransition();
       if (!this.isTablet()) {
         this.drawerOpen.set(false);
       }
     });
+    this.destroyRef.onDestroy(() => this.clearTransitionTimer());
   }
 
   toggle(): void {
@@ -87,6 +95,7 @@ export class SidebarService {
       this.drawerOpen.update((open) => !open);
       return;
     }
+    this.startTransition();
     this.setCollapsed(!this.collapsed());
   }
 
@@ -97,5 +106,26 @@ export class SidebarService {
 
   closeDrawer(): void {
     this.drawerOpen.set(false);
+  }
+
+  endTransition(): void {
+    this.clearTransitionTimer();
+    this.isTransitioning.set(false);
+  }
+
+  private startTransition(): void {
+    this.clearTransitionTimer();
+    this.isTransitioning.set(true);
+    this.transitionTimer = setTimeout(() => {
+      this.transitionTimer = null;
+      this.isTransitioning.set(false);
+    }, SIDEBAR_TRANSITION_MS);
+  }
+
+  private clearTransitionTimer(): void {
+    if (this.transitionTimer !== null) {
+      clearTimeout(this.transitionTimer);
+      this.transitionTimer = null;
+    }
   }
 }
