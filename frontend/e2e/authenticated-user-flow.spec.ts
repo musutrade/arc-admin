@@ -1077,6 +1077,12 @@ test('supports expandable desktop sidebar, grouped menus, preference persistence
   await expect(page).toHaveURL(/\/users/);
   await expect(page.getByRole('heading', { name: /^成员/, level: 1 })).toBeVisible();
 
+  // Re-expand desktop sidebar so entering 900px verifies automatic fallback from expanded rail to 76px
+  await page.getByRole('button', { name: '展开侧边栏' }).click();
+  await expect(page.getByRole('button', { name: '收起侧边栏' })).toBeVisible();
+  await expect(sidebar).toHaveClass(/\bexpanded\b/);
+  await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
+
   // Tablet (769px–1024px): fixed 76px rail + overlay drawer with stacked Esc / backdrop / link auto-close
   await page.setViewportSize({ width: 900, height: 800 });
   const tabletExpand = page.getByRole('button', { name: '展开侧边栏' });
