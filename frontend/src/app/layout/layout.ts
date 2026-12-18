@@ -132,10 +132,18 @@ export class LayoutComponent {
   }
 
   onDocumentEscape(event: Event): void {
-    if (!this.sidebar.isOverlayDrawer() || event.defaultPrevented) {
+    if (!this.sidebar.isOverlayDrawer() || event.defaultPrevented || this.hasActiveOverlay(event)) {
       return;
     }
     this.closeDrawer(true);
+  }
+
+  private hasActiveOverlay(event: Event): boolean {
+    if (this.dialog.openDialogs.length > 0) {
+      return true;
+    }
+    const target = event.target;
+    return target instanceof Element && target.closest('.cdk-overlay-pane') !== null;
   }
 
   onNavLinkClick(): void {

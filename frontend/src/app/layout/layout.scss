@@ -14,7 +14,9 @@
   transition: grid-template-columns var(--ui-duration-normal) var(--ui-ease-standard);
 }
 .app-shell.sidebar-expanded {
-  --rail: 244px;
+  --rail: 212px;
+  --gutter-left: 12px;
+  --gutter-right: 12px;
 }
 .sidebar-backdrop {
   position: fixed;
@@ -362,6 +364,9 @@ a {
   color: var(--ui-color-text-secondary);
   font-size: 12.5px;
   font-weight: 500;
+  transition:
+    margin-left var(--ui-duration-normal) var(--ui-ease-standard),
+    margin-right var(--ui-duration-normal) var(--ui-ease-standard);
 }
 .org {
   border-radius: var(--ui-radius-pill);
@@ -417,6 +422,9 @@ a {
   overflow: auto;
   scroll-padding: 16px 0;
   outline-offset: -3px;
+  transition:
+    padding-left var(--ui-duration-normal) var(--ui-ease-standard),
+    padding-right var(--ui-duration-normal) var(--ui-ease-standard);
 }
 .command {
   grid-column: 2;
@@ -475,38 +483,56 @@ a {
     height: 100%;
   }
 }
-// 窄桌面展开侧栏时微调侧栏宽度与页面留白，保证 .page 有效宽度 ≥ 769px（1025 - 220 - 20 - 16 = 769）。
-@media (min-width: 1025px) and (max-width: 1080px) {
+// 递增 min-width 级联消除小数视口断点空档，并按 .table-card 内容宽（.page - 2px）与 17px 占宽滚动条预留安全余量：
+// 目标：全桌面视口下无滚动条 .page ≥ 788px（S=17px 时 .page ≥ 771px、.table-card.clientWidth ≥ 769px）。
+// 1025px–1056px 展开侧栏：继承上方 --rail: 212px 与 12/12px 留白（1025 - 212 - 24 = 789）。
+@media (min-width: 1057px) {
+  // 1057px–1099px 展开侧栏恢复完整 232px 本体（--rail: 244px），保持 12/12px 留白（1057 - 244 - 24 = 789）。
   .app-shell.sidebar-expanded {
-    --rail: 220px;
-    --gutter-left: 20px;
-    --gutter-right: 16px;
+    --rail: 244px;
+    --gutter-left: 12px;
+    --gutter-right: 12px;
   }
 }
-// 侧栏收起为 76px 时，≥1281px 允许成员详情面板并排展示。
+@media (min-width: 1100px) {
+  // ≥1100px 展开侧栏恢复标准 36/32px 留白（1100 - 244 - 68 = 788）。
+  .app-shell.sidebar-expanded {
+    --rail: 244px;
+    --gutter-left: 36px;
+    --gutter-right: 32px;
+  }
+}
+// 侧栏收起为 76px 时，≥1281px 允许成员详情面板并排展示（1281 - 76 - 20 - 396 = 789）。
 @media (min-width: 1281px) {
   .app-shell:not(.sidebar-expanded):has(.with-member-panel) {
     --panel: 396px;
+    --gutter-left: 12px;
+    --gutter-right: 8px;
   }
 }
-// 保持窄桌面收起侧栏 + 详情面板并排时仍有 ≥ 769px 的表格宽度（1281 - 76 - 20 - 16 - 396 = 773）。
-@media (min-width: 1281px) and (max-width: 1320px) {
+// 侧栏收起 + 详情并排在 ≥1328px 恢复标准 36/32px 留白（1328 - 76 - 68 - 396 = 788）。
+@media (min-width: 1328px) {
   .app-shell:not(.sidebar-expanded):has(.with-member-panel) {
-    --gutter-left: 20px;
-    --gutter-right: 16px;
+    --gutter-left: 36px;
+    --gutter-right: 32px;
   }
 }
-// 侧栏展开时，仅在 ≥1440px 允许三栏并排（<1440px 由成员面板自动走覆盖抽屉）。
+// 侧栏展开时，仅在 ≥1440px 允许三栏并排（<1440px 含小数视口 1439.5px 均由成员面板走覆盖抽屉）。
+// 1440px–1495px 三栏并排微调侧栏为 232px 占位（220px 本体）与 14/10px 留白（1440 - 232 - 24 - 396 = 788）。
 @media (min-width: 1440px) {
   .app-shell.sidebar-expanded:has(.with-member-panel) {
     --panel: 396px;
+    --rail: 232px;
+    --gutter-left: 14px;
+    --gutter-right: 10px;
   }
 }
-// 1440px–1479px 三栏并排时微调留白，确保 .page 有效宽度 ≥ 770px（1440 - 244 - 16 - 14 - 396 = 770）。
-@media (min-width: 1440px) and (max-width: 1479px) {
+// ≥1496px 三栏并排恢复完整 244px 侧栏占位与 36/32px 留白（1496 - 244 - 68 - 396 = 788）。
+@media (min-width: 1496px) {
   .app-shell.sidebar-expanded:has(.with-member-panel) {
-    --gutter-left: 16px;
-    --gutter-right: 14px;
+    --rail: 244px;
+    --gutter-left: 36px;
+    --gutter-right: 32px;
   }
 }
 @media (max-width: 1024px) {
@@ -611,6 +637,8 @@ a {
 @media (prefers-reduced-motion: reduce) {
   .app-shell,
   .sidebar,
+  .topbar,
+  .content,
   .nav-group-toggle,
   .nav-group-panel,
   .nav-chevron,

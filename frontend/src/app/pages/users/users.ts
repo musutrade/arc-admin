@@ -489,11 +489,7 @@ export class UsersPage implements OnInit, HasUnsavedChanges {
   }
 
   private showFirstMember(): boolean {
-    if (
-      this.hasLoaded() ||
-      this.memberId() ||
-      window.innerWidth < this.sidebar.memberPanelMinDockWidth()
-    ) {
+    if (this.hasLoaded() || this.memberId() || !this.sidebar.canDockMemberPanel()) {
       return false;
     }
     try {

@@ -9,7 +9,6 @@ import { QuickSearch } from './quick-search';
 import { AuthService } from '../core/auth.service';
 import { APP_CONFIG } from '../core/runtime-config';
 import {
-  MEMBER_PANEL_DOCK_WIDTH,
   SIDEBAR_BREAKPOINTS,
   SidebarService,
   readSidebarCollapsed,
@@ -22,13 +21,12 @@ import { LayoutComponent } from './layout';
 @Component({ selector: 'app-dummy-route', template: '' })
 class DummyRouteComponent {}
 
-function makeBreakpointState(overrides: Partial<Record<string, boolean>> = {}): BreakpointState {
+function breakpointStateForWidth(width: number): BreakpointState {
   const breakpoints: Record<string, boolean> = {
-    [SIDEBAR_BREAKPOINTS.mobile]: false,
-    [SIDEBAR_BREAKPOINTS.tablet]: false,
-    [SIDEBAR_BREAKPOINTS.compactCollapsedPanel]: false,
-    [SIDEBAR_BREAKPOINTS.compactExpandedPanel]: false,
-    ...overrides,
+    [SIDEBAR_BREAKPOINTS.mobile]: width <= 768,
+    [SIDEBAR_BREAKPOINTS.tabletOrSmaller]: width <= 1024,
+    [SIDEBAR_BREAKPOINTS.dockCollapsedPanel]: width >= 1281,
+    [SIDEBAR_BREAKPOINTS.dockExpandedPanel]: width >= 1440,
   };
   return {
     matches: Object.values(breakpoints).some(Boolean),
@@ -52,7 +50,7 @@ describe('LayoutComponent', () => {
     snackBarOpen = vi.fn();
     logoutMock = vi.fn(async () => undefined);
     toggleThemeMock = vi.fn();
-    breakpoint$ = new BehaviorSubject<BreakpointState>(makeBreakpointState());
+    breakpoint$ = new BehaviorSubject<BreakpointState>(breakpointStateForWidth(1440));
 
     await TestBed.configureTestingModule({
       imports: [LayoutComponent],
@@ -213,7 +211,7 @@ describe('LayoutComponent', () => {
     const sidebar = root.querySelector('.sidebar') as HTMLElement;
     const toggleBtn = root.querySelector('.sidebar-toggle') as HTMLButtonElement;
 
-    breakpoint$.next(makeBreakpointState({ [SIDEBAR_BREAKPOINTS.tablet]: true }));
+    breakpoint$.next(breakpointStateForWidth(900));
     await fixture.whenStable();
 
     expect(component.sidebar.isTablet()).toBe(true);
@@ -235,11 +233,24 @@ describe('LayoutComponent', () => {
     expect(sidebar.getAttribute('aria-modal')).toBe('true');
     expect(root.querySelector('.sidebar-backdrop')).not.toBeNull();
 
-    // Default-prevented Escape does not close drawer
+    // Default-prevented Escape or Escape originating from an active CDK overlay menu does not close drawer
     const prevented = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
     prevented.preventDefault();
     component.onDocumentEscape(prevented);
     expect(component.sidebar.isOverlayDrawer()).toBe(true);
+
+    const overlayPane = document.createElement('div');
+    overlayPane.className = 'cdk-overlay-pane';
+    const menuItem = document.createElement('button');
+    overlayPane.appendChild(menuItem);
+    document.body.appendChild(overlayPane);
+    try {
+      const overlayEscape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
+      menuItem.dispatchEvent(overlayEscape);
+      expect(component.sidebar.isOverlayDrawer()).toBe(true);
+    } finally {
+      overlayPane.remove();
+    }
 
     // Escape closes drawer and restores focus to toggle button
     const focusSpy = vi.spyOn(toggleBtn, 'focus');
@@ -267,37 +278,53 @@ describe('LayoutComponent', () => {
     toggleBtn.click();
     await fixture.whenStable();
     expect(component.sidebar.isOverlayDrawer()).toBe(true);
-    breakpoint$.next(makeBreakpointState());
+    breakpoint$.next(breakpointStateForWidth(1280));
     await fixture.whenStable();
     expect(component.sidebar.isOverlayDrawer()).toBe(false);
   });
 
-  it('coordinates member panel dockability with sidebar expansion across desktop breakpoints', async () => {
+  it('coordinates member panel dockability across integer and fractional desktop breakpoints', () => {
     const sidebarService = TestBed.inject(SidebarService);
 
+    // Fractional viewport boundaries match CSS media queries without gaps
+    breakpoint$.next(breakpointStateForWidth(768));
+    expect(sidebarService.isMobile()).toBe(true);
+    expect(sidebarService.isTablet()).toBe(false);
+
+    breakpoint$.next(breakpointStateForWidth(768.5));
+    expect(sidebarService.isMobile()).toBe(false);
+    expect(sidebarService.isTablet()).toBe(true);
+    expect(sidebarService.isDesktop()).toBe(false);
+
+    breakpoint$.next(breakpointStateForWidth(1024.5));
+    expect(sidebarService.isTablet()).toBe(false);
+    expect(sidebarService.isDesktop()).toBe(true);
+
     // 1440px+: expanded sidebar can dock member panel
-    breakpoint$.next(makeBreakpointState());
+    breakpoint$.next(breakpointStateForWidth(1440));
     expect(sidebarService.dockedExpanded()).toBe(true);
     expect(sidebarService.canDockMemberPanel()).toBe(true);
-    expect(sidebarService.memberPanelMinDockWidth()).toBe(MEMBER_PANEL_DOCK_WIDTH.expandedSidebar);
 
-    // 1281px–1439px: expanded sidebar forces member panel overlay; collapsed sidebar allows docking
-    breakpoint$.next(makeBreakpointState({ [SIDEBAR_BREAKPOINTS.compactExpandedPanel]: true }));
-    expect(sidebarService.canDockMemberPanel()).toBe(false);
+    // 1439.5px & 1439px: expanded sidebar forces overlay (no fractional gap); collapsed sidebar docks
+    for (const width of [1439.5, 1439, 1281]) {
+      breakpoint$.next(breakpointStateForWidth(width));
+      sidebarService.setCollapsed(false);
+      expect(sidebarService.dockedExpanded()).toBe(true);
+      expect(sidebarService.canDockMemberPanel()).toBe(false);
 
-    sidebarService.setCollapsed(true);
-    expect(sidebarService.dockedExpanded()).toBe(false);
-    expect(sidebarService.canDockMemberPanel()).toBe(true);
-    expect(sidebarService.memberPanelMinDockWidth()).toBe(MEMBER_PANEL_DOCK_WIDTH.collapsedSidebar);
+      sidebarService.setCollapsed(true);
+      expect(sidebarService.dockedExpanded()).toBe(false);
+      expect(sidebarService.canDockMemberPanel()).toBe(true);
+    }
 
-    // <= 1280px: even collapsed sidebar forces member panel overlay
-    breakpoint$.next(
-      makeBreakpointState({
-        [SIDEBAR_BREAKPOINTS.compactCollapsedPanel]: true,
-        [SIDEBAR_BREAKPOINTS.compactExpandedPanel]: true,
-      }),
-    );
-    expect(sidebarService.canDockMemberPanel()).toBe(false);
+    // 1280.5px & 1280px: even collapsed sidebar forces overlay (no fractional gap)
+    for (const width of [1280.5, 1280]) {
+      breakpoint$.next(breakpointStateForWidth(width));
+      sidebarService.setCollapsed(true);
+      expect(sidebarService.canDockMemberPanel()).toBe(false);
+      sidebarService.setCollapsed(false);
+      expect(sidebarService.canDockMemberPanel()).toBe(false);
+    }
   });
 
   it('resolves sidebar storage keys and tolerates private-mode storage errors', () => {

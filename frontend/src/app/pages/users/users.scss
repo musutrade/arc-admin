@@ -1,5 +1,16 @@
-.with-member-panel {
+.page {
+  margin-right: 0;
+  transition: margin-right var(--ui-duration-normal) var(--ui-ease-standard);
+}
+
+.page.with-member-panel {
   margin-right: var(--panel, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page {
+    transition: none;
+  }
 }
 
 .filter-options:not([hidden]),

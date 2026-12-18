@@ -1,11 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { BreakpointObserver } from '@angular/cdk/layout';
+import { BreakpointObserver, BreakpointState } from '@angular/cdk/layout';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { provideRouter, Router } from '@angular/router';
-import { of } from 'rxjs';
+import { BehaviorSubject, of } from 'rxjs';
 import { AuditLogApiService } from '../../core/api/audit-log-api.service';
 import { DashboardApiService } from '../../core/api/dashboard-api.service';
 import { DepartmentApiService } from '../../features/departments/data-access/department-api.service';
@@ -245,11 +245,24 @@ const authServiceStub: Partial<AuthService> = {
 };
 const ensureModuleUnlock = vi.fn(async () => true);
 
+function breakpointStateForWidth(width: number): BreakpointState {
+  const breakpoints: Record<string, boolean> = {
+    [SIDEBAR_BREAKPOINTS.mobile]: width <= 768,
+    [SIDEBAR_BREAKPOINTS.tabletOrSmaller]: width <= 1024,
+    [SIDEBAR_BREAKPOINTS.dockCollapsedPanel]: width >= 1281,
+    [SIDEBAR_BREAKPOINTS.dockExpandedPanel]: width >= 1440,
+  };
+  return { matches: Object.values(breakpoints).some(Boolean), breakpoints };
+}
+
 describe('UsersPage', () => {
   let fixture: ComponentFixture<UsersPage>;
   let page: UsersPage;
+  let breakpoint$: BehaviorSubject<BreakpointState>;
 
   beforeEach(async () => {
+    localStorage.clear();
+    breakpoint$ = new BehaviorSubject<BreakpointState>(breakpointStateForWidth(1024));
     getUsers.mockClear();
     getAuditLogs.mockClear();
     createUser.mockClear();
@@ -273,6 +286,7 @@ describe('UsersPage', () => {
       providers: [
         provideZonelessChangeDetection(),
         provideRouter([]),
+        { provide: BreakpointObserver, useValue: { observe: () => breakpoint$.asObservable() } },
         { provide: AuditLogApiService, useValue: { getAuditLogs } },
         { provide: UserApiService, useValue: userApiStub },
         { provide: DashboardApiService, useValue: dashboardApiStub },
@@ -392,7 +406,7 @@ describe('UsersPage', () => {
   });
 
   it('opens the first member on a wide screen and respects an explicit close on return', async () => {
-    const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1440);
+    breakpoint$.next(breakpointStateForWidth(1440));
     window.sessionStorage.removeItem('arc-admin-member-panel');
     try {
       grantedPermissions.set(new Set([DEPARTMENT_PERMISSIONS.read, 'role:directory:read']));
@@ -413,7 +427,6 @@ describe('UsersPage', () => {
       expect(fixture.componentInstance.member()).toBeUndefined();
     } finally {
       window.sessionStorage.removeItem('arc-admin-member-panel');
-      width.mockRestore();
     }
   });
 
@@ -1121,7 +1134,7 @@ describe('UsersPage', () => {
   });
 
   it('activates wide-screen auto-selected first row with URL/focus/Esc and clears stale member under status filter (M5)', async () => {
-    const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1440);
+    breakpoint$.next(breakpointStateForWidth(1440));
     window.sessionStorage.removeItem('arc-admin-member-panel');
     try {
       grantedPermissions.set(
@@ -1181,7 +1194,6 @@ describe('UsersPage', () => {
       expect(router.url).not.toContain('member=');
     } finally {
       window.sessionStorage.removeItem('arc-admin-member-panel');
-      width.mockRestore();
     }
   });
 
@@ -2178,91 +2190,59 @@ describe('UsersPage', () => {
     );
   });
 
-  it('uses overlay member panel in 1281px–1439px when sidebar is expanded and docks when collapsed', async () => {
-    const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1366);
+  it('uses positive CSS-aligned breakpoints for member panel overlay/dock across integer and fractional widths', async () => {
     window.sessionStorage.removeItem('arc-admin-member-panel');
     localStorage.clear();
     try {
-      TestBed.resetTestingModule();
-      await TestBed.configureTestingModule({
-        imports: [UsersPage],
-        providers: [
-          provideZonelessChangeDetection(),
-          provideRouter([]),
-          {
-            provide: BreakpointObserver,
-            useValue: {
-              observe: () =>
-                of({
-                  matches: true,
-                  breakpoints: {
-                    [SIDEBAR_BREAKPOINTS.mobile]: false,
-                    [SIDEBAR_BREAKPOINTS.tablet]: false,
-                    [SIDEBAR_BREAKPOINTS.compactCollapsedPanel]: false,
-                    [SIDEBAR_BREAKPOINTS.compactExpandedPanel]: true,
-                  },
-                }),
-            },
-          },
-          { provide: UserApiService, useValue: userApiStub },
-          { provide: RoleApiService, useValue: { getRoles } },
-          {
-            provide: DashboardApiService,
-            useValue: { getStats: vi.fn(async () => ({})) },
-          },
-          {
-            provide: DepartmentApiService,
-            useValue: { list: vi.fn(async () => []) },
-          },
-          {
-            provide: AuditLogApiService,
-            useValue: { getAuditLogs: vi.fn(async () => ({ items: [], total: 0 })) },
-          },
-          {
-            provide: AuthService,
-            useValue: {
-              currentUser: signal({ id: 99, username: 'admin' }).asReadonly(),
-              hasPermission: () => true,
-            },
-          },
-          { provide: ModuleUnlockService, useValue: { getStatus: vi.fn(), unlock: vi.fn() } },
-          { provide: MatDialog, useValue: { open: vi.fn() } },
-          { provide: MatSnackBar, useValue: { open: vi.fn() } },
-        ],
-      }).compileComponents();
-
       const sidebar = TestBed.inject(SidebarService);
+
+      // Fractional 1439.5px with expanded sidebar -> no auto-dock, manual open stays overlay
+      breakpoint$.next(breakpointStateForWidth(1439.5));
+      sidebar.setCollapsed(false);
+      fixture.destroy();
+      fixture = TestBed.createComponent(UsersPage);
+      await fixture.whenStable();
+      const localPage = fixture.componentInstance;
       expect(sidebar.dockedExpanded()).toBe(true);
       expect(sidebar.canDockMemberPanel()).toBe(false);
-
-      const localFixture = TestBed.createComponent(UsersPage);
-      await localFixture.whenStable();
-      const localPage = localFixture.componentInstance;
-
-      // 1366px + expanded sidebar: does not auto-dock first member
       expect(localPage.member()).toBeUndefined();
 
-      // Opening a member runs MemberPanel as overlay without reserving with-member-panel
-      const trigger = localFixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
+      const trigger = fixture.nativeElement.querySelector('.open-detail') as HTMLButtonElement;
       await localPage.showMember(USERS[0], trigger);
-      await localFixture.whenStable();
-      const pageEl = localFixture.nativeElement.querySelector('.page') as HTMLElement;
-      const sheetEl = localFixture.nativeElement.querySelector(
-        'app-member-panel aside',
-      ) as HTMLElement;
+      await fixture.whenStable();
+      const pageEl = fixture.nativeElement.querySelector('.page') as HTMLElement;
+      const sheetEl = fixture.nativeElement.querySelector('app-member-panel aside') as HTMLElement;
       expect(pageEl.classList.contains('with-member-panel')).toBe(false);
       expect(sheetEl.getAttribute('role')).toBe('dialog');
 
-      // Collapsing sidebar to 76px allows docking at 1366px
-      sidebar.setCollapsed(true);
-      await localFixture.whenStable();
+      // Reaching 1440px docks side-by-side even with expanded sidebar
+      breakpoint$.next(breakpointStateForWidth(1440));
+      await fixture.whenStable();
       expect(sidebar.canDockMemberPanel()).toBe(true);
       expect(pageEl.classList.contains('with-member-panel')).toBe(true);
       expect(sheetEl.getAttribute('role')).toBe('complementary');
+
+      // Dropping to 1281px with expanded sidebar switches back to overlay; collapsing sidebar docks
+      breakpoint$.next(breakpointStateForWidth(1281));
+      await fixture.whenStable();
+      expect(pageEl.classList.contains('with-member-panel')).toBe(false);
+      expect(sheetEl.getAttribute('role')).toBe('dialog');
+
+      sidebar.setCollapsed(true);
+      await fixture.whenStable();
+      expect(sidebar.canDockMemberPanel()).toBe(true);
+      expect(pageEl.classList.contains('with-member-panel')).toBe(true);
+      expect(sheetEl.getAttribute('role')).toBe('complementary');
+
+      // Fractional 1280.5px forces overlay even with collapsed sidebar (no CSS/TS gap)
+      breakpoint$.next(breakpointStateForWidth(1280.5));
+      await fixture.whenStable();
+      expect(sidebar.canDockMemberPanel()).toBe(false);
+      expect(pageEl.classList.contains('with-member-panel')).toBe(false);
+      expect(sheetEl.getAttribute('role')).toBe('dialog');
     } finally {
       localStorage.clear();
       window.sessionStorage.removeItem('arc-admin-member-panel');
-      width.mockRestore();
     }
   });
 });

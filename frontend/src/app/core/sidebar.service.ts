@@ -5,14 +5,9 @@ import { APP_CONFIG, AppRuntimeConfig, DEFAULT_APP_CONFIG } from './runtime-conf
 
 export const SIDEBAR_BREAKPOINTS = {
   mobile: '(max-width: 768px)',
-  tablet: '(min-width: 769px) and (max-width: 1024px)',
-  compactCollapsedPanel: '(max-width: 1280px)',
-  compactExpandedPanel: '(max-width: 1439px)',
-} as const;
-
-export const MEMBER_PANEL_DOCK_WIDTH = {
-  collapsedSidebar: 1281,
-  expandedSidebar: 1440,
+  tabletOrSmaller: '(max-width: 1024px)',
+  dockCollapsedPanel: '(min-width: 1281px)',
+  dockExpandedPanel: '(min-width: 1440px)',
 } as const;
 
 export function resolveSidebarStorageKey(config: Partial<AppRuntimeConfig>): string {
@@ -49,9 +44,9 @@ export class SidebarService {
   private readonly breakpoints = toSignal(
     inject(BreakpointObserver).observe([
       SIDEBAR_BREAKPOINTS.mobile,
-      SIDEBAR_BREAKPOINTS.tablet,
-      SIDEBAR_BREAKPOINTS.compactCollapsedPanel,
-      SIDEBAR_BREAKPOINTS.compactExpandedPanel,
+      SIDEBAR_BREAKPOINTS.tabletOrSmaller,
+      SIDEBAR_BREAKPOINTS.dockCollapsedPanel,
+      SIDEBAR_BREAKPOINTS.dockExpandedPanel,
     ]),
   );
 
@@ -62,7 +57,9 @@ export class SidebarService {
     () => this.breakpoints()?.breakpoints[SIDEBAR_BREAKPOINTS.mobile] === true,
   );
   readonly isTablet = computed(
-    () => this.breakpoints()?.breakpoints[SIDEBAR_BREAKPOINTS.tablet] === true,
+    () =>
+      !this.isMobile() &&
+      this.breakpoints()?.breakpoints[SIDEBAR_BREAKPOINTS.tabletOrSmaller] === true,
   );
   readonly isDesktop = computed(() => !this.isMobile() && !this.isTablet());
   readonly dockedExpanded = computed(() => this.isDesktop() && !this.collapsed());
@@ -72,15 +69,10 @@ export class SidebarService {
   readonly isOverlayDrawer = computed(() => this.isTablet() && this.drawerOpen());
   readonly canDockMemberPanel = computed(() => {
     const query = this.dockedExpanded()
-      ? SIDEBAR_BREAKPOINTS.compactExpandedPanel
-      : SIDEBAR_BREAKPOINTS.compactCollapsedPanel;
-    return this.breakpoints()?.breakpoints[query] !== true;
+      ? SIDEBAR_BREAKPOINTS.dockExpandedPanel
+      : SIDEBAR_BREAKPOINTS.dockCollapsedPanel;
+    return this.breakpoints()?.breakpoints[query] === true;
   });
-  readonly memberPanelMinDockWidth = computed(() =>
-    this.dockedExpanded()
-      ? MEMBER_PANEL_DOCK_WIDTH.expandedSidebar
-      : MEMBER_PANEL_DOCK_WIDTH.collapsedSidebar,
-  );
 
   constructor() {
     effect(() => {
