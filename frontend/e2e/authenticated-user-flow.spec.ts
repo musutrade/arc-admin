@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type {
   ChangePasswordRequest,
   CreateUserRequest,
@@ -930,11 +930,7 @@ test('renders the public error page with one main landmark', async ({ page }, te
   }
 });
 
-test('supports expandable desktop sidebar, grouped menus, preference persistence, and tablet overlay drawer', async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name === 'mobile-chromium', '桌面与中屏侧边栏交互仅在桌面项目验证');
-
+async function setupSidebarTestRoutes(page: Page): Promise<void> {
   const longUsers: ApiUser[] = [
     administrator,
     ...Array.from({ length: 14 }, (_, index): ApiUser => ({
@@ -1010,6 +1006,129 @@ test('supports expandable desktop sidebar, grouped menus, preference persistence
       await route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: path } } });
     }
   });
+}
+
+test('supports expandable desktop sidebar, grouped menus, preference persistence, and tablet overlay drawer', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile-chromium', '桌面与中屏侧边栏交互仅在桌面项目验证');
+  await setupSidebarTestRoutes(page);
+
+  const shell = page.locator('.app-shell');
+  await page.goto('/permissions');
+  await expect(page.getByRole('heading', { name: '权限目录' })).toBeVisible();
+
+  const sidebar = page.locator('aside.sidebar');
+  const collapseBtn = page.getByRole('button', { name: '收起侧边栏' });
+  await expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(sidebar).toHaveClass(/\bexpanded\b/);
+  const expandedBox = await sidebar.boundingBox();
+  expect(expandedBox).not.toBeNull();
+  expect(expandedBox!.width).toBeGreaterThanOrEqual(220);
+
+  // Expanded state: groups are expanded by default and can collapse/re-expand
+  const accessGroupToggle = page.getByRole('button', { name: '角色与权限' });
+  await expect(accessGroupToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('link', { name: '权限目录', exact: true })).toBeVisible();
+  await accessGroupToggle.click();
+  await expect(accessGroupToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(accessGroupToggle).toHaveClass(/\bcollapsed-active\b/);
+  await accessGroupToggle.click();
+  await expect(accessGroupToggle).toHaveAttribute('aria-expanded', 'true');
+
+  // Collapse to 76px icon rail, persist in localStorage, and survive reload
+  await collapseBtn.click();
+  const expandBtn = page.getByRole('button', { name: '展开侧边栏' });
+  await expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('stock-analysis-sidebar-collapsed')))
+    .toBe('true');
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: '展开侧边栏' })).toBeVisible();
+  await expect
+    .poll(() =>
+      shell.evaluate((el) => parseFloat(getComputedStyle(el).gridTemplateColumns.split(' ')[0])),
+    )
+    .toBeCloseTo(76, 0);
+
+  // Collapsed state: active group popover shows aria-current="page" and opens rightward (xPosition="after")
+  const accessTrigger = page.getByRole('button', { name: '角色与权限' });
+  const triggerBox = await accessTrigger.boundingBox();
+  await accessTrigger.click();
+  const activeMenuItem = page.getByRole('menuitem', { name: '权限目录' });
+  await expect(activeMenuItem).toHaveAttribute('aria-current', 'page');
+  const menuPanel = page.locator('.mat-mdc-menu-panel');
+  await menuPanel.evaluate(async (element) => {
+    await Promise.allSettled(
+      element.getAnimations({ subtree: true }).map((animation) => animation.finished),
+    );
+  });
+  const menuBox = await menuPanel.boundingBox();
+  expect(triggerBox).not.toBeNull();
+  expect(menuBox).not.toBeNull();
+  expect(menuBox!.x).toBeGreaterThanOrEqual(triggerBox!.x - 2);
+  expect(menuBox!.x + menuBox!.width).toBeGreaterThan(triggerBox!.x + triggerBox!.width);
+  await page.keyboard.press('Escape');
+
+  // Click another collapsed group icon to open popover menu and navigate to /users
+  await page.getByRole('button', { name: '组织与成员' }).click();
+  await page.getByRole('menuitem', { name: '成员' }).click();
+  await expect(page).toHaveURL(/\/users/);
+  await expect(page.getByRole('heading', { name: /^成员/, level: 1 })).toBeVisible();
+
+  // Tablet (769px–1024px): fixed 76px rail + overlay drawer with stacked Esc / backdrop / link auto-close
+  await page.setViewportSize({ width: 900, height: 800 });
+  const tabletExpand = page.getByRole('button', { name: '展开侧边栏' });
+  await expect(tabletExpand).toBeVisible();
+  await expect
+    .poll(() =>
+      shell.evaluate((el) => parseFloat(getComputedStyle(el).gridTemplateColumns.split(' ')[0])),
+    )
+    .toBeCloseTo(76, 0);
+  const pageWidthBeforeDrawer = await page
+    .locator('.page')
+    .evaluate((el) => el.getBoundingClientRect().width);
+
+  await tabletExpand.click();
+  await expect(sidebar).toHaveAttribute('role', 'dialog');
+  await expect(page.locator('.sidebar-backdrop')).toBeVisible();
+  const pageWidthWithDrawer = await page
+    .locator('.page')
+    .evaluate((el) => el.getBoundingClientRect().width);
+  expect(pageWidthWithDrawer).toBeCloseTo(pageWidthBeforeDrawer, 0);
+
+  // Open account menu inside tablet drawer: first Esc closes only menu, second Esc closes drawer & restores focus
+  await sidebar.getByRole('button', { name: '账户菜单' }).click();
+  await expect(page.getByRole('menuitem', { name: '修改密码' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem', { name: '修改密码' })).toBeHidden();
+  await expect(sidebar).toHaveAttribute('role', 'dialog');
+  await expect(page.locator('.sidebar-backdrop')).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.sidebar-backdrop')).toBeHidden();
+  await expect(sidebar).not.toHaveAttribute('role', 'dialog');
+  await expect(tabletExpand).toBeFocused();
+
+  await tabletExpand.click();
+  await page.locator('.sidebar-backdrop').click();
+  await expect(page.locator('.sidebar-backdrop')).toBeHidden();
+
+  await tabletExpand.click();
+  await page.getByRole('link', { name: '审计日志' }).click();
+  await expect(page).toHaveURL(/\/audit-logs/);
+  await expect(page.locator('.sidebar-backdrop')).toBeHidden();
+});
+
+test('protects desktop table-card width across breakpoints, transitions, resizes, and reduced motion', async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name === 'mobile-chromium',
+    '桌面断点宽度保护与动效采样仅在桌面项目验证',
+  );
+  await setupSidebarTestRoutes(page);
 
   const shell = page.locator('.app-shell');
 
@@ -1179,70 +1298,13 @@ test('supports expandable desktop sidebar, grouped menus, preference persistence
     return sampling;
   };
 
-  await page.goto('/permissions');
-  await expect(page.getByRole('heading', { name: '权限目录' })).toBeVisible();
-
-  const sidebar = page.locator('aside.sidebar');
-  const collapseBtn = page.getByRole('button', { name: '收起侧边栏' });
-  await expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
-  await expect(sidebar).toHaveClass(/\bexpanded\b/);
-  const expandedBox = await sidebar.boundingBox();
-  expect(expandedBox).not.toBeNull();
-  expect(expandedBox!.width).toBeGreaterThanOrEqual(220);
-
-  // Expanded state: groups are expanded by default and can collapse/re-expand
-  const accessGroupToggle = page.getByRole('button', { name: '角色与权限' });
-  await expect(accessGroupToggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('link', { name: '权限目录', exact: true })).toBeVisible();
-  await accessGroupToggle.click();
-  await expect(accessGroupToggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(accessGroupToggle).toHaveClass(/\bcollapsed-active\b/);
-  await accessGroupToggle.click();
-  await expect(accessGroupToggle).toHaveAttribute('aria-expanded', 'true');
-
-  // Collapse to 76px icon rail, persist in localStorage, and survive reload
-  await collapseBtn.click();
-  const expandBtn = page.getByRole('button', { name: '展开侧边栏' });
-  await expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
-  await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('stock-analysis-sidebar-collapsed')))
-    .toBe('true');
-
-  await page.reload();
-  await expect(page.getByRole('button', { name: '展开侧边栏' })).toBeVisible();
-  await expect
-    .poll(() =>
-      shell.evaluate((el) => parseFloat(getComputedStyle(el).gridTemplateColumns.split(' ')[0])),
-    )
-    .toBeCloseTo(76, 0);
-
-  // Collapsed state: active group popover shows aria-current="page" and opens rightward (xPosition="after")
-  const accessTrigger = page.getByRole('button', { name: '角色与权限' });
-  const triggerBox = await accessTrigger.boundingBox();
-  await accessTrigger.click();
-  const activeMenuItem = page.getByRole('menuitem', { name: '权限目录' });
-  await expect(activeMenuItem).toHaveAttribute('aria-current', 'page');
-  const menuPanel = page.locator('.mat-mdc-menu-panel');
-  await menuPanel.evaluate(async (element) => {
-    await Promise.allSettled(
-      element.getAnimations({ subtree: true }).map((animation) => animation.finished),
-    );
-  });
-  const menuBox = await menuPanel.boundingBox();
-  expect(triggerBox).not.toBeNull();
-  expect(menuBox).not.toBeNull();
-  expect(menuBox!.x).toBeGreaterThanOrEqual(triggerBox!.x - 2);
-  expect(menuBox!.x + menuBox!.width).toBeGreaterThan(triggerBox!.x + triggerBox!.width);
-  await page.keyboard.press('Escape');
-
-  // Click another collapsed group icon to open popover menu and navigate to /users
-  await page.getByRole('button', { name: '组织与成员' }).click();
-  await page.getByRole('menuitem', { name: '成员' }).click();
-  await expect(page).toHaveURL(/\/users/);
+  await page.setViewportSize({ width: 1328, height: 640 });
+  await page.goto('/users');
   await expect(page.getByRole('heading', { name: /^成员/, level: 1 })).toBeVisible();
 
-  // Verify 1328px -> 1281px shrink with collapsed sidebar + docked MemberPanel (zero intermediate card dip)
-  await page.setViewportSize({ width: 1328, height: 640 });
+  // Collapse sidebar first, then verify 1328px -> 1281px shrink with collapsed sidebar + docked MemberPanel
+  await page.getByRole('button', { name: '收起侧边栏' }).click();
+  await expect(shell).not.toHaveClass(/\bsidebar-transitioning\b/);
   const openMember = page.getByRole('button', { name: '查看成员详情 管理员' });
   await openMember.click();
   const memberAside = page.locator('app-member-panel aside');
@@ -1348,47 +1410,4 @@ test('supports expandable desktop sidebar, grouped menus, preference persistence
   } finally {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
   }
-
-  // Tablet (769px–1024px): fixed 76px rail + overlay drawer with stacked Esc / backdrop / link auto-close
-  await page.setViewportSize({ width: 900, height: 800 });
-  const tabletExpand = page.getByRole('button', { name: '展开侧边栏' });
-  await expect(tabletExpand).toBeVisible();
-  await expect
-    .poll(() =>
-      shell.evaluate((el) => parseFloat(getComputedStyle(el).gridTemplateColumns.split(' ')[0])),
-    )
-    .toBeCloseTo(76, 0);
-  const pageWidthBeforeDrawer = await page
-    .locator('.page')
-    .evaluate((el) => el.getBoundingClientRect().width);
-
-  await tabletExpand.click();
-  await expect(sidebar).toHaveAttribute('role', 'dialog');
-  await expect(page.locator('.sidebar-backdrop')).toBeVisible();
-  const pageWidthWithDrawer = await page
-    .locator('.page')
-    .evaluate((el) => el.getBoundingClientRect().width);
-  expect(pageWidthWithDrawer).toBeCloseTo(pageWidthBeforeDrawer, 0);
-
-  // Open account menu inside tablet drawer: first Esc closes only menu, second Esc closes drawer & restores focus
-  await sidebar.getByRole('button', { name: '账户菜单' }).click();
-  await expect(page.getByRole('menuitem', { name: '修改密码' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('menuitem', { name: '修改密码' })).toBeHidden();
-  await expect(sidebar).toHaveAttribute('role', 'dialog');
-  await expect(page.locator('.sidebar-backdrop')).toBeVisible();
-
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.sidebar-backdrop')).toBeHidden();
-  await expect(sidebar).not.toHaveAttribute('role', 'dialog');
-  await expect(tabletExpand).toBeFocused();
-
-  await tabletExpand.click();
-  await page.locator('.sidebar-backdrop').click();
-  await expect(page.locator('.sidebar-backdrop')).toBeHidden();
-
-  await tabletExpand.click();
-  await page.getByRole('link', { name: '审计日志' }).click();
-  await expect(page).toHaveURL(/\/audit-logs/);
-  await expect(page.locator('.sidebar-backdrop')).toBeHidden();
 });
